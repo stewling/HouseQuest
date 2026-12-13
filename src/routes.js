@@ -275,6 +275,16 @@ function refreshRecurringTodos() {
   }
 }
 
+function extractActivityNote(metaJson) {
+  if (!metaJson) return '';
+  try {
+    const parsed = JSON.parse(metaJson);
+    return typeof parsed?.note === 'string' ? parsed.note : '';
+  } catch {
+    return '';
+  }
+}
+
 function getSetting(key, fallback = '') {
   const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key);
   return row ? row.value : fallback;
@@ -355,6 +365,7 @@ function getBootstrapData(authUser) {
     LIMIT 80
   `).all().map(row => ({
     ...row,
+    note: extractActivityNote(row.meta_json),
     user_badge_icon: row.user_badge ? (getBadgeById(db, row.user_badge)?.icon || '') : '',
   }));
 
@@ -648,6 +659,7 @@ async function handleApi(req, res, urlObj) {
         LIMIT ?
       `).all(...params, limit).map(row => ({
         ...row,
+        note: extractActivityNote(row.meta_json),
         user_badge_icon: row.user_badge ? (getBadgeById(db, row.user_badge)?.icon || '') : '',
       }));
 
@@ -811,7 +823,7 @@ async function handleApi(req, res, urlObj) {
 
       // 2. Completed chores & quests logged during this month
       const completedLogs = db.prepare(`
-        SELECT a.id, a.type, a.summary, a.delta_pence, a.created_at,
+        SELECT a.id, a.type, a.summary, a.delta_pence, a.meta_json, a.created_at,
                u.name AS user_name, u.avatar AS user_avatar
         FROM activity_log a
         LEFT JOIN users u ON u.id = a.user_id
@@ -829,6 +841,7 @@ async function handleApi(req, res, urlObj) {
             id: l.id,
             type: l.type,
             summary: l.summary,
+            note: extractActivityNote(l.meta_json),
             delta_pence: l.delta_pence,
             user_name: l.user_name,
             user_avatar: l.user_avatar,
@@ -1491,6 +1504,7 @@ async function handleApi(req, res, urlObj) {
       const userId = authUser.id;
       const body = await readJsonBody(req);
       const splitWithId = body.split_with_user_id ? Number(body.split_with_user_id) : null;
+      const completionNote = String(body.note || '').trim().slice(0, 240);
 
       const chore = db.prepare('SELECT c.*, r.name AS room_name FROM chores c JOIN rooms r ON r.id = c.room_id WHERE c.id = ?').get(choreId);
       if (!chore) return json(res, 404, { error: 'Chore not found' });
@@ -1544,6 +1558,7 @@ async function handleApi(req, res, urlObj) {
             split_with_user_id: splitUser.id,
             split_with_name: splitUser.name,
             total_coins_pence: totalCoins,
+            ...(completionNote ? { note: completionNote } : {}),
           }
         );
 
@@ -1557,6 +1572,7 @@ async function handleApi(req, res, urlObj) {
             xp: partnerXp,
             split_with_user_id: userId,
             split_with_name: authUser.name,
+            ...(completionNote ? { note: completionNote } : {}),
           }
         );
 
@@ -1590,7 +1606,7 @@ async function handleApi(req, res, urlObj) {
         'chore',
         `${authUser.name} completed "${chore.title}" (${chore.room_name}) for ${formatGbp(totalCoins)}${health.rescue_bonus ? ' 🛡️ Rescue Bonus!' : ''}`,
         totalCoins,
-        { chore_id: choreId, xp: totalXp, rescue_bonus: health.rescue_bonus }
+        { chore_id: choreId, xp: totalXp, rescue_bonus: health.rescue_bonus, ...(completionNote ? { note: completionNote } : {}) }
       );
 
       const unlocked = checkAchievementsForUser(db, userId, logActivity);
@@ -1677,6 +1693,8 @@ async function handleApi(req, res, urlObj) {
     const todoCompleteMatch = pathname.match(/^\/api\/todos\/(\d+)\/complete$/);
     if (todoCompleteMatch && method === 'POST') {
       const todoId = Number(todoCompleteMatch[1]);
+      const body = await readJsonBody(req);
+      const completionNote = String(body.note || '').trim().slice(0, 240);
       const todo = db.prepare('SELECT * FROM todos WHERE id = ?').get(todoId);
       if (!todo) return json(res, 404, { error: 'Quest not found' });
       if (todo.completed_at) return json(res, 400, { error: 'Quest already completed' });
@@ -1699,7 +1717,7 @@ async function handleApi(req, res, urlObj) {
         'todo',
         `${authUser.name} finished quest "${todo.title}" (+${formatGbp(coinsEarned)})`,
         coinsEarned,
-        { todo_id: todoId, category: todo.category }
+        { todo_id: todoId, category: todo.category, ...(completionNote ? { note: completionNote } : {}) }
       );
 
       const unlocked = checkAchievementsForUser(db, authUser.id, logActivity);

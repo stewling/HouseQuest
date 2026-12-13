@@ -1814,7 +1814,8 @@ function renderCalendarView() {
             .map(l => `
               <div class="cal-agenda-row">
                 <div style="font-size:0.86rem;">
-                  <span>${esc(l.user_avatar || '✅')}</span> ${esc(l.summary)}
+                  <div><span>${esc(l.user_avatar || '✅')}</span> ${esc(l.summary)}</div>
+                  ${l.note ? `<div class="activity-note">📝 ${esc(l.note)}</div>` : ''}
                 </div>
                 ${l.delta_pence ? `<span class="reward-chip mono">+${gbp(l.delta_pence)}</span>` : ''}
               </div>`)
@@ -3301,6 +3302,7 @@ function renderHouseholdView() {
                   ${a.user_badge_icon ? `<span title="Equipped Badge">${esc(a.user_badge_icon)}</span> ` : ''}
                   <span>${esc(a.summary)}</span>
                 </div>
+                ${a.note ? `<div class="activity-note">📝 ${esc(a.note)}</div>` : ''}
                 <div class="muted-xs" style="margin-top:2px;">${ts}</div>
               </div>
             </div>`;
@@ -4307,6 +4309,10 @@ function openSplitChoreModal(choreId) {
             .join('')}
         </div>
       </div>
+      <div class="form-group" style="margin-top:10px;">
+        <label>Completion Note (optional — shown in Household Log)</label>
+        <input name="note" maxlength="240" placeholder="e.g. Deep cleaned behind appliances, took bins out..." />
+      </div>
       <div style="display:flex;justify-content:flex-end;gap:8px;">
         <button type="button" class="btn" onclick="closeModal()">Cancel</button>
         <button type="submit" class="btn btn-green">🤝 Complete &amp; Split 50/50</button>
@@ -4329,10 +4335,11 @@ async function submitSplitChore(e, choreId) {
   e.preventDefault();
   const fd = new FormData(e.target);
   const partnerId = Number(fd.get('split_with_user_id'));
+  const note = String(fd.get('note') || '').trim();
   try {
     const res = await api(`/api/chores/${choreId}/complete`, {
       method: 'POST',
-      body: JSON.stringify({ split_with_user_id: partnerId }),
+      body: JSON.stringify({ split_with_user_id: partnerId, note }),
     });
     closeModal();
     pulseCoins();
@@ -4378,16 +4385,35 @@ function completeChore(choreId) {
       </div>
     </div>
 
-    <div style="display:flex;justify-content:flex-end;gap:8px;">
-      <button type="button" class="btn" onclick="closeModal()">Cancel</button>
-      <button type="button" class="btn btn-green" onclick="confirmCompleteChore(${chore.id})">✓ Yes, Mark Done!</button>
-    </div>
+    <form onsubmit="confirmCompleteChore(event, ${chore.id})">
+      <div class="form-group" style="margin-bottom:14px;">
+        <label>Completion Note (optional — shown in Household Log)</label>
+        <input name="note" maxlength="240" placeholder="e.g. Replaced bin liner, scrubbed behind taps..." />
+      </div>
+
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button type="button" class="btn" onclick="closeModal()">Cancel</button>
+        <button type="submit" class="btn btn-green">✓ Yes, Mark Done!</button>
+      </div>
+    </form>
   `);
 }
 
-async function confirmCompleteChore(choreId) {
+async function confirmCompleteChore(eOrId, maybeChoreId) {
+  let choreId = maybeChoreId;
+  let note = '';
+  if (eOrId && typeof eOrId === 'object' && typeof eOrId.preventDefault === 'function') {
+    eOrId.preventDefault();
+    const fd = new FormData(eOrId.target);
+    note = String(fd.get('note') || '').trim();
+  } else {
+    choreId = eOrId;
+  }
   try {
-    const res = await api(`/api/chores/${choreId}/complete`, { method: 'POST', body: '{}' });
+    const res = await api(`/api/chores/${choreId}/complete`, {
+      method: 'POST',
+      body: JSON.stringify({ note }),
+    });
     closeModal();
     pulseCoins();
     const bonusTag = res.rescue_bonus ? ' (+15% Rescue Bonus!)' : '';
@@ -4439,16 +4465,35 @@ function completeTodo(todoId) {
       </div>
     </div>
 
-    <div style="display:flex;justify-content:flex-end;gap:8px;">
-      <button type="button" class="btn" onclick="closeModal()">Cancel</button>
-      <button type="button" class="btn btn-primary" onclick="confirmCompleteTodo(${td.id})">✓ Yes, Complete Quest!</button>
-    </div>
+    <form onsubmit="confirmCompleteTodo(event, ${td.id})">
+      <div class="form-group" style="margin-bottom:14px;">
+        <label>Completion Note (optional — shown in Household Log)</label>
+        <input name="note" maxlength="240" placeholder="e.g. Tidied cables, dropped off recycling..." />
+      </div>
+
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button type="button" class="btn" onclick="closeModal()">Cancel</button>
+        <button type="submit" class="btn btn-primary">✓ Yes, Complete Quest!</button>
+      </div>
+    </form>
   `);
 }
 
-async function confirmCompleteTodo(todoId) {
+async function confirmCompleteTodo(eOrId, maybeTodoId) {
+  let todoId = maybeTodoId;
+  let note = '';
+  if (eOrId && typeof eOrId === 'object' && typeof eOrId.preventDefault === 'function') {
+    eOrId.preventDefault();
+    const fd = new FormData(eOrId.target);
+    note = String(fd.get('note') || '').trim();
+  } else {
+    todoId = eOrId;
+  }
   try {
-    const res = await api(`/api/todos/${todoId}/complete`, { method: 'POST', body: '{}' });
+    const res = await api(`/api/todos/${todoId}/complete`, {
+      method: 'POST',
+      body: JSON.stringify({ note }),
+    });
     closeModal();
     pulseCoins();
     toast(`Quest complete! +${gbp(res.coins_earned)} & +${res.xp_earned} XP`, 'gold');

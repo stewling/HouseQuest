@@ -2722,6 +2722,18 @@ html, body {
   padding-right: 4px;
 }
 
+.activity-note {
+  margin-top: 5px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  border-left: 3px solid var(--gold);
+  background: var(--surface-inset);
+  color: var(--text);
+  font-size: 0.78rem;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
 .activity-type-pill {
   display: inline-block;
   font-size: 0.64rem;
