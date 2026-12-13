@@ -1395,10 +1395,10 @@ function renderQuestsView() {
                 <span class="room-hp-pill ${hpClass} mono">${room.avg_hp}% HP</span>
                 ${
                   isAdmin()
-                    ? `<button class="btn btn-xs" title="Edit room name or emoji" onclick="openEditRoomModal(${room.id})">✏️</button>`
+                    ? `<button class="btn btn-xs" title="Edit room name or emoji" onclick="openEditRoomModal(${room.id})">✏️</button>
+                       <button class="btn btn-xs" title="Add chore to ${esc(room.name)}" onclick="openAddChoreModal(${room.id})">+</button>`
                     : ''
                 }
-                <button class="btn btn-xs" title="Add chore to ${esc(room.name)}" onclick="openAddChoreModal(${room.id})">+</button>
               </div>
             </div>
             <div class="room-hp-bar" title="Room Health: ${room.avg_hp}% HP">
@@ -1424,10 +1424,14 @@ function renderQuestsView() {
                     <span class="tag-pill tag-${td.category}">${esc(formatQuestCategoryLabel(td.category))}</span>
                     ${td.due_date ? `<span class="muted-xs">📅 ${esc(td.due_date)}</span>` : ''}
                   </div>
-                  <div style="display:flex;gap:4px;">
-                    ${isAdmin() ? `<button class="btn btn-xs" onclick="openEditTodoModal(${td.id})" title="Edit quest">✏️</button>` : ''}
-                    <button class="btn btn-xs" onclick="deleteTodo(${td.id})" title="Delete quest">✕</button>
-                  </div>
+                  ${
+                    isAdmin()
+                      ? `<div style="display:flex;gap:4px;">
+                           <button class="btn btn-xs" onclick="openEditTodoModal(${td.id})" title="Edit quest">✏️</button>
+                           <button class="btn btn-xs" onclick="deleteTodo(${td.id})" title="Delete quest">✕</button>
+                         </div>`
+                      : ''
+                  }
                 </div>
                 <div style="font-weight:700;font-size:0.95rem;${isDone ? 'text-decoration:line-through;' : ''}">${esc(td.title)}</div>
                 ${td.notes ? `<div class="chore-desc" style="margin-top:4px;">${esc(td.notes)}</div>` : ''}
@@ -1466,9 +1470,13 @@ function renderQuestsView() {
         <p class="section-sub">Earn GBP coins &amp; XP for chores — spend them on Pokémon packs or real-life rewards!</p>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button class="btn btn-primary" onclick="openAddChoreModal()">+ Add Chore</button>
-        <button class="btn" onclick="openAddTodoModal()">+ Add To-Do / Quest</button>
-        <button class="btn" onclick="openAddRoomModal()">+ Room</button>
+        ${
+          isAdmin()
+            ? `<button class="btn btn-primary" onclick="openAddChoreModal()">+ Add Chore</button>
+               <button class="btn" onclick="openAddTodoModal()">+ Add To-Do / Quest</button>
+               <button class="btn" onclick="openAddRoomModal()">+ Room</button>`
+            : ''
+        }
         <button class="btn" onclick="openHolidayModal()">✈️ Holiday / Away</button>
       </div>
     </div>
@@ -1507,7 +1515,7 @@ function renderQuestsView() {
         <h2 class="section-title" style="font-size:1.25rem;">One-Off To-Dos &amp; Recurring Quests</h2>
         <p class="section-sub">Recurring quests reset automatically on their schedule (Daily, Weekly, 2 Weeks, Monthly, Quarterly, 6 Months, or Yearly).</p>
       </div>
-      <button class="btn btn-sm" onclick="openAddTodoModal()">+ New Quest</button>
+      ${isAdmin() ? `<button class="btn btn-sm" onclick="openAddTodoModal()">+ New Quest</button>` : ''}
     </div>
 
     <div class="todos-grid">${todosHtml}</div>
@@ -1879,7 +1887,7 @@ function renderCalendarView() {
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button class="btn btn-primary btn-sm" onclick="openHolidayModal('${esc(selDate)}')">✈️ Set Holiday / Away</button>
         <button class="btn btn-gold btn-sm" onclick="switchTab('shop')">🎁 Schedule Reward</button>
-        <button class="btn btn-sm" onclick="openAddTodoModal()">+ Add Quest</button>
+        ${isAdmin() ? `<button class="btn btn-sm" onclick="openAddTodoModal()">+ Add Quest</button>` : ''}
       </div>
     </div>
 
@@ -4377,6 +4385,7 @@ async function completeTodo(todoId) {
 }
 
 async function deleteTodo(todoId) {
+  if (!isAdmin()) return toast('Admin only', 'error');
   try {
     await api(`/api/todos/${todoId}`, { method: 'DELETE' });
     await refreshAll();
@@ -6342,6 +6351,7 @@ async function submitEditChore(e, choreId) {
 }
 
 function openAddChoreModal(defaultRoomId = null) {
+  if (!isAdmin()) return toast('Admin only', 'error');
   const roomsOpts = state.data.rooms
     .map(r => `<option value="${r.id}" ${r.id === defaultRoomId ? 'selected' : ''}>${esc(r.icon)} ${esc(r.name)}</option>`)
     .join('');
@@ -6430,6 +6440,7 @@ function formatQuestCategoryLabel(cat) {
 }
 
 function openAddTodoModal() {
+  if (!isAdmin()) return toast('Admin only', 'error');
   openModal(`
     <h2 style="font-family:'Space Grotesk',sans-serif;margin-bottom:14px;">📋 Add To-Do / Quest</h2>
     <form onsubmit="submitNewTodo(event)">
@@ -6600,6 +6611,7 @@ async function submitEditTodo(e, todoId) {
 }
 
 function openAddRoomModal() {
+  if (!isAdmin()) return toast('Admin only', 'error');
   openModal(`
     <h2 style="font-family:'Space Grotesk',sans-serif;margin-bottom:14px;">🏠 Add Room</h2>
     <form onsubmit="submitNewRoom(event)">

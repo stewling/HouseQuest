@@ -1386,6 +1386,7 @@ async function handleApi(req, res, urlObj) {
 
     // === ROOMS ===
     if (method === 'POST' && pathname === '/api/rooms') {
+      if (!isAdmin) return json(res, 403, { error: 'Admin only' });
       const body = await readJsonBody(req);
       const name = String(body.name || '').trim().slice(0, 40);
       if (!name) return json(res, 400, { error: 'Room name is required' });
@@ -1421,6 +1422,7 @@ async function handleApi(req, res, urlObj) {
 
     // === CHORES ===
     if (method === 'POST' && pathname === '/api/chores') {
+      if (!isAdmin) return json(res, 403, { error: 'Admin only' });
       const body = await readJsonBody(req);
       const roomId = Number(body.room_id);
       const title = String(body.title || '').trim().slice(0, 80);
@@ -1611,6 +1613,7 @@ async function handleApi(req, res, urlObj) {
 
     // === TODOS / QUESTS ===
     if (method === 'POST' && pathname === '/api/todos') {
+      if (!isAdmin) return json(res, 403, { error: 'Admin only' });
       const body = await readJsonBody(req);
       const title = String(body.title || '').trim().slice(0, 100);
       if (!title) return json(res, 400, { error: 'Title is required' });
@@ -1666,6 +1669,7 @@ async function handleApi(req, res, urlObj) {
     }
 
     if (todoMatch && method === 'DELETE') {
+      if (!isAdmin) return json(res, 403, { error: 'Admin only' });
       db.prepare('DELETE FROM todos WHERE id = ?').run(Number(todoMatch[1]));
       return json(res, 200, { ok: true });
     }
