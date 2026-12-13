@@ -2,7 +2,7 @@
 
 A self-hosted, multi-user household cleaning, chores, and to-do web application **based on [TidyQuest](https://github.com/TidyQuest/TidyQuest)**, supercharged with a **CrownCards**-style casino-odds Pokémon TCG pack-ripping economy powered by the free public **[TCGdex API v2](https://tcgdex.dev/)**.
 
-Complete decaying room chores, recurring quests, and breakable Monthly Co-Op Household Goals to earn GBP (£) coins and XP — then spend your earnings on real-life household rewards (*"A Day Off"*, *"Pick A Takeaway"*) or gamble them on crinkled foil Pokémon booster packs from **£0.80** up to **£1,000.00**, selling hits back to climb higher tiers or locking prized graded slabs (**PSA 9 / PSA 10 / BGS 10 Black Label**) in your personal Vault.
+Complete decaying room chores, recurring quests, and breakable Monthly Co-Op Household Goals to earn GBP (£) coins and XP — then spend your earnings on real-life household rewards (*"A Day Off"*, *"Pick A Takeaway"*) or gamble them on glossy foil Pokémon booster packs from **£0.80** up to **£1,000.00**, selling hits back to climb higher tiers or locking prized graded slabs (**PSA 9 / PSA 10 / BGS 10 Black Label**) in your personal Vault.
 
 > **Attribution:** HouseQuest's household chore tracking, decaying room health bars, separate account login system, real-life reward catalog, and backup importer are **based on [TidyQuest](https://github.com/TidyQuest/TidyQuest)**. If you're looking for the original open-source household chore RPG, check out **[TidyQuest/TidyQuest](https://github.com/TidyQuest/TidyQuest)**!
 
@@ -10,24 +10,28 @@ Complete decaying room chores, recurring quests, and breakable Monthly Co-Op Hou
 
 ## ✨ Feature Overview
 
-### 🔐 TidyQuest-Style Separate Accounts & Authentication
+### 🔐 TidyQuest-Style Separate Accounts, Profile Popup & Role Permissions
 - Individual household accounts with clickable avatar login picker, `scrypt` password hashing, signed `HttpOnly` session cookies, brute-force rate limiting, **Change Password**, and **Sign Out Other Devices**.
-- Role-based permissions (**Admin / Parent**, **Member**, **Child**) with optional self-registration toggle.
+- **Personal Profile & Defaults Popup**: Click your account pill top-right anytime to change your **Display Name**, pick your **Account Emoji** (categorized emoji picker), choose your **Default App Theme** (8 General & Pokémon themes), and pick your **Default Pack Theme** (saved automatically across devices).
+- **Strict Role-Based Permissions (**Admin / Parent**, **Member**, **Child**)**: Adding/editing/deleting Rooms, Chores, and To-Dos/Quests is Admin-only, while all household members can complete tasks, split chores 50/50, rip packs, trade cards, and redeem rewards.
 
 ![Login Screen](docs/screenshots/01-login.png)
+![Account Profile & Defaults Popup](docs/screenshots/26-account-profile.png)
 
 ---
 
-### 🧹 Quests, Room HP Bars, 50/50 Chore Splits & Monthly Co-Op Household Goals
-- **TidyQuest-Style Room Cleanliness HP**: Every room and chore has a decaying cleanliness health bar (Green → Amber → Crimson). Rescuing critical chores (`≤25% HP`) awards a **+15% Rescue Bonus**, and daily chore streaks build up to a **1.25× multiplier**.
-- **🤝 50/50 Chore Splitting**: Tackled a big chore together? Click **🤝 Split** on any chore (on the Quests board or Calendar) to pick your partner and split the coins, XP, daily streak credit, and Monthly Co-Op teamwork credit **50/50** cleanly between both players.
-- **✏️ Admin Edit Every Chore**: Admins can edit any chore's room, title, description, GBP reward, XP reward, decay interval (with quick presets from Daily to Bi-Weekly), and assigned player directly from the Quests board.
-- **One-Off To-Dos & Recurring Quests**: Track one-off errands (with optional Calendar due dates) plus Daily quests (auto-reset every morning) and Weekly quests (auto-reset every 7 days).
-- **Random Monthly Co-Op Household Goals**: 4 shared co-op challenges are randomly drawn from the Admin-configurable pool at the start of every calendar month (no rerolling active months!), displayed in a compact highlighted banner above your room chores.
-  - **Breakable Pact Goals** (*Zero Neglect Pact*, *Rapid Rescue Squad*, *Unbroken House Chain*, *Chore-First Discipline*, *True Teamwork Pact*, *Spotless Kitchen Pact*) show live `⚠ AT RISK` warnings — if a rule is violated, the goal immediately locks as **✕ BROKEN** for the rest of the month with no reward!
+### 🧹 Quests, Room HP Health Bars, Completion Notes & 4 Monthly Co-Op Goals
+- **Colored Cleanliness & Room HP Bars**: Top HUD stat tiles display colored progress bars for **House Cleanliness** (Green → Amber → Red) and **Critical Tasks** (low green bar when under control → full red bar when urgent), and every **Room Card** displays its own full-width colored Room HP bar alongside individual decaying chore bars. Rescuing critical chores (`≤25% HP`) awards a **+15% Rescue Bonus**, and daily streaks build up to a **1.25× multiplier**.
+- **✓ Confirmation Modal & 📝 Completion Notes**: Clicking **Done** / **Complete** opens a confirmation modal (preventing accidental taps while scrolling) where you can add an optional **Completion Note** that appears right inside the **Complete Household Log** and **Calendar Day Agenda**.
+- **🤝 50/50 Chore Splitting**: Tackled a big chore together? Click **🤝 Split** on any chore (on the Quests board or Calendar) to pick your partner, add an optional note, and split the coins, XP, daily streak credit, and Monthly Co-Op teamwork credit **50/50** cleanly between both players.
+- **✏️ Admin Room, Chore & Quest Management**: Admins can add, edit, or delete Rooms (name & emoji), edit every Chore (room, description, GBP/XP reward, decay interval presets from **Daily up to Monthly, 3 Months, and 6 Months**, and assigned player), and edit any To-Do/Quest.
+- **One-Off To-Dos & Flexible Recurring Quests**: Track one-off errands (with optional Calendar due dates via interactive Mini Calendar picker) plus recurring quests that auto-reset on **Daily**, **Weekly**, **2 Weeks**, **Monthly**, **Quarterly**, **6 Months**, or **Yearly** schedules.
+- **4 Monthly Co-Op Household Goals**: 4 shared co-op challenges are randomly drawn from the Admin-configurable pool at the start of every calendar month (no rerolling active months!), displayed in a compact 4-across highlighted strip above your room tasks.
+  - **Breakable Pact Goals** (*Zero Neglect Pact*, *Rapid Rescue Squad*, *Unbroken House Chain*, *Chore-First Discipline*, *True Teamwork Pact*, *Spotless Kitchen Pact*) show live `⚠ RISK` warnings — if a rule is violated, the goal immediately locks as **✕ BROKEN** for the rest of the month with no reward!
   - Completing a goal unbroken lets **every household member** claim shared coins, XP, and bonus low-tier packs.
 
-![Quests Board & Monthly Co-Op Goals](docs/screenshots/02-quests.png)
+![Quests Board, Colored Room HP Bars & 4 Monthly Co-Op Goals](docs/screenshots/02-quests.png)
+![Confirm Chore Completed with Optional Note](docs/screenshots/27-confirm-task-note.png)
 ![Split Chore 50/50 Modal](docs/screenshots/24-split-chore.png)
 
 ---
@@ -102,7 +106,7 @@ Complete decaying room chores, recurring quests, and breakable Monthly Co-Op Hou
 
 ### 🏆 Household Leaderboard, Lifetime Totals, Complete Log & Player Vaults
 - **Combined Household Banner & Lifetime Player Ledger**: Track every player's Chores Done, Packs Opened, Pack Spend (£), Total Card Value Pulled (£), Net Pack P&L, and Real-Life Rewards Bought.
-- **Complete Filterable Household Log**: Logs every chore, quest, pack bought, card pulled, whether each card was **Sold** or **Vaulted**, spins, reward redemptions, badge unlocks, and monthly goal outcomes — filterable by Player and Category.
+- **Complete Filterable Household Log with Completion Notes**: Logs every chore (including optional `📝` completion notes), quest, pack bought, card pulled, whether each card was **Sold** or **Vaulted**, spins, reward redemptions, badge unlocks, and monthly goal outcomes — filterable by Player and Category.
 - **Player Vault Showcase**: Preview every member's top 3 pulls on the leaderboard and browse any player's full Card Vault right on the Household page.
 
 ![Household Leaderboard, Totals, Log & Vault Showcase](docs/screenshots/12-household.png)
@@ -170,7 +174,7 @@ All household data, vaults, logs, and synced Pokémon cards persist in `./data/h
 
 - **Backend**: Node.js (`node:http`, `node:sqlite`, `node:crypto`), zero external runtime dependencies.
 - **Database**: SQLite (WAL mode) with indexed 22,000+ Pokémon card catalog.
-- **Frontend**: Responsive vanilla HTML / CSS / JavaScript SPA with 3D CSS transforms, SVG specular foil crinkle filters, SVG prize wheel, and synthesized Web Audio sound effects.
+- **Frontend**: Responsive vanilla HTML / CSS / JavaScript SPA with 3D CSS transforms, crisp inline SVG vector booster pack themes, interactive Emoji & Mini-Calendar pickers, SVG prize wheel, and synthesized Web Audio sound effects.
 
 ---
 
