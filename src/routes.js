@@ -1615,6 +1615,41 @@ async function handleApi(req, res, urlObj) {
     }
 
     const todoMatch = pathname.match(/^\/api\/todos\/(\d+)$/);
+    if (todoMatch && method === 'PATCH') {
+      if (!isAdmin) return json(res, 403, { error: 'Admin only' });
+      const todoId = Number(todoMatch[1]);
+      const existing = db.prepare('SELECT * FROM todos WHERE id = ?').get(todoId);
+      if (!existing) return json(res, 404, { error: 'Quest not found' });
+
+      const body = await readJsonBody(req);
+      const title = String(body.title !== undefined ? body.title : existing.title).trim().slice(0, 100);
+      if (!title) return json(res, 400, { error: 'Title is required' });
+      const notes = String(body.notes !== undefined ? body.notes : existing.notes || '').trim().slice(0, 250);
+      const category = ['one_off', 'daily', 'weekly'].includes(body.category) ? body.category : existing.category;
+      const rewardPence = body.reward_pence !== undefined
+        ? Math.max(10, Math.min(50000, Math.round(Number(body.reward_pence) || 100)))
+        : existing.reward_pence;
+      const xpReward = body.xp_reward !== undefined
+        ? Math.max(5, Math.min(2000, Math.round(Number(body.xp_reward) || 45)))
+        : existing.xp_reward;
+      const assignedTo = body.assigned_to !== undefined
+        ? (body.assigned_to ? Number(body.assigned_to) : null)
+        : existing.assigned_to;
+      const dueDate = body.due_date !== undefined
+        ? (body.due_date ? String(body.due_date).slice(0, 20) : null)
+        : existing.due_date;
+      const completedAt = body.reset_completion ? null : existing.completed_at;
+      const completedBy = body.reset_completion ? null : existing.completed_by;
+
+      db.prepare(`
+        UPDATE todos
+        SET title = ?, notes = ?, category = ?, reward_pence = ?, xp_reward = ?, assigned_to = ?, due_date = ?, completed_at = ?, completed_by = ?
+        WHERE id = ?
+      `).run(title, notes, category, rewardPence, xpReward, assignedTo, dueDate, completedAt, completedBy, todoId);
+
+      return json(res, 200, { ok: true, id: todoId });
+    }
+
     if (todoMatch && method === 'DELETE') {
       db.prepare('DELETE FROM todos WHERE id = ?').run(Number(todoMatch[1]));
       return json(res, 200, { ok: true });

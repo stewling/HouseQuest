@@ -1420,8 +1420,14 @@ function renderQuestsView() {
             <div class="todo-card ${isDone ? 'done' : ''}">
               <div>
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
-                  <span class="tag-pill tag-${td.category}">${td.category.replace('_', ' ')}</span>
-                  <button class="btn btn-xs" onclick="deleteTodo(${td.id})" title="Delete quest">✕</button>
+                  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                    <span class="tag-pill tag-${td.category}">${td.category.replace('_', ' ')}</span>
+                    ${td.due_date ? `<span class="muted-xs">📅 ${esc(td.due_date)}</span>` : ''}
+                  </div>
+                  <div style="display:flex;gap:4px;">
+                    ${isAdmin() ? `<button class="btn btn-xs" onclick="openEditTodoModal(${td.id})" title="Edit quest">✏️</button>` : ''}
+                    <button class="btn btn-xs" onclick="deleteTodo(${td.id})" title="Delete quest">✕</button>
+                  </div>
                 </div>
                 <div style="font-weight:700;font-size:0.95rem;${isDone ? 'text-decoration:line-through;' : ''}">${esc(td.title)}</div>
                 ${td.notes ? `<div class="chore-desc" style="margin-top:4px;">${esc(td.notes)}</div>` : ''}
@@ -6470,6 +6476,99 @@ async function submitNewTodo(e) {
     });
     closeModal();
     toast('Quest created!');
+    await refreshAll();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+function openEditTodoModal(todoId) {
+  if (!isAdmin()) return toast('Admin only', 'error');
+  const td = (state.data?.todos || []).find(t => Number(t.id) === Number(todoId));
+  if (!td) return toast('Quest not found', 'error');
+
+  const userOpts = [
+    `<option value="">Anyone</option>`,
+    ...(state.data?.users || []).map(u => `<option value="${u.id}" ${Number(td.assigned_to) === Number(u.id) ? 'selected' : ''}>${esc(u.avatar)} ${esc(u.name)}</option>`),
+  ].join('');
+
+  openModal(`
+    <h2 style="font-family:'Space Grotesk',sans-serif;margin-bottom:14px;">✏️ Edit To-Do / Quest</h2>
+    <form onsubmit="submitEditTodo(event, ${td.id})">
+      <div class="form-group">
+        <label>Quest Title</label>
+        <input name="title" value="${esc(td.title)}" maxlength="100" required />
+      </div>
+      <div class="form-group">
+        <label>Notes (optional)</label>
+        <input name="notes" value="${esc(td.notes || '')}" maxlength="250" placeholder="Extra details..." />
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Quest Type</label>
+          <select name="category">
+            <option value="one_off" ${td.category === 'one_off' ? 'selected' : ''}>One-Off To-Do</option>
+            <option value="daily" ${td.category === 'daily' ? 'selected' : ''}>Daily Quest (resets each day)</option>
+            <option value="weekly" ${td.category === 'weekly' ? 'selected' : ''}>Weekly Quest (resets every 7 days)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Due Date (optional — shows on Calendar)</label>
+          ${renderDatePickerField({ name: 'due_date', id: 'edit-todo-due-date-input', value: td.due_date || '', placeholder: 'Optional due date...' })}
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Reward (£ GBP)</label>
+          <input name="reward_gbp" type="number" step="0.01" min="0.01" value="${(Number(td.reward_pence || 100) / 100).toFixed(2)}" required />
+        </div>
+        <div class="form-group">
+          <label>XP Reward</label>
+          <input name="xp_reward" type="number" min="5" value="${Number(td.xp_reward || 60)}" required />
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Assigned Player (optional)</label>
+        <select name="assigned_to">${userOpts}</select>
+      </div>
+      ${
+        td.completed_at
+          ? `<label style="display:flex;align-items:center;gap:8px;font-size:0.84rem;margin:10px 0;cursor:pointer;">
+               <input type="checkbox" name="reset_completion" value="1" style="width:auto;" />
+               Reopen this quest (mark as not yet completed)
+             </label>`
+          : ''
+      }
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:16px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-danger btn-sm" onclick="if(confirm('Delete this quest?')){ closeModal(); deleteTodo(${td.id}); }">🗑️ Delete</button>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn" onclick="closeModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Changes</button>
+        </div>
+      </div>
+    </form>
+  `);
+}
+
+async function submitEditTodo(e, todoId) {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  try {
+    await api(`/api/todos/${todoId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        title: fd.get('title'),
+        notes: fd.get('notes'),
+        category: fd.get('category'),
+        due_date: fd.get('due_date') || null,
+        reward_pence: Math.round(Number(fd.get('reward_gbp')) * 100),
+        xp_reward: Number(fd.get('xp_reward')),
+        assigned_to: fd.get('assigned_to') ? Number(fd.get('assigned_to')) : null,
+        reset_completion: fd.get('reset_completion') === '1',
+      }),
+    });
+    closeModal();
+    toast('Quest updated!');
     await refreshAll();
   } catch (err) {
     toast(err.message, 'error');
