@@ -552,6 +552,24 @@ function isAdmin() {
   return Boolean(activeUser()?.is_admin);
 }
 
+function isHouseholdAccount() {
+  const u = activeUser();
+  return Boolean(u && (u.is_household || u.role === 'household'));
+}
+
+function realPlayers() {
+  return (state.data?.users || []).filter(u => u.role !== 'household');
+}
+
+function getDefaultSharedPlayerId() {
+  const players = realPlayers();
+  if (!players.length) return null;
+  if (state.sharedSelectedPlayerId && players.some(p => Number(p.id) === Number(state.sharedSelectedPlayerId))) {
+    return Number(state.sharedSelectedPlayerId);
+  }
+  return players[0].id;
+}
+
 // ============================================================================
 // AUTH SCREEN (TIDYQUEST-STYLE SEPARATE ACCOUNTS)
 // ============================================================================
@@ -588,7 +606,7 @@ function renderAuthScreen() {
                    onclick="selectLoginAvatar('${esc(u.username)}')">
              <div class="avatar-circle" style="background:${esc(u.color)}33;border:2px solid ${esc(u.color)}">${esc(u.avatar)}</div>
              <div style="font-weight:800;font-size:0.86rem;">${esc(u.name)}</div>
-             <div class="muted-xs">@${esc(u.username)} ${u.role === 'admin' ? '👑' : ''}</div>
+             <div class="muted-xs">@${esc(u.username)} ${u.role === 'admin' ? '👑' : u.role === 'household' ? '🏠' : ''}</div>
            </button>`
            )
            .join('')}
@@ -1140,12 +1158,29 @@ function renderHud() {
   const u = activeUser();
   if (!d || !u) return;
 
+  const shared = isHouseholdAccount();
   document.getElementById('household-subtitle').textContent = d.household_name;
   document.getElementById('account-avatar').textContent = u.avatar;
   const badgePrefix = u.equipped_badge_info ? `${u.equipped_badge_info.icon} ` : '';
   document.getElementById('account-name').textContent = `${badgePrefix}${u.name}`;
-  document.getElementById('account-role-tag').classList.toggle('hidden', !u.is_admin);
+  const roleTag = document.getElementById('account-role-tag');
+  if (u.is_admin) {
+    roleTag.textContent = 'ADMIN';
+    roleTag.classList.remove('hidden');
+  } else if (shared) {
+    roleTag.textContent = 'HOUSEHOLD';
+    roleTag.classList.remove('hidden');
+  } else {
+    roleTag.classList.add('hidden');
+  }
   document.getElementById('nav-admin-btn').classList.toggle('hidden', !u.is_admin);
+
+  const coinsHud = document.querySelector('.hud-coins');
+  const streakHud = document.querySelector('.hud-streak');
+  const levelHud = document.querySelector('.hud-level');
+  if (coinsHud) coinsHud.classList.toggle('hidden', shared);
+  if (streakHud) streakHud.classList.toggle('hidden', shared);
+  if (levelHud) levelHud.classList.toggle('hidden', shared);
 
   document.getElementById('hud-coins-val').textContent = gbp(u.coins_pence);
   const streakIcon = u.active_holiday ? ' ✈️' : u.day_off_active_today ? ' 🛡️' : '';
@@ -1160,7 +1195,7 @@ function renderHud() {
   document.getElementById('hud-xp-fill').style.width = `${pct}%`;
 
   const vaultBadge = document.getElementById('nav-vault-badge');
-  if (u.vault_stats.card_count > 0) {
+  if (!shared && u.vault_stats.card_count > 0) {
     vaultBadge.textContent = u.vault_stats.card_count;
     vaultBadge.classList.remove('hidden');
   } else {
@@ -1177,16 +1212,16 @@ function renderHud() {
   }
 
   const rewardDot = document.getElementById('nav-reward-dot');
-  const hasDailyReady = u.can_spin_today || u.can_claim_free_pack_today;
+  const hasDailyReady = !shared && (u.can_spin_today || u.can_claim_free_pack_today);
   rewardDot.classList.toggle('hidden', !hasDailyReady);
 
   // Keep mobile side-drawer user card & notification dot in sync
   const menuDot = document.getElementById('mobile-menu-dot');
   if (menuDot) menuDot.classList.toggle('hidden', !(hasDailyReady || (pendingRedemptions > 0 && u.is_admin)));
   const dName = document.getElementById('drawer-user-name');
-  if (dName) dName.textContent = `${u.avatar} ${u.name} • 🔥 ${u.effective_streak}d`;
+  if (dName) dName.textContent = shared ? `${u.avatar} ${u.name} • Shared Login` : `${u.avatar} ${u.name} • 🔥 ${u.effective_streak}d`;
   const dLvl = document.getElementById('drawer-level-badge');
-  if (dLvl) dLvl.textContent = `Lv ${u.level}`;
+  if (dLvl) dLvl.textContent = shared ? 'HOUSEHOLD' : `Lv ${u.level}`;
   const dXpFill = document.getElementById('drawer-xp-fill');
   if (dXpFill) dXpFill.style.width = `${pct}%`;
   const dXpText = document.getElementById('drawer-xp-text');
@@ -1234,15 +1269,27 @@ async function switchTab(tab) {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
+function renderSharedPersonalTabNotice(featureName) {
+  return `
+    <div class="promo-banner" style="margin-bottom:16px;border-color:rgba(56,189,248,0.45);background:linear-gradient(135deg,rgba(14,165,233,0.14),rgba(139,92,246,0.12));">
+      <div>
+        <div style="font-weight:800;">🏠 Shared Household Login Active</div>
+        <div class="muted-xs">Sign into your personal account to ${esc(featureName)} with your own coins &amp; Vault!</div>
+      </div>
+      <button class="btn btn-primary btn-sm" onclick="logout()">Switch to Personal Account</button>
+    </div>`;
+}
+
 function renderCurrentTab() {
   const main = document.getElementById('main-content');
   if (!state.data) return;
+  const shared = isHouseholdAccount();
   if (state.tab === 'quests') main.innerHTML = renderQuestsView();
   else if (state.tab === 'calendar') main.innerHTML = renderCalendarView();
-  else if (state.tab === 'packs') main.innerHTML = renderPacksView();
-  else if (state.tab === 'shop') main.innerHTML = renderShopView();
-  else if (state.tab === 'vault') main.innerHTML = renderVaultView();
-  else if (state.tab === 'rewards') main.innerHTML = renderRewardsView();
+  else if (state.tab === 'packs') main.innerHTML = (shared ? renderSharedPersonalTabNotice('open Pokémon packs') : '') + renderPacksView();
+  else if (state.tab === 'shop') main.innerHTML = (shared ? renderSharedPersonalTabNotice('redeem real-life rewards') : '') + renderShopView();
+  else if (state.tab === 'vault') main.innerHTML = (shared ? renderSharedPersonalTabNotice('manage your personal Card Vault') : '') + renderVaultView();
+  else if (state.tab === 'rewards') main.innerHTML = (shared ? renderSharedPersonalTabNotice('spin your Daily Wheel & claim free packs') : '') + renderRewardsView();
   else if (state.tab === 'household') main.innerHTML = renderHouseholdView();
   else if (state.tab === 'admin' && isAdmin()) main.innerHTML = renderAdminView();
 }
@@ -1259,10 +1306,21 @@ function renderQuestsView() {
     ? Math.round(d.rooms.reduce((s, r) => s + r.avg_hp, 0) / d.rooms.length)
     : 100;
 
+  const sharedMode = isHouseholdAccount();
   const activeHol = d.active_household_holiday || u.active_holiday;
   let banners = '';
-  if (activeHol || u.day_off_active_today || u.must_change_password || u.can_spin_today || u.can_claim_free_pack_today) {
+  if (sharedMode || activeHol || u.day_off_active_today || u.must_change_password || (!sharedMode && (u.can_spin_today || u.can_claim_free_pack_today))) {
     banners = `<div class="banner-strip">`;
+    if (sharedMode) {
+      banners += `
+        <div class="promo-banner" style="border-color:rgba(56,189,248,0.45);background:linear-gradient(135deg,rgba(14,165,233,0.14),rgba(139,92,246,0.12));">
+          <div>
+            <div style="font-weight:800;">🏠 Shared Household Mode</div>
+            <div class="muted-xs">Tap <strong>✓ Done</strong> on any task to assign who completed it, or <strong>🤝 Split All</strong> to auto-split evenly across the whole household!</div>
+          </div>
+          <button class="btn btn-sm" onclick="logout()">Switch Account</button>
+        </div>`;
+    }
     if (activeHol) {
       const isWholeHouse = activeHol.scope === 'household';
       banners += `
@@ -1302,7 +1360,7 @@ function renderQuestsView() {
           <button class="btn btn-sm" onclick="openAccountModal()">Update Password</button>
         </div>`;
     }
-    if (u.can_spin_today) {
+    if (!sharedMode && u.can_spin_today) {
       banners += `
         <div class="promo-banner">
           <div>
@@ -1312,7 +1370,7 @@ function renderQuestsView() {
           <button class="btn btn-gold btn-sm" onclick="switchTab('rewards')">Spin Now</button>
         </div>`;
     }
-    if (u.can_claim_free_pack_today) {
+    if (!sharedMode && u.can_claim_free_pack_today) {
       banners += `
         <div class="promo-banner" style="border-color:rgba(168,85,247,0.5);background:linear-gradient(135deg,rgba(124,58,237,0.2),rgba(236,72,153,0.16));">
           <div>
@@ -1325,7 +1383,8 @@ function renderQuestsView() {
     banners += `</div>`;
   }
 
-  const hasOtherPlayers = (d.users || []).some(usr => usr.id !== u.id);
+  const playersList = realPlayers();
+  const hasOtherPlayers = sharedMode ? playersList.length >= 2 : playersList.some(usr => usr.id !== u.id);
   const roomsHtml = d.rooms
     .map(room => {
       const roomStatus = room.avg_hp <= 25 ? 'critical' : room.avg_hp <= 60 ? 'warning' : 'healthy';
@@ -1347,7 +1406,7 @@ function renderQuestsView() {
                       <button class="btn btn-green btn-sm" onclick="completeChore(${ch.id})">✓ Done</button>
                       ${
                         hasOtherPlayers
-                          ? `<button class="btn btn-xs" title="Split chore 50/50 with another player" onclick="openSplitChoreModal(${ch.id})">🤝 Split</button>`
+                          ? `<button class="btn btn-xs" title="${sharedMode ? 'Auto-split chore evenly across the household' : 'Split chore with household partner(s)'}" onclick="openSplitChoreModal(${ch.id})">${sharedMode ? '🤝 Split All' : '🤝 Split'}</button>`
                           : ''
                       }
                       ${
@@ -1500,10 +1559,17 @@ function renderQuestsView() {
           </div>
         </div>
       </div>
-      <div class="stat-tile">
-        <div class="stat-tile-label">Streak Multiplier</div>
-        <div class="stat-tile-val" style="color:var(--text-gold)">${u.streak_multiplier}x <span class="muted-xs">(${u.effective_streak}d${u.streak_protected ? ' 🛡️' : ''})</span></div>
-      </div>
+      ${
+        sharedMode
+          ? `<div class="stat-tile">
+               <div class="stat-tile-label">Household Members</div>
+               <div class="stat-tile-val" style="color:var(--text-blue)">${playersList.length} <span class="muted-xs">players</span></div>
+             </div>`
+          : `<div class="stat-tile">
+               <div class="stat-tile-label">Streak Multiplier</div>
+               <div class="stat-tile-val" style="color:var(--text-gold)">${u.streak_multiplier}x <span class="muted-xs">(${u.effective_streak}d${u.streak_protected ? ' 🛡️' : ''})</span></div>
+             </div>`
+      }
     </div>
 
     ${renderMonthlyGoalsSection(false, { compact: true })}
@@ -3233,7 +3299,8 @@ async function claimMonthlyGoal(goalId) {
 function renderHouseholdView() {
   const d = state.data;
   const me = activeUser();
-  const usersSorted = [...d.users].sort((a, b) => {
+  const players = realPlayers();
+  const usersSorted = [...players].sort((a, b) => {
     if (state.leaderSort === 'chores') return b.total_chores_done - a.total_chores_done;
     if (state.leaderSort === 'vault') return b.vault_stats.vault_value_pence - a.vault_stats.vault_value_pence;
     return (b.coins_pence + b.vault_stats.vault_value_pence) - (a.coins_pence + a.vault_stats.vault_value_pence);
@@ -3316,7 +3383,7 @@ function renderHouseholdView() {
     net_pack_pnl_pence: 0,
   };
 
-  const ledgerRows = d.users
+  const ledgerRows = players
     .map(usr => {
       const ls = usr.lifetime_stats || {};
       const pnl = ls.net_pack_pnl_pence || 0;
@@ -3340,8 +3407,8 @@ function renderHouseholdView() {
     .join('');
 
   // Player Vault Showcase section
-  const selectedPlayer = d.users.find(u => u.id === state.householdVaultUserId) || d.users[0];
-  const playerPills = d.users
+  const selectedPlayer = players.find(u => u.id === state.householdVaultUserId) || players[0];
+  const playerPills = players
     .map(usr => `
       <button class="player-vault-pill ${usr.id === selectedPlayer?.id ? 'active' : ''}"
               onclick="selectHouseholdPlayerVault(${usr.id}, false)">
@@ -3437,7 +3504,7 @@ function renderHouseholdView() {
             <select style="background:var(--input-bg);color:var(--text);border:1px solid var(--border-strong);border-radius:8px;padding:4px 8px;font-size:0.78rem;"
                     onchange="updateLogFilter('user', this.value)">
               <option value="all" ${state.logFilterUser === 'all' ? 'selected' : ''}>All Players</option>
-              ${d.users.map(u => `<option value="${u.id}" ${String(state.logFilterUser) === String(u.id) ? 'selected' : ''}>${esc(u.avatar)} ${esc(u.name)}</option>`).join('')}
+              ${players.map(u => `<option value="${u.id}" ${String(state.logFilterUser) === String(u.id) ? 'selected' : ''}>${esc(u.avatar)} ${esc(u.name)}</option>`).join('')}
             </select>
             <select style="background:var(--input-bg);color:var(--text);border:1px solid var(--border-strong);border-radius:8px;padding:4px 8px;font-size:0.78rem;"
                     onchange="updateLogFilter('cat', this.value)">
@@ -4305,9 +4372,19 @@ function renderAdminAccountsTab() {
           <div>
             <div style="font-weight:800;">
               ${esc(usr.name)} <span class="muted-xs">@${esc(usr.username)}</span>
-              ${usr.role === 'admin' ? '<span class="role-tag">ADMIN</span>' : `<span class="tag-pill tag-daily">${esc(usr.role)}</span>`}
+              ${
+                usr.role === 'admin'
+                  ? '<span class="role-tag">ADMIN</span>'
+                  : usr.role === 'household'
+                  ? '<span class="tag-pill tag-monthly">🏠 HOUSEHOLD</span>'
+                  : `<span class="tag-pill tag-daily">${esc(usr.role)}</span>`
+              }
             </div>
-            <div class="muted-xs">Coins: <strong class="mono">${gbp(usr.coins_pence)}</strong> • Lv ${usr.level} • ${usr.can_login === 0 ? '🚫 Login Disabled' : '✓ Login Enabled'}</div>
+            <div class="muted-xs">${
+              usr.role === 'household'
+                ? 'Shared Login Kiosk • Assign &amp; Auto-Split Tasks'
+                : `Coins: <strong class="mono">${gbp(usr.coins_pence)}</strong> • Lv ${usr.level}`
+            } • ${usr.can_login === 0 ? '🚫 Login Disabled' : '✓ Login Enabled'}</div>
           </div>
         </div>
         <button class="btn btn-sm" onclick="openEditUserModal(${usr.id})">✏️ Edit / Reset Password</button>
@@ -4319,9 +4396,16 @@ function renderAdminAccountsTab() {
     <div class="two-col">
       <div>
         <div class="card" style="margin-bottom:18px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-            <h2 style="font-size:1.1rem;font-weight:800;">👥 Separate Household Accounts</h2>
-            <button class="btn btn-primary btn-sm" onclick="openAddUserModal()">+ Create Account</button>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+            <h2 style="font-size:1.1rem;font-weight:800;">👥 Household Accounts</h2>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              ${
+                !(d.users || []).some(usr => usr.role === 'household')
+                  ? `<button class="btn btn-gold btn-sm" onclick="openAddUserModal(true)">🏠 + Shared Household Login</button>`
+                  : ''
+              }
+              <button class="btn btn-primary btn-sm" onclick="openAddUserModal(false)">+ Create Account</button>
+            </div>
           </div>
           ${usersRows}
         </div>
@@ -4381,7 +4465,70 @@ function openSplitChoreModal(choreId) {
   const me = activeUser();
   if (!found || !me) return;
   const { chore, room } = found;
-  const others = (state.data?.users || []).filter(u => u.id !== me.id);
+  const players = realPlayers();
+  const sharedMode = isHouseholdAccount();
+
+  if (sharedMode) {
+    if (players.length < 2) {
+      toast('Add at least 2 household members to auto-split chores!', 'error');
+      return;
+    }
+    const h = chore.health || { hp: 50, rescue_bonus: false };
+    const rescueMult = h.rescue_bonus ? 1.15 : 1.0;
+    const freshnessScale = h.hp >= 92 ? 0.35 : 1.0;
+    const estTotalCoins = Math.max(5, Math.round(chore.reward_pence * rescueMult * freshnessScale));
+    const estTotalXp = Math.max(5, Math.round(chore.xp_reward * rescueMult * freshnessScale));
+    const perCoins = Math.floor(estTotalCoins / players.length);
+    const perXp = Math.floor(estTotalXp / players.length);
+    state._splitSelectedIds = players.map(p => p.id);
+
+    openModal(`
+      <h2 style="font-family:'Space Grotesk',sans-serif;margin-bottom:6px;">🤝 Auto-Split Across Household</h2>
+      <p class="muted-xs" style="margin-bottom:12px;">
+        ${esc(room.icon)} <strong>${esc(chore.title)}</strong> (${esc(room.name)})
+        ${h.rescue_bonus ? ' • <span class="rescue-chip">🛡️ +15% Rescue Bonus included!</span>' : ''}
+      </p>
+
+      <div class="card" style="padding:12px 14px;margin-bottom:14px;background:var(--surface-inset);text-align:center;">
+        <div class="muted-xs" id="hh-split-summary-lbl">Auto-splitting evenly across all ${players.length} household members</div>
+        <div class="mono" id="hh-split-share-val" style="font-size:1.25rem;font-weight:800;color:var(--text-gold);margin-top:4px;">
+          +${gbp(perCoins)} &amp; +${perXp} XP each
+        </div>
+        <div class="muted-xs">Everyone selected keeps their daily streak &amp; Monthly Co-Op credit!</div>
+      </div>
+
+      <form onsubmit="submitHouseholdSplitChore(event, ${chore.id}, ${estTotalCoins}, ${estTotalXp})">
+        <div class="form-group">
+          <label>Household Members Splitting This Chore (all selected automatically — tap to toggle)</label>
+          <div class="split-partner-grid">
+            ${players
+              .map(
+                usr => `
+              <button type="button"
+                      class="split-partner-btn selected"
+                      data-hh-split-id="${usr.id}"
+                      onclick="toggleHouseholdSplitMember(${usr.id}, ${estTotalCoins}, ${estTotalXp})">
+                <div class="avatar-circle" style="background:${esc(usr.color)}33;border:2px solid ${esc(usr.color)};width:36px;height:36px;font-size:1.1rem;">${esc(usr.avatar)}</div>
+                <span>${esc(usr.name)}</span>
+              </button>`
+              )
+              .join('')}
+          </div>
+        </div>
+        <div class="form-group" style="margin-top:10px;">
+          <label>Completion Note (optional — shown in Household Log)</label>
+          <input name="note" maxlength="240" placeholder="e.g. Everyone pitched in together..." />
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;">
+          <button type="button" class="btn" onclick="closeModal()">Cancel</button>
+          <button type="submit" class="btn btn-green">🤝 Auto-Split &amp; Complete</button>
+        </div>
+      </form>
+    `);
+    return;
+  }
+
+  const others = players.filter(u => u.id !== me.id);
   if (!others.length) {
     toast('Add another household member first to split chores 50/50!', 'error');
     return;
@@ -4483,6 +4630,87 @@ async function submitSplitChore(e, choreId) {
   }
 }
 
+function toggleHouseholdSplitMember(userId, estTotalCoins, estTotalXp) {
+  const cur = new Set((state._splitSelectedIds || []).map(Number));
+  if (cur.has(Number(userId))) {
+    if (cur.size <= 1) return toast('Keep at least 1 household member selected!', 'error');
+    cur.delete(Number(userId));
+  } else {
+    cur.add(Number(userId));
+  }
+  state._splitSelectedIds = [...cur];
+  document.querySelectorAll('[data-hh-split-id]').forEach(btn => {
+    btn.classList.toggle('selected', cur.has(Number(btn.dataset.hhSplitId)));
+  });
+  const n = cur.size;
+  const lbl = document.getElementById('hh-split-summary-lbl');
+  const val = document.getElementById('hh-split-share-val');
+  if (lbl) lbl.textContent = n === 1 ? 'Assigned to 1 member (full reward)' : `Splitting evenly across ${n} household members`;
+  if (val) val.textContent = `+${gbp(Math.floor(estTotalCoins / n))} & +${Math.floor(estTotalXp / n)} XP each`;
+}
+
+async function submitHouseholdSplitChore(e, choreId) {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  const note = String(fd.get('note') || '').trim();
+  const selectedIds = (state._splitSelectedIds || []).map(Number).filter(Boolean);
+  if (!selectedIds.length) return toast('Select at least one household member!', 'error');
+  try {
+    const res = await api(`/api/chores/${choreId}/complete`, {
+      method: 'POST',
+      body: JSON.stringify(
+        selectedIds.length === 1
+          ? { completed_by_user_id: selectedIds[0], note }
+          : { split_user_ids: selectedIds, note }
+      ),
+    });
+    closeModal();
+    if (res.split && res.split_members) {
+      const names = res.split_members.map(m => `${m.avatar} ${m.name}`).join(' & ');
+      toast(`🤝 Auto-split across ${names} (+${gbp(res.coins_earned)} each)!`, 'gold');
+    } else {
+      const who = res.completed_by ? `${res.completed_by.avatar} ${res.completed_by.name}` : 'Member';
+      toast(`${who} earned +${gbp(res.coins_earned)} & +${res.xp_earned} XP!`, 'gold');
+    }
+    await refreshAll();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+function selectCompletedByPlayer(userId) {
+  state.sharedSelectedPlayerId = Number(userId);
+  const inp = document.getElementById('completed-by-user-input');
+  if (inp) inp.value = String(userId);
+  document.querySelectorAll('[data-actor-pick-id]').forEach(btn => {
+    btn.classList.toggle('selected', Number(btn.dataset.actorPickId) === Number(userId));
+  });
+}
+
+function renderWhoCompletedPickerHtml(defaultUserId) {
+  const players = realPlayers();
+  if (!players.length) return '';
+  return `
+    <input type="hidden" id="completed-by-user-input" name="completed_by_user_id" value="${defaultUserId || players[0].id}" />
+    <div class="form-group" style="margin-bottom:12px;">
+      <label>Who completed this task?</label>
+      <div class="split-partner-grid">
+        ${players
+          .map(
+            usr => `
+          <button type="button"
+                  class="split-partner-btn ${Number(usr.id) === Number(defaultUserId) ? 'selected' : ''}"
+                  data-actor-pick-id="${usr.id}"
+                  onclick="selectCompletedByPlayer(${usr.id})">
+            <div class="avatar-circle" style="background:${esc(usr.color)}33;border:2px solid ${esc(usr.color)};width:36px;height:36px;font-size:1.1rem;">${esc(usr.avatar)}</div>
+            <span>${esc(usr.name)}</span>
+          </button>`
+          )
+          .join('')}
+      </div>
+    </div>`;
+}
+
 function completeChore(choreId) {
   const found = findChoreById(choreId);
   if (!found) {
@@ -4491,14 +4719,20 @@ function completeChore(choreId) {
   }
   const { chore, room } = found;
   const u = activeUser();
-  const mult = Number(u?.streak_multiplier || 1);
+  const shared = isHouseholdAccount();
+  const defaultActorId = shared ? getDefaultSharedPlayerId() : null;
+  const mult = shared ? 1 : Number(u?.streak_multiplier || 1);
   const rescueMult = !chore.health?.paused && chore.health?.rescue_bonus ? 1.15 : 1;
   const estCoins = Math.round(chore.reward_pence * mult * rescueMult);
   const estXp = Math.round(chore.xp_reward * mult);
 
   openModal(`
     <h2 style="font-family:'Space Grotesk',sans-serif;margin-bottom:8px;">✓ Confirm Chore Completed</h2>
-    <p class="muted-xs" style="margin-bottom:14px;">Please confirm you've finished everything for this task before claiming your reward.</p>
+    <p class="muted-xs" style="margin-bottom:14px;">${
+      shared
+        ? 'Pick who completed this chore (or cancel and tap 🤝 Split All to split evenly across the household).'
+        : "Please confirm you've finished everything for this task before claiming your reward."
+    }</p>
 
     <div class="card" style="padding:14px;margin-bottom:14px;background:var(--surface-inset);">
       <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
@@ -4508,7 +4742,7 @@ function completeChore(choreId) {
       <div style="font-weight:800;font-size:1.05rem;margin-bottom:4px;">${esc(chore.title)}</div>
       ${chore.description ? `<div class="muted-xs" style="margin-bottom:10px;line-height:1.45;">${esc(chore.description)}</div>` : ''}
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px;">
-        <span class="reward-chip mono">+${gbp(estCoins)}</span>
+        <span class="reward-chip mono">+${gbp(estCoins)}${shared ? ' base' : ''}</span>
         <span class="xp-chip mono">+${estXp} XP</span>
         ${rescueMult > 1 ? `<span class="rescue-chip">🛡️ +15% Rescue Bonus!</span>` : ''}
         <span class="muted-xs">HP: ${chore.health?.hp ?? 0}% → <strong>100%</strong></span>
@@ -4516,6 +4750,7 @@ function completeChore(choreId) {
     </div>
 
     <form onsubmit="confirmCompleteChore(event, ${chore.id})">
+      ${shared ? renderWhoCompletedPickerHtml(defaultActorId) : ''}
       <div class="form-group" style="margin-bottom:14px;">
         <label>Completion Note (optional — shown in Household Log)</label>
         <input name="note" maxlength="240" placeholder="e.g. Replaced bin liner, scrubbed behind taps..." />
@@ -4532,23 +4767,28 @@ function completeChore(choreId) {
 async function confirmCompleteChore(eOrId, maybeChoreId) {
   let choreId = maybeChoreId;
   let note = '';
+  let completedByUserId = null;
   if (eOrId && typeof eOrId === 'object' && typeof eOrId.preventDefault === 'function') {
     eOrId.preventDefault();
     const fd = new FormData(eOrId.target);
     note = String(fd.get('note') || '').trim();
+    if (fd.get('completed_by_user_id')) completedByUserId = Number(fd.get('completed_by_user_id'));
   } else {
     choreId = eOrId;
   }
   try {
+    const payload = { note };
+    if (completedByUserId) payload.completed_by_user_id = completedByUserId;
     const res = await api(`/api/chores/${choreId}/complete`, {
       method: 'POST',
-      body: JSON.stringify({ note }),
+      body: JSON.stringify(payload),
     });
     closeModal();
     pulseCoins();
     const bonusTag = res.rescue_bonus ? ' (+15% Rescue Bonus!)' : '';
-    toast(`+${gbp(res.coins_earned)} & +${res.xp_earned} XP earned!${bonusTag}`, 'gold');
-    if (res.leveled_up) toast(`🎉 LEVEL UP! You reached Level ${res.new_level}!`, 'gold');
+    const whoPrefix = isHouseholdAccount() && res.completed_by ? `${res.completed_by.avatar} ${res.completed_by.name}: ` : '';
+    toast(`${whoPrefix}+${gbp(res.coins_earned)} & +${res.xp_earned} XP earned!${bonusTag}`, 'gold');
+    if (res.leveled_up) toast(`🎉 LEVEL UP! ${whoPrefix}Reached Level ${res.new_level}!`, 'gold');
     celebrateUnlockedAchievements(res.unlocked_achievements);
     await refreshAll();
   } catch (err) {
@@ -4574,13 +4814,19 @@ function completeTodo(todoId) {
     return;
   }
   const u = activeUser();
-  const mult = Number(u?.streak_multiplier || 1);
+  const shared = isHouseholdAccount();
+  const defaultActorId = shared ? getDefaultSharedPlayerId() : null;
+  const mult = shared ? 1 : Number(u?.streak_multiplier || 1);
   const estCoins = Math.round(td.reward_pence * mult);
   const estXp = Math.round(td.xp_reward * mult);
 
   openModal(`
     <h2 style="font-family:'Space Grotesk',sans-serif;margin-bottom:8px;">✓ Confirm Quest Completed</h2>
-    <p class="muted-xs" style="margin-bottom:14px;">Please confirm you've finished everything for this quest before claiming your reward.</p>
+    <p class="muted-xs" style="margin-bottom:14px;">${
+      shared
+        ? 'Pick who completed this quest before claiming their reward.'
+        : "Please confirm you've finished everything for this quest before claiming your reward."
+    }</p>
 
     <div class="card" style="padding:14px;margin-bottom:14px;background:var(--surface-inset);">
       <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
@@ -4590,12 +4836,13 @@ function completeTodo(todoId) {
       <div style="font-weight:800;font-size:1.05rem;margin-bottom:4px;">${esc(td.title)}</div>
       ${td.notes ? `<div class="muted-xs" style="margin-bottom:10px;line-height:1.45;">${esc(td.notes)}</div>` : ''}
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px;">
-        <span class="reward-chip mono">+${gbp(estCoins)}</span>
+        <span class="reward-chip mono">+${gbp(estCoins)}${shared ? ' base' : ''}</span>
         <span class="xp-chip mono">+${estXp} XP</span>
       </div>
     </div>
 
     <form onsubmit="confirmCompleteTodo(event, ${td.id})">
+      ${shared ? renderWhoCompletedPickerHtml(defaultActorId) : ''}
       <div class="form-group" style="margin-bottom:14px;">
         <label>Completion Note (optional — shown in Household Log)</label>
         <input name="note" maxlength="240" placeholder="e.g. Tidied cables, dropped off recycling..." />
@@ -4612,22 +4859,27 @@ function completeTodo(todoId) {
 async function confirmCompleteTodo(eOrId, maybeTodoId) {
   let todoId = maybeTodoId;
   let note = '';
+  let completedByUserId = null;
   if (eOrId && typeof eOrId === 'object' && typeof eOrId.preventDefault === 'function') {
     eOrId.preventDefault();
     const fd = new FormData(eOrId.target);
     note = String(fd.get('note') || '').trim();
+    if (fd.get('completed_by_user_id')) completedByUserId = Number(fd.get('completed_by_user_id'));
   } else {
     todoId = eOrId;
   }
   try {
+    const payload = { note };
+    if (completedByUserId) payload.completed_by_user_id = completedByUserId;
     const res = await api(`/api/todos/${todoId}/complete`, {
       method: 'POST',
-      body: JSON.stringify({ note }),
+      body: JSON.stringify(payload),
     });
     closeModal();
     pulseCoins();
-    toast(`Quest complete! +${gbp(res.coins_earned)} & +${res.xp_earned} XP`, 'gold');
-    if (res.leveled_up) toast(`🎉 LEVEL UP! You reached Level ${res.new_level}!`, 'gold');
+    const whoPrefix = isHouseholdAccount() && res.completed_by ? `${res.completed_by.avatar} ${res.completed_by.name}: ` : '';
+    toast(`${whoPrefix}Quest complete! +${gbp(res.coins_earned)} & +${res.xp_earned} XP`, 'gold');
+    if (res.leveled_up) toast(`🎉 LEVEL UP! ${whoPrefix}Reached Level ${res.new_level}!`, 'gold');
     celebrateUnlockedAchievements(res.unlocked_achievements);
     await refreshAll();
   } catch (err) {
@@ -7090,18 +7342,23 @@ async function deleteRoomById(roomId) {
   }
 }
 
-function openAddUserModal() {
+function openAddUserModal(presetHousehold = false) {
   openModal(`
-    <h2 style="font-family:'Space Grotesk',sans-serif;margin-bottom:14px;">👤 Create Household Account</h2>
+    <h2 style="font-family:'Space Grotesk',sans-serif;margin-bottom:8px;">${presetHousehold ? '🏠 Create Shared Household Login' : '👤 Create Household Account'}</h2>
+    ${
+      presetHousehold
+        ? `<p class="muted-xs" style="margin-bottom:12px;">A Shared Household login lets everyone share one tablet/wall screen or phone login — tap <strong>✓ Done</strong> to pick who finished a task, or <strong>🤝 Split All</strong> to auto-split evenly across everyone!</p>`
+        : ''
+    }
     <form onsubmit="submitNewUser(event)">
       <div class="form-row">
         <div class="form-group">
           <label>Display Name</label>
-          <input name="name" placeholder="e.g. Alex" required />
+          <input name="name" value="${presetHousehold ? 'Shared Household' : ''}" placeholder="e.g. Alex" required />
         </div>
         <div class="form-group">
           <label>Login Username</label>
-          <input name="username" placeholder="e.g. alex" required />
+          <input name="username" value="${presetHousehold ? 'household' : ''}" placeholder="e.g. alex" required />
         </div>
       </div>
       <div class="form-row">
@@ -7112,25 +7369,26 @@ function openAddUserModal() {
         <div class="form-group">
           <label>Role</label>
           <select name="role">
-            <option value="member">Member</option>
+            <option value="member" ${!presetHousehold ? 'selected' : ''}>Member</option>
             <option value="child">Child</option>
             <option value="admin">Admin (Parent)</option>
+            <option value="household" ${presetHousehold ? 'selected' : ''}>🏠 Shared Household (Kiosk)</option>
           </select>
         </div>
       </div>
       <div class="form-row">
         <div class="form-group">
           <label>Avatar Emoji</label>
-          ${renderEmojiPickerField('avatar', '🦊', 'avatars')}
+          ${renderEmojiPickerField('avatar', presetHousehold ? '🏠' : '🦊', presetHousehold ? 'rooms' : 'avatars')}
         </div>
         <div class="form-group">
           <label>Starting Coins (£ GBP)</label>
-          <input name="coins_gbp" type="number" step="0.01" min="0" value="2.40" />
+          <input name="coins_gbp" type="number" step="0.01" min="0" value="${presetHousehold ? '0.00' : '2.40'}" />
         </div>
       </div>
       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
         <button type="button" class="btn" onclick="closeModal()">Cancel</button>
-        <button type="submit" class="btn btn-primary">Create Account</button>
+        <button type="submit" class="btn btn-primary">${presetHousehold ? '🏠 Create Shared Login' : 'Create Account'}</button>
       </div>
     </form>
   `);
@@ -7176,6 +7434,7 @@ function openEditUserModal(userId) {
             <option value="admin" ${usr.role === 'admin' ? 'selected' : ''}>Admin</option>
             <option value="member" ${usr.role === 'member' ? 'selected' : ''}>Member</option>
             <option value="child" ${usr.role === 'child' ? 'selected' : ''}>Child</option>
+            <option value="household" ${usr.role === 'household' ? 'selected' : ''}>🏠 Shared Household (Kiosk)</option>
           </select>
         </div>
       </div>

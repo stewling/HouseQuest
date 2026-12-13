@@ -13,7 +13,8 @@ Complete decaying room chores, recurring quests, and breakable Monthly Co-Op Hou
 ### 🔐 TidyQuest-Style Separate Accounts, Profile Popup & Role Permissions
 - Individual household accounts with clickable avatar login picker, `scrypt` password hashing, signed `HttpOnly` session cookies, brute-force rate limiting, **Change Password**, and **Sign Out Other Devices**.
 - **Personal Profile & Defaults Popup**: Click your account pill top-right anytime to change your **Display Name**, pick your **Account Emoji** (categorized emoji picker), choose your **Default App Theme** (8 General & Pokémon themes), and pick your **Default Pack Theme** (saved automatically across devices).
-- **Strict Role-Based Permissions (**Admin / Parent**, **Member**, **Child**)**: Adding/editing/deleting Rooms, Chores, and To-Dos/Quests is Admin-only, while all household members can complete tasks, split chores 50/50, rip packs, trade cards, and redeem rewards.
+- **Strict Role-Based Permissions (**Admin / Parent**, **Member**, **Child**, **🏠 Shared Household Kiosk**)**: Adding/editing/deleting Rooms, Chores, and To-Dos/Quests is Admin-only, while all household members can complete tasks, split chores, rip packs, trade cards, and redeem rewards.
+- **🏠 Shared Household (Kiosk) Login**: Create a shared single login in **Admin Studio → Accounts** for a wall tablet, kitchen iPad, or shared phone — tap **✓ Done** on any task to pick who completed it with 1 tap (with optional completion note), or tap **🤝 Split All** to auto-split coins, XP, streaks, and Monthly Co-Op credit evenly across the whole household (while keeping personal Pack Arena / Vault / Coin wallets protected behind individual logins).
 
 ![Login Screen](docs/screenshots/01-login.png)
 ![Account Profile & Defaults Popup](docs/screenshots/26-account-profile.png)

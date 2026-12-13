@@ -160,6 +160,7 @@ function enrichUser(rawUser, packsCache = null, milestonesCache = null) {
   return {
     ...user,
     is_admin: user.role === 'admin',
+    is_household: user.role === 'household',
     equipped_badge_info: equippedBadgeInfo,
     unlocked_badges: unlockedBadges,
     effective_streak: effectiveStreak,
@@ -371,7 +372,9 @@ function getBootstrapData(authUser) {
     user_badge_icon: row.user_badge ? (getBadgeById(db, row.user_badge)?.icon || '') : '',
   }));
 
-  const householdTotals = users.reduce(
+  const householdTotals = users
+    .filter(u => u.role !== 'household')
+    .reduce(
     (acc, u) => {
       const ls = u.lifetime_stats;
       acc.total_chores_done += ls.total_chores_done;
@@ -508,27 +511,47 @@ function resolveHaUser(body, idField = 'user_id', usernameField = 'username', la
   );
 }
 
-function performChoreCompletion(actorUser, choreId, { splitWithId = null, note = '' } = {}) {
-  const userId = actorUser.id;
+function performChoreCompletion(actorUser, choreId, { splitWithId = null, splitUserIds = null, splitHousehold = false, note = '' } = {}) {
   const completionNote = String(note || '').trim().slice(0, 240);
 
   const chore = db.prepare('SELECT c.*, r.name AS room_name FROM chores c JOIN rooms r ON r.id = c.room_id WHERE c.id = ?').get(choreId);
   if (!chore) return { status: 404, body: { error: 'Chore not found' } };
 
-  let splitUser = null;
-  if (splitWithId) {
-    if (splitWithId === userId) {
+  // Build participant list for multi-user or household auto-split
+  let participants = [];
+  if (splitHousehold) {
+    participants = db.prepare(`SELECT * FROM users WHERE role != 'household' ORDER BY (role = 'admin') DESC, id ASC`).all();
+    if (!participants.length) return { status: 400, body: { error: 'No household members found to split with' } };
+  } else if (Array.isArray(splitUserIds) && splitUserIds.length > 0) {
+    const uniqIds = [...new Set(splitUserIds.map(Number).filter(Boolean))];
+    for (const pid of uniqIds) {
+      const pu = db.prepare(`SELECT * FROM users WHERE id = ? AND role != 'household'`).get(pid);
+      if (pu) participants.push(pu);
+    }
+    if (!participants.length) return { status: 400, body: { error: 'Select at least one household member' } };
+  } else if (splitWithId) {
+    if (!actorUser || actorUser.role === 'household') {
+      return { status: 400, body: { error: 'Select a household member who completed this chore' } };
+    }
+    if (splitWithId === actorUser.id) {
       return { status: 400, body: { error: 'Choose another household member to split this chore with!' } };
     }
-    splitUser = db.prepare('SELECT * FROM users WHERE id = ?').get(splitWithId);
-    if (!splitUser) return { status: 404, body: { error: 'Selected partner account not found' } };
+    const partner = db.prepare(`SELECT * FROM users WHERE id = ? AND role != 'household'`).get(splitWithId);
+    if (!partner) return { status: 404, body: { error: 'Selected partner account not found' } };
+    participants = [actorUser, partner];
+  } else {
+    if (!actorUser || actorUser.role === 'household') {
+      return { status: 400, body: { error: 'Please pick who completed this chore (or split across the household)!' } };
+    }
+    participants = [actorUser];
   }
 
+  const primaryUser = participants[0];
   const householdHolidays = getHouseholdHolidays(db);
   const health = computeChoreHealth(chore, Date.now(), householdHolidays);
   const today = todayIsoDate();
-  const protectedDates = getUserProtectedDates(db, userId);
-  const nextStreak = computeNextStreakOnActivity(actorUser, protectedDates, today);
+  const protectedDates = getUserProtectedDates(db, primaryUser.id);
+  const nextStreak = computeNextStreakOnActivity(primaryUser, protectedDates, today);
 
   const streakMult = getStreakMultiplier(nextStreak);
   const rescueMult = health.rescue_bonus ? 1.15 : 1.0;
@@ -541,91 +564,117 @@ function performChoreCompletion(actorUser, choreId, { splitWithId = null, note =
     UPDATE chores
     SET last_completed_at = ?, last_completed_by = ?
     WHERE id = ?
-  `).run(new Date().toISOString(), userId, choreId);
+  `).run(new Date().toISOString(), primaryUser.id, choreId);
 
-  if (splitUser) {
-    const myCoins = Math.ceil(totalCoins / 2);
-    const partnerCoins = Math.floor(totalCoins / 2);
-    const myXp = Math.ceil(totalXp / 2);
-    const partnerXp = Math.floor(totalXp / 2);
+  if (participants.length >= 2) {
+    const n = participants.length;
+    const baseCoins = Math.floor(totalCoins / n);
+    let remCoins = totalCoins - baseCoins * n;
+    const baseXp = Math.floor(totalXp / n);
+    let remXp = totalXp - baseXp * n;
 
-    const progress = applyXpAndCoins(userId, myCoins, myXp, true);
-    applyXpAndCoins(splitUser.id, partnerCoins, partnerXp, true);
+    const shares = participants.map((pu, idx) => {
+      const c = baseCoins + (remCoins > 0 ? 1 : 0);
+      if (remCoins > 0) remCoins -= 1;
+      const x = baseXp + (remXp > 0 ? 1 : 0);
+      if (remXp > 0) remXp -= 1;
+      return { user: pu, coins: c, xp: x, idx };
+    });
+
+    let primaryProgress = null;
+    for (const s of shares) {
+      const prog = applyXpAndCoins(s.user.id, s.coins, s.xp, true);
+      if (s.idx === 0) primaryProgress = prog;
+    }
+
+    const splitIds = participants.map(p => p.id);
+    const namesJoined = participants.map(p => p.name).join(' & ');
+    const shareSummary = shares.map(s => formatGbp(s.coins)).join(' / ');
+    const pctLabel = n === 2 ? '50/50' : `${n}-way`;
 
     logActivity(
-      userId,
+      primaryUser.id,
       'chore',
-      `${actorUser.name} & ${splitUser.name} split "${chore.title}" (${chore.room_name}) 50/50 — ${formatGbp(myCoins)} / ${formatGbp(partnerCoins)}${health.rescue_bonus ? ' 🛡️ Rescue Bonus!' : ''}`,
-      myCoins,
+      `${namesJoined} split "${chore.title}" (${chore.room_name}) ${pctLabel} — ${shareSummary}${health.rescue_bonus ? ' 🛡️ Rescue Bonus!' : ''}`,
+      shares[0].coins,
       {
         chore_id: choreId,
-        xp: myXp,
+        xp: shares[0].xp,
         rescue_bonus: health.rescue_bonus,
-        split_with_user_id: splitUser.id,
-        split_with_name: splitUser.name,
+        split_with_user_id: participants[1].id,
+        split_with_name: participants[1].name,
+        split_user_ids: splitIds,
         total_coins_pence: totalCoins,
         ...(completionNote ? { note: completionNote } : {}),
       }
     );
 
-    logActivity(
-      splitUser.id,
-      'chore_split',
-      `${splitUser.name} received 50/50 split with ${actorUser.name} for "${chore.title}" (${chore.room_name}) (+${formatGbp(partnerCoins)})`,
-      partnerCoins,
-      {
-        chore_id: choreId,
-        xp: partnerXp,
-        split_with_user_id: userId,
-        split_with_name: actorUser.name,
-        ...(completionNote ? { note: completionNote } : {}),
-      }
-    );
+    for (const s of shares.slice(1)) {
+      logActivity(
+        s.user.id,
+        'chore_split',
+        `${s.user.name} received ${pctLabel} split with ${namesJoined} for "${chore.title}" (${chore.room_name}) (+${formatGbp(s.coins)})`,
+        s.coins,
+        {
+          chore_id: choreId,
+          xp: s.xp,
+          split_with_user_id: primaryUser.id,
+          split_with_name: primaryUser.name,
+          split_user_ids: splitIds,
+          ...(completionNote ? { note: completionNote } : {}),
+        }
+      );
+    }
 
-    const unlocked = checkAchievementsForUser(db, userId, logActivity);
-    checkAchievementsForUser(db, splitUser.id, logActivity);
+    const unlocked = checkAchievementsForUser(db, primaryUser.id, logActivity);
+    for (const p of participants.slice(1)) {
+      checkAchievementsForUser(db, p.id, logActivity);
+    }
     evaluateMonthlyGoals(db, logActivity);
-    const refreshedUser = enrichUser(db.prepare('SELECT * FROM users WHERE id = ?').get(userId));
+    const refreshedUser = enrichUser(db.prepare('SELECT * FROM users WHERE id = ?').get(primaryUser.id));
 
     return {
       status: 200,
       body: {
         chore_id: choreId,
         split: true,
-        split_with: { id: splitUser.id, name: splitUser.name, avatar: splitUser.avatar },
-        coins_earned: myCoins,
-        partner_coins: partnerCoins,
+        split_count: n,
+        split_with: { id: participants[1].id, name: participants[1].name, avatar: participants[1].avatar },
+        split_members: shares.map(s => ({ id: s.user.id, name: s.user.name, avatar: s.user.avatar, coins: s.coins, xp: s.xp })),
+        coins_earned: shares[0].coins,
+        partner_coins: shares[1].coins,
         total_coins: totalCoins,
-        xp_earned: myXp,
-        partner_xp: partnerXp,
+        xp_earned: shares[0].xp,
+        partner_xp: shares[1].xp,
         rescue_bonus: health.rescue_bonus,
         streak_mult: streakMult,
         maintenance_only: health.hp >= 92,
         unlocked_achievements: unlocked,
-        ...progress,
+        ...primaryProgress,
         user: refreshedUser,
       },
     };
   }
 
-  const progress = applyXpAndCoins(userId, totalCoins, totalXp, true);
+  const progress = applyXpAndCoins(primaryUser.id, totalCoins, totalXp, true);
 
   logActivity(
-    userId,
+    primaryUser.id,
     'chore',
-    `${actorUser.name} completed "${chore.title}" (${chore.room_name}) for ${formatGbp(totalCoins)}${health.rescue_bonus ? ' 🛡️ Rescue Bonus!' : ''}`,
+    `${primaryUser.name} completed "${chore.title}" (${chore.room_name}) for ${formatGbp(totalCoins)}${health.rescue_bonus ? ' 🛡️ Rescue Bonus!' : ''}`,
     totalCoins,
     { chore_id: choreId, xp: totalXp, rescue_bonus: health.rescue_bonus, ...(completionNote ? { note: completionNote } : {}) }
   );
 
-  const unlocked = checkAchievementsForUser(db, userId, logActivity);
+  const unlocked = checkAchievementsForUser(db, primaryUser.id, logActivity);
   evaluateMonthlyGoals(db, logActivity);
-  const refreshedUser = enrichUser(db.prepare('SELECT * FROM users WHERE id = ?').get(userId));
+  const refreshedUser = enrichUser(db.prepare('SELECT * FROM users WHERE id = ?').get(primaryUser.id));
 
   return {
     status: 200,
     body: {
       chore_id: choreId,
+      completed_by: { id: primaryUser.id, name: primaryUser.name, avatar: primaryUser.avatar },
       split: false,
       coins_earned: totalCoins,
       xp_earned: totalXp,
@@ -640,6 +689,9 @@ function performChoreCompletion(actorUser, choreId, { splitWithId = null, note =
 }
 
 function performTodoCompletion(actorUser, todoId, { note = '' } = {}) {
+  if (!actorUser || actorUser.role === 'household') {
+    return { status: 400, body: { error: 'Please pick which household member completed this quest!' } };
+  }
   const completionNote = String(note || '').trim().slice(0, 240);
   const todo = db.prepare('SELECT * FROM todos WHERE id = ?').get(todoId);
   if (!todo) return { status: 404, body: { error: 'Quest not found' } };
@@ -673,6 +725,7 @@ function performTodoCompletion(actorUser, todoId, { note = '' } = {}) {
     status: 200,
     body: {
       todo_id: todoId,
+      completed_by: { id: actorUser.id, name: actorUser.name, avatar: actorUser.avatar },
       coins_earned: coinsEarned,
       xp_earned: xpEarned,
       streak_mult: streakMult,
@@ -687,7 +740,7 @@ function buildHaStatePayload() {
   refreshRecurringTodos();
   const packs = getPacksFromDb(db, false);
   const milestones = getMilestonesFromDb(db);
-  const rawUsers = db.prepare('SELECT * FROM users ORDER BY (role = \'admin\') DESC, id ASC').all();
+  const rawUsers = db.prepare(`SELECT * FROM users WHERE role != 'household' ORDER BY (role = 'admin') DESC, id ASC`).all();
   const users = rawUsers.map(u => {
     const e = enrichUser(u, packs, milestones);
     return {
@@ -975,6 +1028,10 @@ async function handleApi(req, res, urlObj) {
       if (haChoreMatch && method === 'POST') {
         const choreId = Number(haChoreMatch[1]);
         const body = await readJsonBody(req);
+        if (body.split_household) {
+          const result = performChoreCompletion(null, choreId, { splitHousehold: true, note: body.note || '' });
+          return json(res, result.status, result.body);
+        }
         const actor = resolveHaUser(body, 'user_id', 'username', 'player');
         if (!actor) {
           return json(res, 400, { error: 'Specify which household member completed the chore (user_id, username, or player)' });
@@ -1807,8 +1864,10 @@ async function handleApi(req, res, urlObj) {
 
       const avatar = String(body.avatar || '🧢').slice(0, 8);
       const color = String(body.color || '#6366f1').slice(0, 20);
-      const role = ['admin', 'member', 'child'].includes(body.role) ? body.role : 'member';
-      const startingCoins = Number.isFinite(Number(body.coins_pence)) ? Math.max(0, Math.round(Number(body.coins_pence))) : 240;
+      const role = ['admin', 'member', 'child', 'household'].includes(body.role) ? body.role : 'member';
+      const startingCoins = role === 'household'
+        ? 0
+        : (Number.isFinite(Number(body.coins_pence)) ? Math.max(0, Math.round(Number(body.coins_pence))) : 240);
 
       const info = db.prepare(`
         INSERT INTO users (username, password_hash, must_change_password, name, avatar, color, role, coins_pence)
@@ -1847,7 +1906,7 @@ async function handleApi(req, res, urlObj) {
       let canLogin = existing.can_login;
 
       if (isAdmin) {
-        if (['admin', 'member', 'child'].includes(body.role)) {
+        if (['admin', 'member', 'child', 'household'].includes(body.role)) {
           // Prevent removing the last admin
           if (existing.role === 'admin' && body.role !== 'admin') {
             const adminCount = db.prepare(`SELECT COUNT(*) AS cnt FROM users WHERE role = 'admin'`).get().cnt;
@@ -1989,8 +2048,22 @@ async function handleApi(req, res, urlObj) {
     if (choreCompleteMatch && method === 'POST') {
       const choreId = Number(choreCompleteMatch[1]);
       const body = await readJsonBody(req);
+      const isShared = authUser.role === 'household';
+      let targetActor = authUser;
+      if ((isShared || isAdmin) && body.completed_by_user_id) {
+        const chosen = db.prepare(`SELECT * FROM users WHERE id = ? AND role != 'household'`).get(Number(body.completed_by_user_id));
+        if (!chosen) return json(res, 404, { error: 'Selected household member not found' });
+        targetActor = chosen;
+      }
       const splitWithId = body.split_with_user_id ? Number(body.split_with_user_id) : null;
-      const result = performChoreCompletion(authUser, choreId, { splitWithId, note: body.note || '' });
+      const splitUserIds = Array.isArray(body.split_user_ids) ? body.split_user_ids : null;
+      const splitHousehold = Boolean(body.split_household);
+      const result = performChoreCompletion(targetActor, choreId, {
+        splitWithId,
+        splitUserIds,
+        splitHousehold,
+        note: body.note || '',
+      });
       return json(res, result.status, result.body);
     }
 
@@ -2061,7 +2134,14 @@ async function handleApi(req, res, urlObj) {
     if (todoCompleteMatch && method === 'POST') {
       const todoId = Number(todoCompleteMatch[1]);
       const body = await readJsonBody(req);
-      const result = performTodoCompletion(authUser, todoId, { note: body.note || '' });
+      const isShared = authUser.role === 'household';
+      let targetActor = authUser;
+      if ((isShared || isAdmin) && body.completed_by_user_id) {
+        const chosen = db.prepare(`SELECT * FROM users WHERE id = ? AND role != 'household'`).get(Number(body.completed_by_user_id));
+        if (!chosen) return json(res, 404, { error: 'Selected household member not found' });
+        targetActor = chosen;
+      }
+      const result = performTodoCompletion(targetActor, todoId, { note: body.note || '' });
       return json(res, result.status, result.body);
     }
 
@@ -2070,6 +2150,7 @@ async function handleApi(req, res, urlObj) {
     // ========================================================================
     const shopRedeemMatch = pathname.match(/^\/api\/rewards\/shop\/(\d+)\/redeem$/);
     if (shopRedeemMatch && method === 'POST') {
+      if (authUser.role === 'household') return json(res, 403, { error: 'Sign into your personal account to redeem rewards!' });
       const rewardId = Number(shopRedeemMatch[1]);
       const body = await readJsonBody(req);
       const note = String(body.note || '').trim().slice(0, 160);
@@ -2336,6 +2417,7 @@ async function handleApi(req, res, urlObj) {
     }
 
     if (method === 'POST' && pathname === '/api/packs/open') {
+      if (authUser.role === 'household') return json(res, 403, { error: 'Sign into your personal account to open Pokémon packs!' });
       const body = await readJsonBody(req);
       const packId = String(body.pack_id || 'poke-penny');
       const volatility = String(body.volatility || 'normal');
@@ -2424,6 +2506,7 @@ async function handleApi(req, res, urlObj) {
     }
 
     if (method === 'POST' && pathname === '/api/rewards/daily-free-pack') {
+      if (authUser.role === 'household') return json(res, 403, { error: 'Sign into your personal account to claim your daily free pack!' });
       const body = await readJsonBody(req);
       const volatility = String(body.volatility || 'normal');
       const user = db.prepare('SELECT * FROM users WHERE id = ?').get(authUser.id);
@@ -2501,6 +2584,7 @@ async function handleApi(req, res, urlObj) {
     }
 
     if (method === 'POST' && pathname === '/api/rewards/daily-spin') {
+      if (authUser.role === 'household') return json(res, 403, { error: 'Sign into your personal account to spin your Daily Prize Wheel!' });
       const user = db.prepare('SELECT * FROM users WHERE id = ?').get(authUser.id);
       const packs = getPacksFromDb(db, false);
       const milestones = getMilestonesFromDb(db);

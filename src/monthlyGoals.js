@@ -62,7 +62,7 @@ function generateMonthlyGoalsForMonth(db, monthKey) {
   const hasKitchen = Boolean(
     db.prepare(`SELECT id FROM rooms WHERE LOWER(name) LIKE '%kitchen%' LIMIT 1`).get()
   );
-  const userCount = db.prepare('SELECT COUNT(*) AS cnt FROM users').get().cnt;
+  const userCount = db.prepare(`SELECT COUNT(*) AS cnt FROM users WHERE role != 'household'`).get().cnt;
 
   const activeTemplates = getMonthlyTemplatesFromDb(db, false).filter(t => {
     if (existingKeys.has(t.template_key)) return false;
@@ -172,7 +172,7 @@ function evaluateMonthlyGoals(db, logActivityFn = null) {
     WHERE band IN ('hit', 'chase', 'grail') AND pulled_at >= ?
   `).get(monthStartSql).cnt;
 
-  const totalUsers = Math.max(1, db.prepare('SELECT COUNT(*) AS cnt FROM users').get().cnt);
+  const totalUsers = Math.max(1, db.prepare(`SELECT COUNT(*) AS cnt FROM users WHERE role != 'household'`).get().cnt);
   const protectedDateMap = getHouseholdProtectedDates(db);
   const todayPasses = protectedDateMap.get(todayStr) || [];
   const dayOffToday = todayPasses.length > 0;
@@ -276,16 +276,22 @@ function evaluateMonthlyGoals(db, logActivityFn = null) {
         if (!dayOffToday && totalUsers >= 2 && choreLogs.length >= 16) {
           const counts = new Map();
           for (const l of choreLogs) {
-            let splitPartnerId = null;
+            let splitIds = null;
             if (l.meta_json) {
               try {
                 const parsed = JSON.parse(l.meta_json);
-                if (parsed && parsed.split_with_user_id) splitPartnerId = Number(parsed.split_with_user_id);
+                if (parsed && Array.isArray(parsed.split_user_ids) && parsed.split_user_ids.length >= 2) {
+                  splitIds = parsed.split_user_ids.map(Number).filter(Boolean);
+                } else if (parsed && parsed.split_with_user_id) {
+                  splitIds = [Number(l.user_id), Number(parsed.split_with_user_id)];
+                }
               } catch {}
             }
-            if (splitPartnerId && splitPartnerId !== l.user_id) {
-              counts.set(l.user_id, (counts.get(l.user_id) || 0) + 0.5);
-              counts.set(splitPartnerId, (counts.get(splitPartnerId) || 0) + 0.5);
+            if (splitIds && splitIds.length >= 2) {
+              const share = 1 / splitIds.length;
+              for (const uid of splitIds) {
+                counts.set(uid, (counts.get(uid) || 0) + share);
+              }
             } else {
               counts.set(l.user_id, (counts.get(l.user_id) || 0) + 1);
             }
