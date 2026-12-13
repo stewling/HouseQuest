@@ -238,10 +238,11 @@ function applyXpAndCoins(userId, addCoinsPence, addXp, updateStreak = false) {
   };
 }
 
-const VALID_TODO_CATEGORIES = ['one_off', 'daily', 'weekly', 'monthly', 'quarterly', 'biannual', 'yearly'];
+const VALID_TODO_CATEGORIES = ['one_off', 'daily', 'weekly', 'biweekly', 'monthly', 'quarterly', 'biannual', 'yearly'];
 
 const RECURRING_TODO_RESET_DAYS = {
   weekly: 7,
+  biweekly: 14,
   monthly: 30,
   quarterly: 90,
   biannual: 180,

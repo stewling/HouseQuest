@@ -1505,7 +1505,7 @@ function renderQuestsView() {
     <div class="section-head" style="margin-top:8px;">
       <div>
         <h2 class="section-title" style="font-size:1.25rem;">One-Off To-Dos &amp; Recurring Quests</h2>
-        <p class="section-sub">Recurring quests reset automatically on their schedule (Daily, Weekly, Monthly, Quarterly, 6 Months, or Yearly).</p>
+        <p class="section-sub">Recurring quests reset automatically on their schedule (Daily, Weekly, 2 Weeks, Monthly, Quarterly, 6 Months, or Yearly).</p>
       </div>
       <button class="btn btn-sm" onclick="openAddTodoModal()">+ New Quest</button>
     </div>
@@ -6420,6 +6420,7 @@ function formatQuestCategoryLabel(cat) {
     one_off: 'One-Off',
     daily: 'Daily',
     weekly: 'Weekly',
+    biweekly: '2 Weeks',
     monthly: 'Monthly',
     quarterly: 'Quarterly',
     biannual: '6 Months',
@@ -6447,6 +6448,7 @@ function openAddTodoModal() {
             <option value="one_off">One-Off To-Do</option>
             <option value="daily">Daily Quest (resets each day)</option>
             <option value="weekly">Weekly Quest (resets every 7 days)</option>
+            <option value="biweekly">2-Week Quest (resets every 14 days)</option>
             <option value="monthly">Monthly Quest (resets every 30 days)</option>
             <option value="quarterly">Quarterly Quest (resets every 3 months)</option>
             <option value="biannual">6-Month Quest (resets every 6 months)</option>
@@ -6527,6 +6529,7 @@ function openEditTodoModal(todoId) {
             <option value="one_off" ${td.category === 'one_off' ? 'selected' : ''}>One-Off To-Do</option>
             <option value="daily" ${td.category === 'daily' ? 'selected' : ''}>Daily Quest (resets each day)</option>
             <option value="weekly" ${td.category === 'weekly' ? 'selected' : ''}>Weekly Quest (resets every 7 days)</option>
+            <option value="biweekly" ${td.category === 'biweekly' ? 'selected' : ''}>2-Week Quest (resets every 14 days)</option>
             <option value="monthly" ${td.category === 'monthly' ? 'selected' : ''}>Monthly Quest (resets every 30 days)</option>
             <option value="quarterly" ${td.category === 'quarterly' ? 'selected' : ''}>Quarterly Quest (resets every 3 months)</option>
             <option value="biannual" ${td.category === 'biannual' ? 'selected' : ''}>6-Month Quest (resets every 6 months)</option>

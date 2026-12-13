@@ -1000,6 +1000,7 @@ html, body {
 
 .tag-daily { background: var(--chip-blue-bg); color: var(--text-blue); }
 .tag-weekly { background: var(--chip-purple-bg); color: var(--text-purple); }
+.tag-biweekly { background: var(--chip-blue-bg); color: var(--text-blue); border: 1px solid rgba(56, 189, 248, 0.38); }
 .tag-monthly { background: var(--chip-gold-bg); color: var(--text-gold); }
 .tag-quarterly { background: var(--chip-pink-bg); color: var(--text-pink); }
 .tag-biannual { background: var(--chip-red-bg); color: var(--text-red); }
