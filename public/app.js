@@ -1390,6 +1390,11 @@ function renderQuestsView() {
             </div>
             <div style="display:flex;align-items:center;gap:6px;">
               <span class="room-hp-pill ${hpClass} mono">${room.avg_hp}% HP</span>
+              ${
+                activeUser()?.role !== 'child'
+                  ? `<button class="btn btn-xs" title="Edit room name or emoji" onclick="openEditRoomModal(${room.id})">✏️</button>`
+                  : ''
+              }
               <button class="btn btn-xs" title="Add chore to ${esc(room.name)}" onclick="openAddChoreModal(${room.id})">+</button>
             </div>
           </div>
@@ -6494,6 +6499,75 @@ async function submitNewRoom(e) {
     });
     closeModal();
     toast('Room added!');
+    await refreshAll();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+function openEditRoomModal(roomId) {
+  const room = (state.data?.rooms || []).find(r => Number(r.id) === Number(roomId));
+  if (!room) return toast('Room not found', 'error');
+
+  openModal(`
+    <h2 style="font-family:'Space Grotesk',sans-serif;margin-bottom:14px;">✏️ Edit Room</h2>
+    <form onsubmit="submitEditRoom(event, ${room.id})">
+      <div class="form-row">
+        <div class="form-group">
+          <label>Room Name</label>
+          <input name="name" value="${esc(room.name)}" maxlength="40" required />
+        </div>
+        <div class="form-group">
+          <label>Emoji Icon</label>
+          ${renderEmojiPickerField('icon', room.icon || '🏠', 'rooms')}
+        </div>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:16px;flex-wrap:wrap;">
+        ${
+          isAdmin()
+            ? `<button type="button" class="btn btn-danger btn-sm" onclick="deleteRoomById(${room.id})">🗑️ Delete Room</button>`
+            : '<span></span>'
+        }
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn" onclick="closeModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Changes</button>
+        </div>
+      </div>
+    </form>
+  `);
+}
+
+async function submitEditRoom(e, roomId) {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  try {
+    await api(`/api/rooms/${roomId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        name: fd.get('name'),
+        icon: fd.get('icon'),
+      }),
+    });
+    closeModal();
+    toast('Room updated!');
+    await refreshAll();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function deleteRoomById(roomId) {
+  const room = (state.data?.rooms || []).find(r => Number(r.id) === Number(roomId));
+  const label = room ? `"${room.name}"` : 'this room';
+  const choreCount = room?.chores?.length || 0;
+  const warn = choreCount > 0
+    ? `Delete ${label} and its ${choreCount} chore${choreCount === 1 ? '' : 's'}? This cannot be undone.`
+    : `Delete ${label}? This cannot be undone.`;
+  if (!confirm(warn)) return;
+  try {
+    await api(`/api/rooms/${roomId}`, { method: 'DELETE' });
+    closeModal();
+    toast('Room deleted.');
     await refreshAll();
   } catch (err) {
     toast(err.message, 'error');

@@ -1383,6 +1383,21 @@ async function handleApi(req, res, urlObj) {
     }
 
     const roomMatch = pathname.match(/^\/api\/rooms\/(\d+)$/);
+    if (roomMatch && method === 'PATCH') {
+      if (authUser.role === 'child') return json(res, 403, { error: 'Not permitted for child accounts' });
+      const roomId = Number(roomMatch[1]);
+      const existing = db.prepare('SELECT * FROM rooms WHERE id = ?').get(roomId);
+      if (!existing) return json(res, 404, { error: 'Room not found' });
+      const body = await readJsonBody(req);
+      const name = String(body.name !== undefined ? body.name : existing.name).trim().slice(0, 40);
+      if (!name) return json(res, 400, { error: 'Room name is required' });
+      const icon = String(body.icon !== undefined ? body.icon : existing.icon || '🏠').trim().slice(0, 8) || '🏠';
+      const color = String(body.color !== undefined ? body.color : existing.color || '#38bdf8').slice(0, 20);
+      db.prepare('UPDATE rooms SET name = ?, icon = ?, color = ? WHERE id = ?')
+        .run(name, icon, color, roomId);
+      return json(res, 200, { ok: true, id: roomId, name, icon, color });
+    }
+
     if (roomMatch && method === 'DELETE') {
       if (!isAdmin) return json(res, 403, { error: 'Admin only' });
       db.prepare('DELETE FROM rooms WHERE id = ?').run(Number(roomMatch[1]));
