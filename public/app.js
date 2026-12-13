@@ -1328,7 +1328,9 @@ function renderQuestsView() {
   const hasOtherPlayers = (d.users || []).some(usr => usr.id !== u.id);
   const roomsHtml = d.rooms
     .map(room => {
-      const hpClass = room.avg_hp <= 25 ? 'hp-critical' : room.avg_hp <= 60 ? 'hp-warning' : 'hp-healthy';
+      const roomStatus = room.avg_hp <= 25 ? 'critical' : room.avg_hp <= 60 ? 'warning' : 'healthy';
+      const hpClass = `hp-${roomStatus}`;
+      const roomHpWidth = room.avg_hp > 0 ? Math.max(4, Math.min(100, room.avg_hp)) : 0;
       const choresHtml = room.chores.length
         ? room.chores
             .map(ch => {
@@ -1379,23 +1381,30 @@ function renderQuestsView() {
         : `<div class="muted-xs" style="padding:12px;text-align:center;">No chores in this room yet.</div>`;
 
       return `
-        <section class="room-card">
+        <section class="room-card room-${roomStatus}">
           <div class="room-header">
-            <div class="room-title-wrap">
-              <div class="room-icon">${esc(room.icon)}</div>
-              <div>
-                <div class="room-name">${esc(room.name)}</div>
-                <div class="muted-xs">${room.chores.length} task${room.chores.length === 1 ? '' : 's'}</div>
+            <div class="room-header-top">
+              <div class="room-title-wrap">
+                <div class="room-icon">${esc(room.icon)}</div>
+                <div>
+                  <div class="room-name">${esc(room.name)}</div>
+                  <div class="muted-xs">${room.chores.length} task${room.chores.length === 1 ? '' : 's'}</div>
+                </div>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <span class="room-hp-pill ${hpClass} mono">${room.avg_hp}% HP</span>
+                ${
+                  activeUser()?.role !== 'child'
+                    ? `<button class="btn btn-xs" title="Edit room name or emoji" onclick="openEditRoomModal(${room.id})">✏️</button>`
+                    : ''
+                }
+                <button class="btn btn-xs" title="Add chore to ${esc(room.name)}" onclick="openAddChoreModal(${room.id})">+</button>
               </div>
             </div>
-            <div style="display:flex;align-items:center;gap:6px;">
-              <span class="room-hp-pill ${hpClass} mono">${room.avg_hp}% HP</span>
-              ${
-                activeUser()?.role !== 'child'
-                  ? `<button class="btn btn-xs" title="Edit room name or emoji" onclick="openEditRoomModal(${room.id})">✏️</button>`
-                  : ''
-              }
-              <button class="btn btn-xs" title="Add chore to ${esc(room.name)}" onclick="openAddChoreModal(${room.id})">+</button>
+            <div class="room-hp-bar" title="Room Health: ${room.avg_hp}% HP">
+              <div class="hp-bar-track">
+                <div class="hp-bar-fill fill-${roomStatus}" style="width:${roomHpWidth}%"></div>
+              </div>
             </div>
           </div>
           <div class="chore-list">${choresHtml}</div>
