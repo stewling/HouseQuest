@@ -1000,6 +1000,10 @@ html, body {
 
 .tag-daily { background: var(--chip-blue-bg); color: var(--text-blue); }
 .tag-weekly { background: var(--chip-purple-bg); color: var(--text-purple); }
+.tag-monthly { background: var(--chip-gold-bg); color: var(--text-gold); }
+.tag-quarterly { background: var(--chip-pink-bg); color: var(--text-pink); }
+.tag-biannual { background: var(--chip-red-bg); color: var(--text-red); }
+.tag-yearly { background: var(--chip-gold-bg); color: var(--text-gold); border: 1px solid rgba(245, 158, 11, 0.45); }
 .tag-one_off { background: var(--chip-green-bg); color: var(--text-green); }
 
 /* === PACK ARENA (CROWNCARDS STYLE) === */

@@ -1421,7 +1421,7 @@ function renderQuestsView() {
               <div>
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
                   <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                    <span class="tag-pill tag-${td.category}">${td.category.replace('_', ' ')}</span>
+                    <span class="tag-pill tag-${td.category}">${esc(formatQuestCategoryLabel(td.category))}</span>
                     ${td.due_date ? `<span class="muted-xs">📅 ${esc(td.due_date)}</span>` : ''}
                   </div>
                   <div style="display:flex;gap:4px;">
@@ -1505,7 +1505,7 @@ function renderQuestsView() {
     <div class="section-head" style="margin-top:8px;">
       <div>
         <h2 class="section-title" style="font-size:1.25rem;">One-Off To-Dos &amp; Recurring Quests</h2>
-        <p class="section-sub">Daily quests reset every morning; weekly quests reset every 7 days.</p>
+        <p class="section-sub">Recurring quests reset automatically on their schedule (Daily, Weekly, Monthly, Quarterly, 6 Months, or Yearly).</p>
       </div>
       <button class="btn btn-sm" onclick="openAddTodoModal()">+ New Quest</button>
     </div>
@@ -6415,6 +6415,19 @@ async function submitNewChore(e) {
   }
 }
 
+function formatQuestCategoryLabel(cat) {
+  const labels = {
+    one_off: 'One-Off',
+    daily: 'Daily',
+    weekly: 'Weekly',
+    monthly: 'Monthly',
+    quarterly: 'Quarterly',
+    biannual: '6 Months',
+    yearly: 'Yearly',
+  };
+  return labels[cat] || String(cat || 'One-Off').replace('_', ' ');
+}
+
 function openAddTodoModal() {
   openModal(`
     <h2 style="font-family:'Space Grotesk',sans-serif;margin-bottom:14px;">📋 Add To-Do / Quest</h2>
@@ -6434,6 +6447,10 @@ function openAddTodoModal() {
             <option value="one_off">One-Off To-Do</option>
             <option value="daily">Daily Quest (resets each day)</option>
             <option value="weekly">Weekly Quest (resets every 7 days)</option>
+            <option value="monthly">Monthly Quest (resets every 30 days)</option>
+            <option value="quarterly">Quarterly Quest (resets every 3 months)</option>
+            <option value="biannual">6-Month Quest (resets every 6 months)</option>
+            <option value="yearly">Yearly Quest (resets every 12 months)</option>
           </select>
         </div>
         <div class="form-group">
@@ -6510,6 +6527,10 @@ function openEditTodoModal(todoId) {
             <option value="one_off" ${td.category === 'one_off' ? 'selected' : ''}>One-Off To-Do</option>
             <option value="daily" ${td.category === 'daily' ? 'selected' : ''}>Daily Quest (resets each day)</option>
             <option value="weekly" ${td.category === 'weekly' ? 'selected' : ''}>Weekly Quest (resets every 7 days)</option>
+            <option value="monthly" ${td.category === 'monthly' ? 'selected' : ''}>Monthly Quest (resets every 30 days)</option>
+            <option value="quarterly" ${td.category === 'quarterly' ? 'selected' : ''}>Quarterly Quest (resets every 3 months)</option>
+            <option value="biannual" ${td.category === 'biannual' ? 'selected' : ''}>6-Month Quest (resets every 6 months)</option>
+            <option value="yearly" ${td.category === 'yearly' ? 'selected' : ''}>Yearly Quest (resets every 12 months)</option>
           </select>
         </div>
         <div class="form-group">

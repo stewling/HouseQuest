@@ -238,14 +238,23 @@ function applyXpAndCoins(userId, addCoinsPence, addXp, updateStreak = false) {
   };
 }
 
+const VALID_TODO_CATEGORIES = ['one_off', 'daily', 'weekly', 'monthly', 'quarterly', 'biannual', 'yearly'];
+
+const RECURRING_TODO_RESET_DAYS = {
+  weekly: 7,
+  monthly: 30,
+  quarterly: 90,
+  biannual: 180,
+  yearly: 365,
+};
+
 function refreshRecurringTodos() {
   const today = todayIsoDate();
   const householdHolidays = getHouseholdHolidays(db);
-  // Pause recurring daily/weekly quest resets while the whole household is away on holiday!
+  // Pause recurring quest resets while the whole household is away on holiday!
   if (householdHolidays.some(h => h.start_date <= today && h.end_date >= today)) {
     return;
   }
-  const weekAgoIso = new Date(Date.now() - 7 * 86400000).toISOString();
 
   db.prepare(`
     UPDATE todos
@@ -253,11 +262,16 @@ function refreshRecurringTodos() {
     WHERE category = 'daily' AND completed_at IS NOT NULL AND substr(completed_at, 1, 10) < ?
   `).run(today);
 
-  db.prepare(`
+  const resetStmt = db.prepare(`
     UPDATE todos
     SET completed_at = NULL, completed_by = NULL
-    WHERE category = 'weekly' AND completed_at IS NOT NULL AND completed_at < ?
-  `).run(weekAgoIso);
+    WHERE category = ? AND completed_at IS NOT NULL AND completed_at < ?
+  `);
+  const nowMs = Date.now();
+  for (const [cat, days] of Object.entries(RECURRING_TODO_RESET_DAYS)) {
+    const cutoffIso = new Date(nowMs - days * 86400000).toISOString();
+    resetStmt.run(cat, cutoffIso);
+  }
 }
 
 function getSetting(key, fallback = '') {
@@ -1600,7 +1614,7 @@ async function handleApi(req, res, urlObj) {
       const title = String(body.title || '').trim().slice(0, 100);
       if (!title) return json(res, 400, { error: 'Title is required' });
       const notes = String(body.notes || '').trim().slice(0, 250);
-      const category = ['one_off', 'daily', 'weekly'].includes(body.category) ? body.category : 'one_off';
+      const category = VALID_TODO_CATEGORIES.includes(body.category) ? body.category : 'one_off';
       const rewardPence = Math.max(10, Math.min(50000, Math.round(Number(body.reward_pence) || 100)));
       const xpReward = Math.max(5, Math.min(2000, Math.round(Number(body.xp_reward) || Math.round(rewardPence * 0.45))));
       const assignedTo = body.assigned_to ? Number(body.assigned_to) : null;
@@ -1625,7 +1639,7 @@ async function handleApi(req, res, urlObj) {
       const title = String(body.title !== undefined ? body.title : existing.title).trim().slice(0, 100);
       if (!title) return json(res, 400, { error: 'Title is required' });
       const notes = String(body.notes !== undefined ? body.notes : existing.notes || '').trim().slice(0, 250);
-      const category = ['one_off', 'daily', 'weekly'].includes(body.category) ? body.category : existing.category;
+      const category = VALID_TODO_CATEGORIES.includes(body.category) ? body.category : existing.category;
       const rewardPence = body.reward_pence !== undefined
         ? Math.max(10, Math.min(50000, Math.round(Number(body.reward_pence) || 100)))
         : existing.reward_pence;
