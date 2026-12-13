@@ -1,0 +1,178 @@
+# ⚡ HouseQuest — Household Chores × Pokémon Pack Ripper
+
+A self-hosted, multi-user household cleaning, chores, and to-do web application **based on [TidyQuest](https://github.com/TidyQuest/TidyQuest)**, supercharged with a **CrownCards**-style casino-odds Pokémon TCG pack-ripping economy powered by the free public **[TCGdex API v2](https://tcgdex.dev/)**.
+
+Complete decaying room chores, recurring quests, and breakable Monthly Co-Op Household Goals to earn GBP (£) coins and XP — then spend your earnings on real-life household rewards (*"A Day Off"*, *"Pick A Takeaway"*) or gamble them on crinkled foil Pokémon booster packs from **£0.80** up to **£1,000.00**, selling hits back to climb higher tiers or locking prized graded slabs (**PSA 9 / PSA 10 / BGS 10 Black Label**) in your personal Vault.
+
+> **Attribution:** HouseQuest's household chore tracking, decaying room health bars, separate account login system, real-life reward catalog, and backup importer are **based on [TidyQuest](https://github.com/TidyQuest/TidyQuest)**. If you're looking for the original open-source household chore RPG, check out **[TidyQuest/TidyQuest](https://github.com/TidyQuest/TidyQuest)**!
+
+---
+
+## ✨ Feature Overview
+
+### 🔐 TidyQuest-Style Separate Accounts & Authentication
+- Individual household accounts with clickable avatar login picker, `scrypt` password hashing, signed `HttpOnly` session cookies, brute-force rate limiting, **Change Password**, and **Sign Out Other Devices**.
+- Role-based permissions (**Admin / Parent**, **Member**, **Child**) with optional self-registration toggle.
+
+![Login Screen](docs/screenshots/01-login.png)
+
+---
+
+### 🧹 Quests, Room HP Bars, 50/50 Chore Splits & Monthly Co-Op Household Goals
+- **TidyQuest-Style Room Cleanliness HP**: Every room and chore has a decaying cleanliness health bar (Green → Amber → Crimson). Rescuing critical chores (`≤25% HP`) awards a **+15% Rescue Bonus**, and daily chore streaks build up to a **1.25× multiplier**.
+- **🤝 50/50 Chore Splitting**: Tackled a big chore together? Click **🤝 Split** on any chore (on the Quests board or Calendar) to pick your partner and split the coins, XP, daily streak credit, and Monthly Co-Op teamwork credit **50/50** cleanly between both players.
+- **✏️ Admin Edit Every Chore**: Admins can edit any chore's room, title, description, GBP reward, XP reward, decay interval (with quick presets from Daily to Bi-Weekly), and assigned player directly from the Quests board.
+- **One-Off To-Dos & Recurring Quests**: Track one-off errands (with optional Calendar due dates) plus Daily quests (auto-reset every morning) and Weekly quests (auto-reset every 7 days).
+- **Random Monthly Co-Op Household Goals**: 3 shared co-op challenges are randomly drawn from the Admin-configurable pool at the start of every calendar month (no rerolling active months!).
+  - **Breakable Pact Goals** (*Zero Neglect Pact*, *Rapid Rescue Squad*, *Unbroken House Chain*, *Chore-First Discipline*, *True Teamwork Pact*, *Spotless Kitchen Pact*) show live `⚠ AT RISK` warnings — if a rule is violated, the goal immediately locks as **✕ BROKEN** for the rest of the month with no reward!
+  - Completing a goal unbroken lets **every household member** claim shared coins, XP, and bonus low-tier packs.
+
+![Quests Board & Monthly Co-Op Goals](docs/screenshots/02-quests.png)
+![Split Chore 50/50 Modal](docs/screenshots/24-split-chore.png)
+
+---
+
+### 📅 Monthly Chore & Rewards Calendar + ✈️ Holiday / Away Mode
+- **Full Month Overview (Mon–Sun)**: Visualizes when every chore enters its **Critical Zone (≤25% HP)**, when it **Expires (0% HP)**, projected recurring chore cycles across the rest of the month, active To-Dos/Quests, completed task history, and Monthly Co-Op Goal deadlines.
+- **✈️ Holiday / Away Mode**: Schedule when you're going away (**Whole Household Away** or **Solo Trip**). During a Whole-Household Holiday, **chore HP decay freezes completely**, recurring Daily/Weekly quest resets pause, calendar chore expiration dates automatically shift past your return date, daily chore streaks remain protected, and Monthly Co-Op Goals won't break — with a one-click **🏠 Welcome Back (End Early)** button if you return early!
+- **Scheduled Rewards & 🛡️ Day Off Passes**: Displays every household member's scheduled rewards and protected Day Off days right on the calendar grid.
+- **Interactive Day Agenda & Filters**: Filter by *All*, *Chores*, *Holidays & Rewards*, or *Completed*, click any day to inspect its full agenda, complete due chores directly from the calendar, or reschedule pending reward passes.
+
+![Monthly Chore & Rewards Calendar](docs/screenshots/20-calendar.png)
+![Holiday Mode Active — Everything Paused](docs/screenshots/22-holiday-mode.png)
+![Calendar with Scheduled Holiday & Shifted Chores](docs/screenshots/23-calendar-holiday.png)
+
+---
+
+### 🎴 CrownCards-Style Pack Arena & Crinkled Foil Boosters
+- **10 Pack Tiers (£0.80 → £1,000.00)**: *Poké Penny Rip (£0.80)*, *Starter Booster (£2)*, *Trainer Select (£5)*, *Gym Leader Rip (£12)*, *Elite Four Slab Pack (£25)*, *Master Ball Vault (£50)*, *Champion Gold Pack (£100)*, *Mythical Grail Box (£250)*, *Vintage WOTC Case (£500)*, and *Crown Sovereign Grail (£1,000)*.
+- **Realistic Crinkled Mylar Booster Packs**: Serrated zig-zag foil edges, vertical fluted factory crimp ridges, 3D pillowed wrapper shading, procedural metallic crinkle bump maps, and dynamic light glare.
+- **3D Spinning Pack Selector Carousel & Compact Top Strip**: Spin through all 10 booster packs in a 3D circular carousel or tap the single-row top price strip.
+- **CrownCards Volatility Selector (`Normal` / `High` / `Ultra`)**: True casino-style house edge (~75%–90% losing pulls, ~45%–55% cash-out EV) with tiered value-capped pools (`tier:basic` → `tier:grail`) so lower packs stay basic and chores always remain the core way to earn money.
+- **Collapsible Live Odds & Featured Cards**: Expand **📊 View Odds** for exact 6-band probability bars (`Floor` → `GRAIL`) and **💎 Featured Cards** to preview real Pokémon cards seeded inside each pack's pool across **22,137+ English Pokémon cards (165 sets / 19 eras)**.
+
+![Pack Arena 3D Booster Carousel](docs/screenshots/03-pack-arena.png)
+![Pack Arena Live Odds & Featured Cards](docs/screenshots/04-pack-featured.png)
+
+---
+
+### 🌀 20-Pack 3D Mystery Ring, Foil Tear-Open & Tiered Reveal
+- **3D Circular 20-Pack Mystery Ring**: When opening a pack (1× or 3×), drag anywhere to spin 20 identical sealed mystery packs in a full 360° 3D circle with inertial glide — or press **🎲 Lucky Pick** to let the wheel spin 2 full revolutions and pick for you.
+- **Interactive Swipe-to-Tear Foil Pack**: Drag across (or click) the top crimped foil strip to peel open the booster with synthesized foil-tear & rarity chime audio.
+- **Tiered Dramatic Reveal**: Reveal effects scale with card rating — from clean glides on Floor pulls up to violet screen shakes on Big Hits, golden supernova confetti on Chases, and prismatic rainbow strobe explosions on GRAILS.
+- **Explicit `Sell` vs `Vault` Decision Flow**: Choose **💰 Sell** (instant 78%–86% buyback credit) or **💎 Vault** for every pulled card before closing.
+
+![20-Pack 3D Mystery Ring](docs/screenshots/05-pack-3d-carousel.png)
+![Interactive Foil Tear-Open Stage](docs/screenshots/06-pack-tear.png)
+![Card Reveal with Sell and Vault Options](docs/screenshots/07-pack-reveal.png)
+
+---
+
+### 🎁 TidyQuest-Style Real-Life Reward Shop & 🛡️ Day-Off Protection
+- Spend chore coins or card sale profits on customizable real-life household rewards including **A Day Off (No Chores)**, **Pick A Takeaway**, **Movie Night Choice**, **Weekend Lie-In Pass**, **Breakfast in Bed**, and **2h Hobby / Gaming Pass**.
+- **Choose When to Use**: When redeeming any reward, pick **Today**, **Tomorrow**, a **custom date**, or **Save Later** — and reschedule any pending pass at any time.
+- **No-Chore / Day-Off Shield (`🛡️`)**: Rewards marked as a No-Chore / Day-Off Pass automatically **preserve the player's daily chore streak** across protected days (even multi-day breaks!) and **shield active Monthly Co-Op Household Goals** from failing on that day.
+- Includes redemption notes, **Pending → Fulfilled / Refunded** Admin approval workflow, and full CRUD for custom household rewards.
+
+![Household Reward Shop](docs/screenshots/08-reward-shop.png)
+![Schedule Reward & Day Off Shield Modal](docs/screenshots/21-reward-schedule.png)
+
+---
+
+### 💎 Personal Card Vault & Graded Slabs
+- Collect **Raw**, **PSA 9**, **PSA 10**, and **BGS 10 Black Label** slabs with holographic foil shimmer and a full-screen card inspector.
+- Filter by search, grade, or pull tier; **🔒 Lock** prized cards against accidental sale; bulk-sell Floor/Sub-Break pulls, duplicates, or cards under £2; and switch to **Household Showcase** to view the top pulls across the house.
+
+![Card Vault](docs/screenshots/09-vault.png)
+
+---
+
+### 🎡 Daily Prize Wheel, Low-Tier Daily Packs, Weekly Goals & Badges
+- **Daily Prize Wheel** (unlocks Lv 2, upgrades at Lv 6, 12 & 20): Clean 8-slice high-contrast wheel with casino-weighted odds skewed toward modest coins, XP, and low-tier 80p packs.
+- **Daily Free Starter Packs**: Leveling up unlocks *more* low-tier £0.80 Poké Penny packs per day (`1×` at Lv 3 → `2×` at Lv 6 → `3×` at Lv 12 → `4×` at Lv 20 → `5×` at Lv 30) — fun daily rips without flooding the economy.
+- **Repeatable Weekly Goals & Lifetime Badges**: Unlock small coin bonuses (e.g. *Weekly Ripper*: open 10 packs this week for `+£0.50`) and **equip any unlocked badge next to your name** across the Topbar, Leaderboard, Totals table, and Household Log.
+
+![Daily Prize Wheel & Free Starter Packs](docs/screenshots/10-daily-wheel.png)
+![Weekly Goals, Lifetime Badges & Level Milestones](docs/screenshots/11-badges-goals.png)
+
+---
+
+### 🏆 Household Leaderboard, Lifetime Totals, Complete Log & Player Vaults
+- **Combined Household Banner & Lifetime Player Ledger**: Track every player's Chores Done, Packs Opened, Pack Spend (£), Total Card Value Pulled (£), Net Pack P&L, and Real-Life Rewards Bought.
+- **Complete Filterable Household Log**: Logs every chore, quest, pack bought, card pulled, whether each card was **Sold** or **Vaulted**, spins, reward redemptions, badge unlocks, and monthly goal outcomes — filterable by Player and Category.
+- **Player Vault Showcase**: Preview every member's top 3 pulls on the leaderboard and browse any player's full Card Vault right on the Household page.
+
+![Household Leaderboard, Totals, Log & Vault Showcase](docs/screenshots/12-household.png)
+
+---
+
+### ⚙️ Admin Studio & Existing TidyQuest Importer
+- **Pull Rates & Odds Editor**: Edit exact pull percentages and min/max value multipliers for `Normal`, `High`, and `Ultra` volatility modes live.
+- **Packs & Custom Pull Pools**: Create custom packs, change prices/slab boosts, filter pools to specific eras/sets/value tiers, or search all 22,137+ Pokémon cards to pin custom chase pulls.
+- **Editable Goals, Badges & Milestones**: Add, edit, enable/disable, or delete Monthly Co-Op Goal Pool templates, Weekly Goals, Lifetime Badges, and Level Progression Milestones (including daily pack counts & wheel tiers).
+- **TidyQuest Setup Importer**: Migrate directly from an existing [TidyQuest](https://github.com/TidyQuest/TidyQuest) deployment by uploading either `tidyquest-backup.json` (`Settings → Export Data`) or a raw `tidyquest.db` SQLite database file.
+- **Full Card Catalog Sync**: One-click sync across all English Pokémon TCG cards, sets, and eras directly from the public **[TCGdex API v2](https://tcgdex.dev/)** — no API key required.
+
+![Admin Studio](docs/screenshots/13-admin-studio.png)
+
+---
+
+### 🎨 8 Built-In Themes (General & Pokémon)
+Switch themes anytime from the top bar (`🎨 Theme`), mobile side drawer, or login screen — saved automatically to each user's account profile across devices, with high-contrast semantic palettes so every card, badge, table, and button stays crystal-clear in both Light and Dark modes:
+- **General Themes**: 🌑 **Vault Obsidian** (Dark), ☀️ **Clean Daylight** (Light), 🌿 **Cozy Mint** (Soft Sage Light), 🧛 **Midnight Dracula** (Twilight Dark)
+- **Pokémon Themes**: 🔥 **Charizard Inferno** (Volcanic Fire Dark), ⚡ **Pikachu Volt** (Electric Light), 🌙 **Umbreon Moonlit** (Obsidian & Ring Gold Dark), 👻 **Gengar Shadow** (Phantom Violet Dark)
+
+![Theme Picker Modal](docs/screenshots/16-theme-picker.png)
+![Clean Daylight Light Theme](docs/screenshots/17-theme-daylight.png)
+![Charizard Inferno Pokémon Theme](docs/screenshots/18-theme-charizard.png)
+![Pikachu Volt Pokémon Light Theme](docs/screenshots/19-theme-pikachu.png)
+
+---
+
+### 📱 Mobile-First Design & Slide-Out Side Drawer
+- Zero horizontal overflow across every screen, compact 3D Pack Arena focused on the booster pack, and a slide-out side drawer (`☰`) displaying all sections, streak, Level/XP bar, and account actions.
+
+<p align="center">
+  <img src="docs/screenshots/14-mobile-pack-arena.png" alt="Mobile Pack Arena" width="320" />
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/15-mobile-drawer.png" alt="Mobile Side Drawer" width="320" />
+</p>
+
+---
+
+## 🚀 Quick Start
+
+### Local (Zero External Dependencies)
+Requires **Node.js 22.5+** (uses Node's built-in `node:sqlite` — no `npm install` needed):
+
+```bash
+node server.js
+```
+
+Open **http://localhost:3000** (or your LAN IP printed in the console from your phone).
+
+- **Default starter accounts** (fresh database): `admin` (Admin) and `player2` (Member), starter password `housequest` — you'll be prompted to change it right after signing in, or import your existing TidyQuest setup in **Admin Studio → Import TidyQuest**.
+
+### Docker Compose
+
+```bash
+docker compose up -d --build
+```
+
+All household data, vaults, logs, and synced Pokémon cards persist in `./data/housequest.db`.
+
+---
+
+## 🧱 Tech Stack
+
+- **Backend**: Node.js (`node:http`, `node:sqlite`, `node:crypto`), zero external runtime dependencies.
+- **Database**: SQLite (WAL mode) with indexed 22,000+ Pokémon card catalog.
+- **Frontend**: Responsive vanilla HTML / CSS / JavaScript SPA with 3D CSS transforms, SVG specular foil crinkle filters, SVG prize wheel, and synthesized Web Audio sound effects.
+
+---
+
+## 🙏 Credits & Inspiration
+
+- **[TidyQuest](https://github.com/TidyQuest/TidyQuest)** — HouseQuest is based on TidyQuest's household chore RPG concept, decaying room health bars, separate account logins, real-life reward shop, and backup structure.
+- **[TCGdex](https://tcgdex.dev/)** — Open, key-free Pokémon TCG API v2 powering the full card catalog, expansion metadata, and high-resolution card artwork.
+- **[CrownCards](https://www.crowncards.com/)** — Pack-tier progression, volatility modes, value-band odds, and pack-carousel ripping inspiration.

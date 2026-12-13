@@ -1,0 +1,2604 @@
+'use strict';
+
+const {
+  db,
+  DEFAULT_PACKS,
+  DEFAULT_VOLATILITY_CONFIGS,
+} = require('./db');
+const {
+  hashPassword,
+  verifyPassword,
+  signToken,
+  buildSessionCookie,
+  clearSessionCookie,
+  getAuthenticatedUser,
+  checkRateLimit,
+  recordLoginFailure,
+  clearLoginFailures,
+} = require('./auth');
+const {
+  BAND_ORDER,
+  PULL_TIER_PROFILES,
+  getPacksFromDb,
+  getPackById,
+  getVolatilitiesFromDb,
+  getMilestonesFromDb,
+  getLevelFromXp,
+  getLevelPerks,
+  getPackOddsPreview,
+  rollPackCardFromDb,
+  getDailySpinSegments,
+  rollDailySpin,
+  advanceSkippingHolidays,
+  computeChoreHealth,
+  getStreakMultiplier,
+  todayIsoDate,
+  yesterdayIsoDate,
+  expandDateRange,
+  getAllHolidays,
+  getHouseholdHolidays,
+  getActiveHolidayForUser,
+  getUserProtectedDates,
+  getHouseholdProtectedDates,
+  computeStreakState,
+  computeNextStreakOnActivity,
+  formatGbp,
+} = require('./economy');
+const { POPULAR_SETS, syncSetFromTcgdex, syncAllPokemonCards } = require('./tcgdex');
+const { readTidyQuestSqlite, importTidyQuestPayload } = require('./tidyquestImporter');
+const {
+  ACHIEVEMENT_METRICS,
+  getAchievementsFromDb,
+  getBadgeById,
+  getUserAchievementsState,
+  checkAchievementsForUser,
+} = require('./achievements');
+const {
+  MONTHLY_RULE_TYPES,
+  getMonthlyTemplatesFromDb,
+  evaluateMonthlyGoals,
+} = require('./monthlyGoals');
+
+function json(res, status, data, extraHeaders = {}) {
+  const body = JSON.stringify(data);
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    ...extraHeaders,
+  });
+  res.end(body);
+}
+
+async function readJsonBody(req, maxBytes = 1e6) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let total = 0;
+    req.on('data', chunk => {
+      total += chunk.length;
+      if (total > maxBytes) {
+        reject(new Error(`Payload too large (max ${Math.round(maxBytes / 1e6)}MB)`));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      const raw = Buffer.concat(chunks).toString('utf8');
+      if (!raw.trim()) return resolve({});
+      try {
+        resolve(JSON.parse(raw));
+      } catch {
+        reject(new Error('Invalid JSON payload'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function logActivity(userId, type, summary, deltaPence = 0, meta = {}) {
+  db.prepare(`
+    INSERT INTO activity_log (user_id, type, summary, delta_pence, meta_json)
+    VALUES (?, ?, ?, ?, ?)
+  `).run(userId || null, type, summary, deltaPence, JSON.stringify(meta));
+}
+
+function stripSecrets(user) {
+  if (!user) return null;
+  const { password_hash: _ph, token_version: _tv, ...safe } = user;
+  return safe;
+}
+
+function enrichUser(rawUser, packsCache = null, milestonesCache = null) {
+  if (!rawUser) return null;
+  const user = stripSecrets(rawUser);
+  const packs = packsCache || getPacksFromDb(db, false);
+  const milestones = milestonesCache || getMilestonesFromDb(db);
+  const perks = getLevelPerks(user.level, packs, milestones);
+  const today = todayIsoDate();
+
+  const vaultStats = db.prepare(`
+    SELECT
+      COUNT(CASE WHEN is_sold = 0 THEN 1 END) AS card_count,
+      COALESCE(SUM(CASE WHEN is_sold = 0 THEN market_value_pence ELSE 0 END), 0) AS vault_value_pence,
+      COALESCE(MAX(CASE WHEN is_sold = 0 THEN market_value_pence ELSE 0 END), 0) AS best_pull_pence,
+      SUM(CASE WHEN is_sold = 0 AND band = 'grail' THEN 1 ELSE 0 END) AS grail_count,
+      COALESCE(SUM(market_value_pence), 0) AS total_pulled_value_pence,
+      COUNT(*) AS total_cards_pulled
+    FROM vault_cards
+    WHERE user_id = ?
+  `).get(user.id);
+
+  const rewardStats = db.prepare(`
+    SELECT
+      COUNT(*) AS rewards_bought,
+      COALESCE(SUM(cost_pence), 0) AS rewards_spent_pence
+    FROM reward_redemptions
+    WHERE user_id = ? AND status != 'refunded'
+  `).get(user.id);
+
+  const unlockedBadges = db.prepare(`
+    SELECT DISTINCT achievement_id FROM user_achievements WHERE user_id = ?
+  `).all(user.id).map(r => getBadgeById(db, r.achievement_id)).filter(Boolean);
+
+  const equippedBadgeInfo = user.equipped_badge ? getBadgeById(db, user.equipped_badge) : null;
+
+  const protectedDates = getUserProtectedDates(db, user.id);
+  const streakState = computeStreakState(user, protectedDates, today);
+  const effectiveStreak = streakState.effective_streak;
+  const activeHoliday = getActiveHolidayForUser(db, user.id, today);
+
+  const topCards = db.prepare(`
+    SELECT id, card_name, set_name, image_url, grade, band, market_value_pence
+    FROM vault_cards
+    WHERE user_id = ? AND is_sold = 0
+    ORDER BY market_value_pence DESC, id DESC
+    LIMIT 3
+  `).all(user.id);
+
+  return {
+    ...user,
+    is_admin: user.role === 'admin',
+    equipped_badge_info: equippedBadgeInfo,
+    unlocked_badges: unlockedBadges,
+    effective_streak: effectiveStreak,
+    day_off_active_today: streakState.day_off_active_today,
+    streak_protected: streakState.streak_protected,
+    active_holiday: activeHoliday,
+    streak_multiplier: getStreakMultiplier(Math.max(1, effectiveStreak)),
+    perks,
+    can_spin_today: perks.daily_spin_unlocked && user.last_spin_date !== today,
+    can_claim_free_pack_today: perks.daily_free_pack_unlocked && user.last_free_pack_date !== today,
+    spin_segments: perks.daily_spin_unlocked ? getDailySpinSegments(perks.spin_tier) : getDailySpinSegments(1),
+    vault_stats: {
+      card_count: vaultStats.card_count || 0,
+      vault_value_pence: vaultStats.vault_value_pence || 0,
+      best_pull_pence: vaultStats.best_pull_pence || 0,
+      grail_count: vaultStats.grail_count || 0,
+    },
+    lifetime_stats: {
+      total_chores_done: user.total_chores_done || 0,
+      total_packs_opened: user.total_packs_opened || 0,
+      total_pack_spent_pence: user.total_spent_pence || 0,
+      total_pulled_value_pence: vaultStats.total_pulled_value_pence || 0,
+      total_cards_pulled: vaultStats.total_cards_pulled || 0,
+      total_sold_pence: user.total_sold_pence || 0,
+      vault_value_pence: vaultStats.vault_value_pence || 0,
+      total_rewards_bought: rewardStats.rewards_bought || 0,
+      total_rewards_spent_pence: rewardStats.rewards_spent_pence || 0,
+      net_pack_pnl_pence: (vaultStats.total_pulled_value_pence || 0) - (user.total_spent_pence || 0),
+    },
+    top_cards: topCards,
+  };
+}
+
+function applyXpAndCoins(userId, addCoinsPence, addXp, updateStreak = false) {
+  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
+  if (!user) throw new Error('User not found');
+
+  const today = todayIsoDate();
+  let newStreak = user.streak_days;
+  let newLastChoreDate = user.last_chore_date;
+
+  if (updateStreak) {
+    const protectedDates = getUserProtectedDates(db, userId);
+    newStreak = computeNextStreakOnActivity(user, protectedDates, today);
+    newLastChoreDate = today;
+  }
+
+  const newXp = user.xp + Math.max(0, Math.round(addXp));
+  const oldLevel = user.level;
+  const newLevel = getLevelFromXp(newXp);
+  const newCoins = Math.max(0, user.coins_pence + Math.round(addCoinsPence));
+
+  db.prepare(`
+    UPDATE users
+    SET coins_pence = ?, xp = ?, level = ?, streak_days = ?, last_chore_date = ?,
+        total_chores_done = total_chores_done + ?
+    WHERE id = ?
+  `).run(newCoins, newXp, newLevel, newStreak, newLastChoreDate, updateStreak ? 1 : 0, userId);
+
+  if (newLevel > oldLevel) {
+    logActivity(
+      userId,
+      'level_up',
+      `${user.name} leveled up to Level ${newLevel}!`,
+      0,
+      { old_level: oldLevel, new_level: newLevel }
+    );
+  }
+
+  const packs = getPacksFromDb(db, false);
+  const milestones = getMilestonesFromDb(db);
+  return {
+    leveled_up: newLevel > oldLevel,
+    old_level: oldLevel,
+    new_level: newLevel,
+    new_perks: getLevelPerks(newLevel, packs, milestones),
+    user: enrichUser(db.prepare('SELECT * FROM users WHERE id = ?').get(userId), packs, milestones),
+  };
+}
+
+function refreshRecurringTodos() {
+  const today = todayIsoDate();
+  const householdHolidays = getHouseholdHolidays(db);
+  // Pause recurring daily/weekly quest resets while the whole household is away on holiday!
+  if (householdHolidays.some(h => h.start_date <= today && h.end_date >= today)) {
+    return;
+  }
+  const weekAgoIso = new Date(Date.now() - 7 * 86400000).toISOString();
+
+  db.prepare(`
+    UPDATE todos
+    SET completed_at = NULL, completed_by = NULL
+    WHERE category = 'daily' AND completed_at IS NOT NULL AND substr(completed_at, 1, 10) < ?
+  `).run(today);
+
+  db.prepare(`
+    UPDATE todos
+    SET completed_at = NULL, completed_by = NULL
+    WHERE category = 'weekly' AND completed_at IS NOT NULL AND completed_at < ?
+  `).run(weekAgoIso);
+}
+
+function getSetting(key, fallback = '') {
+  const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key);
+  return row ? row.value : fallback;
+}
+
+function getBootstrapData(authUser) {
+  refreshRecurringTodos();
+
+  const packs = getPacksFromDb(db, false);
+  const allPacks = authUser.role === 'admin' ? getPacksFromDb(db, true) : packs;
+  const volatilities = getVolatilitiesFromDb(db);
+  const milestones = getMilestonesFromDb(db);
+
+  const rawUsers = db.prepare('SELECT * FROM users ORDER BY id ASC').all();
+  const users = rawUsers.map(u => enrichUser(u, packs, milestones));
+  const activeUser = users.find(u => u.id === authUser.id);
+
+  const rooms = db.prepare('SELECT * FROM rooms ORDER BY sort_order ASC, id ASC').all();
+  const chores = db.prepare(`
+    SELECT c.*, u.name AS completed_by_name, a.name AS assigned_to_name
+    FROM chores c
+    LEFT JOIN users u ON u.id = c.last_completed_by
+    LEFT JOIN users a ON a.id = c.assigned_to
+    WHERE c.is_active = 1
+    ORDER BY c.room_id ASC, c.id ASC
+  `).all();
+
+  const nowMs = Date.now();
+  const todayStr = todayIsoDate();
+  const allHolidays = getAllHolidays(db);
+  const householdHolidays = allHolidays.filter(h => h.scope === 'household');
+  const activeHouseholdHoliday = householdHolidays.find(h => h.start_date <= todayStr && h.end_date >= todayStr) || null;
+
+  const roomsWithChores = rooms.map(room => {
+    const roomChores = chores
+      .filter(c => c.room_id === room.id)
+      .map(c => ({ ...c, health: computeChoreHealth(c, nowMs, householdHolidays) }));
+    const avgHp = roomChores.length
+      ? Math.round(roomChores.reduce((s, c) => s + c.health.hp, 0) / roomChores.length)
+      : 100;
+    return { ...room, avg_hp: avgHp, chores: roomChores };
+  });
+
+  const todos = db.prepare(`
+    SELECT t.*, u.name AS completed_by_name, a.name AS assigned_to_name
+    FROM todos t
+    LEFT JOIN users u ON u.id = t.completed_by
+    LEFT JOIN users a ON a.id = t.assigned_to
+    ORDER BY (t.completed_at IS NOT NULL) ASC, t.category ASC, t.id DESC
+  `).all();
+
+  const shopRewards = db.prepare(
+    authUser.role === 'admin'
+      ? 'SELECT * FROM shop_rewards ORDER BY is_active DESC, cost_pence ASC, id ASC'
+      : 'SELECT * FROM shop_rewards WHERE is_active = 1 ORDER BY cost_pence ASC, id ASC'
+  ).all();
+
+  const redemptions = db.prepare(
+    authUser.role === 'admin'
+      ? `SELECT r.*, u.name AS user_name, u.avatar AS user_avatar
+         FROM reward_redemptions r
+         JOIN users u ON u.id = r.user_id
+         ORDER BY (r.status = 'pending') DESC, r.id DESC
+         LIMIT 60`
+      : `SELECT r.*, u.name AS user_name, u.avatar AS user_avatar
+         FROM reward_redemptions r
+         JOIN users u ON u.id = r.user_id
+         WHERE r.user_id = ?
+         ORDER BY r.id DESC
+         LIMIT 40`
+  ).all(...(authUser.role === 'admin' ? [] : [authUser.id]));
+
+  const activity = db.prepare(`
+    SELECT a.*, u.name AS user_name, u.avatar AS user_avatar, u.color AS user_color, u.equipped_badge AS user_badge
+    FROM activity_log a
+    LEFT JOIN users u ON u.id = a.user_id
+    ORDER BY a.id DESC
+    LIMIT 80
+  `).all().map(row => ({
+    ...row,
+    user_badge_icon: row.user_badge ? (getBadgeById(db, row.user_badge)?.icon || '') : '',
+  }));
+
+  const householdTotals = users.reduce(
+    (acc, u) => {
+      const ls = u.lifetime_stats;
+      acc.total_chores_done += ls.total_chores_done;
+      acc.total_packs_opened += ls.total_packs_opened;
+      acc.total_pack_spent_pence += ls.total_pack_spent_pence;
+      acc.total_pulled_value_pence += ls.total_pulled_value_pence;
+      acc.total_sold_pence += ls.total_sold_pence;
+      acc.total_vault_value_pence += ls.vault_value_pence;
+      acc.total_rewards_bought += ls.total_rewards_bought;
+      acc.total_rewards_spent_pence += ls.total_rewards_spent_pence;
+      return acc;
+    },
+    {
+      total_chores_done: 0,
+      total_packs_opened: 0,
+      total_pack_spent_pence: 0,
+      total_pulled_value_pence: 0,
+      total_sold_pence: 0,
+      total_vault_value_pence: 0,
+      total_rewards_bought: 0,
+      total_rewards_spent_pence: 0,
+    }
+  );
+  householdTotals.net_pack_pnl_pence =
+    householdTotals.total_pulled_value_pence - householdTotals.total_pack_spent_pence;
+
+  const achievements = getUserAchievementsState(db, authUser.id);
+  const monthlyEval = evaluateMonthlyGoals(db, logActivity);
+  const monthlyGoals = {
+    ...monthlyEval,
+    goals: monthlyEval.goals.map(g => ({
+      ...g,
+      already_claimed: g.claimed_user_ids.includes(authUser.id),
+      can_claim: g.status === 'completed' && !g.claimed_user_ids.includes(authUser.id),
+    })),
+  };
+
+  const catalogStats = db.prepare(`
+    SELECT COUNT(*) AS total_cards, COUNT(DISTINCT set_id) AS total_sets, COUNT(DISTINCT series_id) AS total_series
+    FROM cards_catalog
+  `).get();
+
+  const syncedSets = db.prepare(`
+    SELECT set_id, set_name, series_id, series_name, COUNT(*) AS card_count
+    FROM cards_catalog
+    GROUP BY set_id
+    ORDER BY card_count DESC
+    LIMIT 180
+  `).all();
+
+  const seriesList = db.prepare(`
+    SELECT series_id, MAX(series_name) AS series_name, COUNT(*) AS card_count, COUNT(DISTINCT set_id) AS set_count
+    FROM cards_catalog
+    WHERE series_id != ''
+    GROUP BY series_id
+    ORDER BY card_count DESC
+  `).all();
+
+  return {
+    household_name: getSetting('household_name', 'HouseQuest HQ'),
+    registration_enabled: getSetting('registration_enabled', '1') !== '0',
+    last_full_card_sync: getSetting('last_full_card_sync', ''),
+    users,
+    active_user: activeUser,
+    rooms: roomsWithChores,
+    todos,
+    holidays: allHolidays,
+    active_household_holiday: activeHouseholdHoliday,
+    shop_rewards: shopRewards,
+    redemptions,
+    packs,
+    all_packs: allPacks,
+    pull_tier_profiles: Object.values(PULL_TIER_PROFILES),
+    volatility_profiles: volatilities,
+    level_milestones: milestones,
+    admin_monthly_templates: authUser.role === 'admin' ? getMonthlyTemplatesFromDb(db, true) : [],
+    admin_achievements: authUser.role === 'admin' ? getAchievementsFromDb(db, true) : [],
+    monthly_rule_types: MONTHLY_RULE_TYPES,
+    achievement_metrics: ACHIEVEMENT_METRICS,
+    popular_sets: POPULAR_SETS,
+    synced_sets: syncedSets,
+    series_list: seriesList,
+    catalog_count: catalogStats.total_cards,
+    catalog_sets_count: catalogStats.total_sets,
+    catalog_series_count: catalogStats.total_series,
+    household_totals: householdTotals,
+    achievements,
+    monthly_goals: monthlyGoals,
+    activity,
+  };
+}
+
+function clientIp(req) {
+  return req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || 'unknown';
+}
+
+async function handleApi(req, res, urlObj) {
+  const pathname = urlObj.pathname;
+  const method = req.method;
+
+  try {
+    // ========================================================================
+    // PUBLIC AUTH ENDPOINTS (TidyQuest-style Login & Registration)
+    // ========================================================================
+    if (method === 'GET' && pathname === '/api/auth/avatars') {
+      const users = db.prepare(`
+        SELECT username, name, avatar, color, role, level, must_change_password
+        FROM users
+        WHERE can_login != 0 OR role = 'admin'
+        ORDER BY (role = 'admin') DESC, name ASC
+      `).all();
+      const hasDefaultPasswords = users.some(u => u.must_change_password === 1);
+      return json(res, 200, {
+        household_name: getSetting('household_name', 'HouseQuest HQ'),
+        registration_enabled: getSetting('registration_enabled', '1') !== '0',
+        has_users: users.length > 0,
+        has_default_passwords: hasDefaultPasswords,
+        users: users.map(({ must_change_password: _m, ...u }) => u),
+      });
+    }
+
+    if (method === 'POST' && pathname === '/api/auth/login') {
+      const body = await readJsonBody(req);
+      const username = String(body.username || '').trim().toLowerCase();
+      const password = String(body.password || '');
+      if (!username || !password) {
+        return json(res, 400, { error: 'Username and password are required' });
+      }
+
+      const ipKey = `ip:${clientIp(req)}`;
+      const userKey = `user:${username}`;
+      if (!checkRateLimit(ipKey) || !checkRateLimit(userKey)) {
+        return json(res, 429, { error: 'Too many failed login attempts. Please wait a few minutes.' });
+      }
+
+      const user = db.prepare('SELECT * FROM users WHERE username = ? COLLATE NOCASE').get(username);
+      if (!user || !verifyPassword(password, user.password_hash)) {
+        recordLoginFailure(ipKey);
+        recordLoginFailure(userKey);
+        return json(res, 401, { error: 'Invalid username or password' });
+      }
+      if (user.role !== 'admin' && user.can_login === 0) {
+        return json(res, 403, { error: 'An admin disabled login for this account' });
+      }
+
+      clearLoginFailures(userKey);
+      const token = signToken(db, user);
+      return json(
+        res,
+        200,
+        { token, user: enrichUser(user) },
+        { 'Set-Cookie': buildSessionCookie(token) }
+      );
+    }
+
+    if (method === 'POST' && pathname === '/api/auth/register') {
+      const body = await readJsonBody(req);
+      const username = String(body.username || '').trim().toLowerCase().replace(/[^a-z0-9._-]/g, '');
+      const password = String(body.password || '');
+      const name = String(body.name || username).trim().slice(0, 36);
+      const avatar = String(body.avatar || '🧢').slice(0, 8);
+      const color = String(body.color || '#6366f1').slice(0, 20);
+
+      if (!username || username.length < 2) {
+        return json(res, 400, { error: 'Username must be at least 2 characters (letters, numbers, . _ -)' });
+      }
+      if (password.length < 4) {
+        return json(res, 400, { error: 'Password must be at least 4 characters' });
+      }
+
+      const userCount = db.prepare('SELECT COUNT(*) AS cnt FROM users').get().cnt;
+      if (userCount > 0 && getSetting('registration_enabled', '1') === '0') {
+        return json(res, 403, { error: 'Registration is currently disabled by the household admin.' });
+      }
+
+      const existing = db.prepare('SELECT id FROM users WHERE username = ? COLLATE NOCASE').get(username);
+      if (existing) {
+        return json(res, 409, { error: 'That username is already taken' });
+      }
+
+      const role = userCount === 0 ? 'admin' : 'member';
+      const info = db.prepare(`
+        INSERT INTO users (username, password_hash, must_change_password, name, avatar, color, role, coins_pence)
+        VALUES (?, ?, 0, ?, ?, ?, ?, 80)
+      `).run(username, hashPassword(password), name, avatar, color, role);
+
+      const created = db.prepare('SELECT * FROM users WHERE id = ?').get(info.lastInsertRowid);
+      const token = signToken(db, created);
+      logActivity(created.id, 'user_join', `${created.name} created a HouseQuest account!`, 80);
+      return json(
+        res,
+        201,
+        { token, user: enrichUser(created) },
+        { 'Set-Cookie': buildSessionCookie(token) }
+      );
+    }
+
+    if (method === 'POST' && pathname === '/api/auth/logout') {
+      return json(res, 200, { ok: true }, { 'Set-Cookie': clearSessionCookie() });
+    }
+
+    // ========================================================================
+    // REQUIRE AUTHENTICATION FOR ALL OTHER API ENDPOINTS
+    // ========================================================================
+    const authUser = getAuthenticatedUser(db, req);
+    if (!authUser) {
+      return json(res, 401, { error: 'Please sign in to continue', code: 'auth_required' });
+    }
+    const isAdmin = authUser.role === 'admin';
+
+    if (method === 'GET' && pathname === '/api/auth/me') {
+      return json(res, 200, { user: enrichUser(authUser) });
+    }
+
+    if (method === 'POST' && pathname === '/api/auth/change-password') {
+      const body = await readJsonBody(req);
+      const currentPw = String(body.current_password || '');
+      const newPw = String(body.new_password || '');
+      if (newPw.length < 4) return json(res, 400, { error: 'New password must be at least 4 characters' });
+      if (!verifyPassword(currentPw, authUser.password_hash)) {
+        return json(res, 401, { error: 'Current password is incorrect' });
+      }
+      db.prepare(`
+        UPDATE users
+        SET password_hash = ?, must_change_password = 0, token_version = token_version + 1
+        WHERE id = ?
+      `).run(hashPassword(newPw), authUser.id);
+      const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(authUser.id);
+      const freshToken = signToken(db, updated);
+      return json(
+        res,
+        200,
+        { ok: true, token: freshToken, user: enrichUser(updated) },
+        { 'Set-Cookie': buildSessionCookie(freshToken) }
+      );
+    }
+
+    if (method === 'POST' && pathname === '/api/auth/logout-others') {
+      db.prepare('UPDATE users SET token_version = token_version + 1 WHERE id = ?').run(authUser.id);
+      const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(authUser.id);
+      const freshToken = signToken(db, updated);
+      return json(
+        res,
+        200,
+        { ok: true, token: freshToken },
+        { 'Set-Cookie': buildSessionCookie(freshToken) }
+      );
+    }
+
+    // === BOOTSTRAP ===
+    if (method === 'GET' && pathname === '/api/bootstrap') {
+      return json(res, 200, getBootstrapData(authUser));
+    }
+
+    // === FULL FILTERABLE HOUSEHOLD ACTIVITY LOG ===
+    if (method === 'GET' && pathname === '/api/activity') {
+      const filterUserId = Number(urlObj.searchParams.get('userId')) || 0;
+      const category = String(urlObj.searchParams.get('category') || 'all');
+      const limit = Math.max(10, Math.min(250, Number(urlObj.searchParams.get('limit')) || 100));
+
+      const where = [];
+      const params = [];
+      if (filterUserId > 0) {
+        where.push('a.user_id = ?');
+        params.push(filterUserId);
+      }
+      const catTypes = {
+        chores: ['chore', 'chore_split', 'todo'],
+        packs: ['pack_open', 'pack_pull', 'free_pack', 'spin'],
+        vault: ['card_sell', 'card_vault'],
+        rewards: ['reward_redeem', 'reward_fulfilled', 'reward_refund'],
+        badges: ['achievement', 'level_up', 'monthly_goal', 'monthly_goal_failed'],
+      };
+      if (catTypes[category]) {
+        const ph = catTypes[category].map(() => '?').join(',');
+        where.push(`a.type IN (${ph})`);
+        params.push(...catTypes[category]);
+      }
+
+      const sqlWhere = where.length ? `WHERE ${where.join(' AND ')}` : '';
+      const rows = db.prepare(`
+        SELECT a.*, u.name AS user_name, u.avatar AS user_avatar, u.color AS user_color, u.equipped_badge AS user_badge
+        FROM activity_log a
+        LEFT JOIN users u ON u.id = a.user_id
+        ${sqlWhere}
+        ORDER BY a.id DESC
+        LIMIT ?
+      `).all(...params, limit).map(row => ({
+        ...row,
+        user_badge_icon: row.user_badge ? (getBadgeById(db, row.user_badge)?.icon || '') : '',
+      }));
+
+      return json(res, 200, { activity: rows });
+    }
+
+    // === MONTHLY CALENDAR SCHEDULE (CHORE DUE/EXPIRE, REWARDS, DAY-OFF PASSES) ===
+    if (method === 'GET' && pathname === '/api/calendar') {
+      const now = new Date();
+      const nowMs = now.getTime();
+      const todayStr = todayIsoDate();
+      const rawMonth = String(urlObj.searchParams.get('month') || '').trim();
+      const validMonth = /^\d{4}-\d{2}$/.test(rawMonth) ? rawMonth : todayStr.slice(0, 7);
+      const [yearNum, monthNum] = validMonth.split('-').map(Number);
+      const safeYear = Math.max(2020, Math.min(2099, yearNum || now.getUTCFullYear()));
+      const safeMonth = Math.max(1, Math.min(12, monthNum || (now.getUTCMonth() + 1)));
+      const monthKey = `${safeYear}-${String(safeMonth).padStart(2, '0')}`;
+
+      const monthStartDate = new Date(Date.UTC(safeYear, safeMonth - 1, 1));
+      const nextMonthStartDate = new Date(Date.UTC(safeYear, safeMonth, 1));
+      const daysInMonth = Math.round((nextMonthStartDate.getTime() - monthStartDate.getTime()) / 86400000);
+      // Monday = 0 .. Sunday = 6
+      const firstWeekdayMon = (monthStartDate.getUTCDay() + 6) % 7;
+      const monthLabel = monthStartDate.toLocaleString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+
+      const monthStartStr = `${monthKey}-01`;
+      const monthEndStr = `${monthKey}-${String(daysInMonth).padStart(2, '0')}`;
+      const monthEndMs = nextMonthStartDate.getTime() - 1;
+
+      const eventsByDate = {};
+      const ensureDay = (ds) => {
+        if (!ds || !ds.startsWith(`${monthKey}-`)) return null;
+        if (!eventsByDate[ds]) {
+          eventsByDate[ds] = {
+            expiring: [],
+            due_soon: [],
+            completed: [],
+            todos: [],
+            rewards: [],
+            holidays: [],
+            goals: [],
+          };
+        }
+        return eventsByDate[ds];
+      };
+
+      const allHolidays = getAllHolidays(db);
+      const householdHolidays = allHolidays.filter(h => h.scope === 'household');
+      const householdHolidayDates = new Set();
+      let holidayDaysCount = 0;
+
+      for (const h of allHolidays) {
+        for (const ds of expandDateRange(h.start_date, h.end_date)) {
+          if (h.scope === 'household') householdHolidayDates.add(ds);
+          const d = ensureDay(ds);
+          if (d) {
+            if (h.scope === 'household') holidayDaysCount++;
+            d.holidays.push({
+              id: h.id,
+              title: h.title,
+              icon: h.icon || '✈️',
+              scope: h.scope,
+              user_id: h.user_id,
+              user_name: h.user_name,
+              user_avatar: h.user_avatar,
+              start_date: h.start_date,
+              end_date: h.end_date,
+              created_by: h.created_by,
+            });
+          }
+        }
+      }
+
+      // 1. Active chores -> Due Soon (25% HP) & Expire / Overdue (0% HP) + monthly projections (skipping household holidays!)
+      const activeChores = db.prepare(`
+        SELECT c.*, r.name AS room_name, r.icon AS room_icon, r.color AS room_color
+        FROM chores c
+        JOIN rooms r ON r.id = c.room_id
+        WHERE c.is_active = 1
+        ORDER BY r.sort_order ASC, c.id ASC
+      `).all();
+
+      let overdueCount = 0;
+      let dueSoonCount = 0;
+      const weekAheadStr = new Date(nowMs + 7 * 86400000).toISOString().slice(0, 10);
+
+      for (const ch of activeChores) {
+        const health = computeChoreHealth(ch, nowMs, householdHolidays);
+        const intervalMs = Math.max(1, ch.interval_hours || 24) * 3600000;
+        const baseItem = {
+          chore_id: ch.id,
+          title: ch.title,
+          room_name: ch.room_name,
+          room_icon: ch.room_icon,
+          room_color: ch.room_color,
+          interval_hours: ch.interval_hours,
+          reward_pence: ch.reward_pence,
+          hp: health.hp,
+          status: health.status,
+          paused: health.paused,
+        };
+
+        if (!ch.last_completed_at) {
+          if (!health.paused) {
+            overdueCount++;
+            const d = ensureDay(todayStr);
+            if (d) d.expiring.push({ ...baseItem, kind: 'overdue', is_projected: false, expires_at: now.toISOString() });
+          }
+          continue;
+        }
+
+        const lastMs = Date.parse(ch.last_completed_at);
+        if (Number.isNaN(lastMs)) continue;
+
+        const firstExpireMs = advanceSkippingHolidays(lastMs, intervalMs, householdHolidays);
+        const firstWarnMs = advanceSkippingHolidays(lastMs, intervalMs * 0.75, householdHolidays);
+        const firstExpireStr = new Date(firstExpireMs).toISOString().slice(0, 10);
+        const firstWarnStr = new Date(firstWarnMs).toISOString().slice(0, 10);
+
+        if (firstExpireMs <= nowMs) {
+          if (!health.paused) overdueCount++;
+          const dToday = ensureDay(todayStr);
+          if (dToday && !health.paused) {
+            dToday.expiring.push({ ...baseItem, kind: 'overdue', is_projected: false, expires_at: new Date(firstExpireMs).toISOString() });
+          }
+          if (firstExpireStr !== todayStr && firstExpireStr.startsWith(`${monthKey}-`) && !householdHolidayDates.has(firstExpireStr)) {
+            const dExp = ensureDay(firstExpireStr);
+            if (dExp) dExp.expiring.push({ ...baseItem, kind: 'expired', is_projected: false, expires_at: new Date(firstExpireMs).toISOString() });
+          }
+        } else {
+          if (firstExpireStr <= weekAheadStr) dueSoonCount++;
+          const dExp = ensureDay(firstExpireStr);
+          if (dExp) {
+            dExp.expiring.push({ ...baseItem, kind: 'expires', is_projected: false, expires_at: new Date(firstExpireMs).toISOString() });
+          }
+          if (firstWarnStr !== firstExpireStr && !householdHolidayDates.has(firstWarnStr)) {
+            const dWarn = ensureDay(firstWarnStr);
+            if (dWarn) {
+              dWarn.due_soon.push({ ...baseItem, kind: 'due_soon', is_projected: false, due_at: new Date(firstWarnMs).toISOString() });
+            }
+          }
+        }
+
+        // Project recurring expiration cycles across the viewed month, pausing cleanly over household holidays!
+        if (ch.interval_hours >= 24) {
+          let cycleMs = advanceSkippingHolidays(Math.max(firstExpireMs, nowMs), intervalMs, householdHolidays);
+          let guard = 0;
+          while (cycleMs <= monthEndMs && guard < 120) {
+            guard++;
+            const ds = new Date(cycleMs).toISOString().slice(0, 10);
+            if (ds > todayStr && ds !== firstExpireStr && !householdHolidayDates.has(ds)) {
+              const dProj = ensureDay(ds);
+              if (dProj && !dProj.expiring.some(e => e.chore_id === ch.id)) {
+                dProj.expiring.push({ ...baseItem, kind: 'projected', is_projected: true, expires_at: new Date(cycleMs).toISOString() });
+              }
+            }
+            cycleMs = advanceSkippingHolidays(cycleMs, intervalMs, householdHolidays);
+          }
+        }
+      }
+
+      // 2. Completed chores & quests logged during this month
+      const completedLogs = db.prepare(`
+        SELECT a.id, a.type, a.summary, a.delta_pence, a.created_at,
+               u.name AS user_name, u.avatar AS user_avatar
+        FROM activity_log a
+        LEFT JOIN users u ON u.id = a.user_id
+        WHERE a.type IN ('chore', 'todo')
+          AND substr(a.created_at, 1, 7) = ?
+        ORDER BY a.created_at DESC
+        LIMIT 300
+      `).all(monthKey);
+
+      for (const l of completedLogs) {
+        const ds = String(l.created_at).slice(0, 10);
+        const d = ensureDay(ds);
+        if (d) {
+          d.completed.push({
+            id: l.id,
+            type: l.type,
+            summary: l.summary,
+            delta_pence: l.delta_pence,
+            user_name: l.user_name,
+            user_avatar: l.user_avatar,
+            created_at: l.created_at,
+          });
+        }
+      }
+
+      // 3. Active To-Dos / Quests with due_date (or uncompleted daily/weekly quests on today)
+      const todos = db.prepare(`
+        SELECT t.*, a.name AS assigned_name, a.avatar AS assigned_avatar
+        FROM todos t
+        LEFT JOIN users a ON a.id = t.assigned_to
+        WHERE t.completed_at IS NULL
+      `).all();
+
+      for (const t of todos) {
+        const targetDate = t.due_date && /^\d{4}-\d{2}-\d{2}/.test(t.due_date)
+          ? String(t.due_date).slice(0, 10)
+          : todayStr;
+        const d = ensureDay(targetDate);
+        if (d) {
+          d.todos.push({
+            id: t.id,
+            title: t.title,
+            category: t.category,
+            reward_pence: t.reward_pence,
+            due_date: t.due_date,
+            assigned_name: t.assigned_name,
+            assigned_avatar: t.assigned_avatar,
+          });
+        }
+      }
+
+      // 4. Scheduled Rewards & Day Off / No-Chore Passes (all household members, non-refunded)
+      const scheduledRewards = db.prepare(`
+        SELECT r.*, u.name AS user_name, u.avatar AS user_avatar, u.color AS user_color
+        FROM reward_redemptions r
+        JOIN users u ON u.id = r.user_id
+        WHERE r.status != 'refunded'
+          AND r.scheduled_date IS NOT NULL
+          AND substr(r.scheduled_date, 1, 7) = ?
+        ORDER BY r.scheduled_date ASC, r.id ASC
+      `).all(monthKey);
+
+      let dayOffCount = 0;
+      for (const rw of scheduledRewards) {
+        const ds = String(rw.scheduled_date).slice(0, 10);
+        const d = ensureDay(ds);
+        if (rw.protects_streak) dayOffCount++;
+        if (d) {
+          d.rewards.push({
+            id: rw.id,
+            user_id: rw.user_id,
+            user_name: rw.user_name,
+            user_avatar: rw.user_avatar,
+            reward_title: rw.reward_title,
+            reward_icon: rw.reward_icon,
+            status: rw.status,
+            note: rw.note,
+            scheduled_date: ds,
+            protects_streak: Boolean(rw.protects_streak),
+          });
+        }
+      }
+
+      // 5. Monthly Co-Op Goals deadline on last day of month
+      const mGoals = db.prepare(`SELECT id, icon, title, status, progress, target FROM monthly_goals WHERE month_key = ?`).all(monthKey);
+      if (mGoals.length) {
+        const dLast = ensureDay(monthEndStr);
+        if (dLast) {
+          for (const mg of mGoals) {
+            dLast.goals.push(mg);
+          }
+        }
+      }
+
+      return json(res, 200, {
+        month_key: monthKey,
+        month_label: monthLabel,
+        today: todayStr,
+        days_in_month: daysInMonth,
+        first_weekday: firstWeekdayMon,
+        summary: {
+          overdue_count: overdueCount,
+          due_this_week: dueSoonCount,
+          scheduled_rewards_count: scheduledRewards.length,
+          day_off_count: dayOffCount,
+          holiday_days_count: holidayDaysCount,
+          completed_count: completedLogs.length,
+        },
+        holidays: allHolidays,
+        events_by_date: eventsByDate,
+      });
+    }
+
+    // === HOLIDAYS / AWAY MODE (PAUSE EVERYTHING TILL RETURN) ===
+    if (method === 'GET' && pathname === '/api/holidays') {
+      return json(res, 200, { holidays: getAllHolidays(db) });
+    }
+
+    if (method === 'POST' && pathname === '/api/holidays') {
+      const body = await readJsonBody(req);
+      const title = String(body.title || '').trim().slice(0, 80);
+      if (!title) return json(res, 400, { error: 'Holiday name is required (e.g. Spain Trip)' });
+      const dateRe = /^\d{4}-\d{2}-\d{2}$/;
+      const startDate = String(body.start_date || '').trim();
+      const endDate = String(body.end_date || '').trim();
+      if (!dateRe.test(startDate) || !dateRe.test(endDate)) {
+        return json(res, 400, { error: 'Please select both a departure date and a return date.' });
+      }
+      if (endDate < startDate) {
+        return json(res, 400, { error: 'Return date must be on or after the departure date.' });
+      }
+      const scope = body.scope === 'user' ? 'user' : 'household';
+      const targetUserId = scope === 'user'
+        ? (isAdmin && body.user_id ? Number(body.user_id) : authUser.id)
+        : null;
+      const icon = String(body.icon || '✈️').slice(0, 8);
+
+      const info = db.prepare(`
+        INSERT INTO holidays (title, scope, user_id, start_date, end_date, icon, created_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+      `).run(title, scope, targetUserId, startDate, endDate, icon, authUser.id);
+
+      const scopeLabel = scope === 'household' ? 'Whole Household paused' : `${authUser.name} away`;
+      logActivity(
+        authUser.id,
+        'holiday',
+        `${authUser.name} scheduled ${icon} "${title}" (${startDate} → ${endDate} • ${scopeLabel})`,
+        0,
+        { holiday_id: Number(info.lastInsertRowid), scope, start_date: startDate, end_date: endDate }
+      );
+      evaluateMonthlyGoals(db, logActivity);
+      return json(res, 201, { id: Number(info.lastInsertRowid) });
+    }
+
+    const holidayEndEarlyMatch = pathname.match(/^\/api\/holidays\/(\d+)\/end-early$/);
+    if (holidayEndEarlyMatch && method === 'POST') {
+      const id = Number(holidayEndEarlyMatch[1]);
+      const h = db.prepare('SELECT * FROM holidays WHERE id = ?').get(id);
+      if (!h) return json(res, 404, { error: 'Holiday not found' });
+      if (!isAdmin && h.created_by !== authUser.id && h.user_id !== authUser.id) {
+        return json(res, 403, { error: 'Only the creator or Admin can end this holiday early' });
+      }
+      const yesterday = yesterdayIsoDate();
+      if (yesterday < h.start_date) {
+        db.prepare('DELETE FROM holidays WHERE id = ?').run(id);
+      } else {
+        db.prepare('UPDATE holidays SET end_date = ? WHERE id = ?').run(yesterday, id);
+      }
+      logActivity(authUser.id, 'holiday', `${authUser.name} ended holiday "${h.icon} ${h.title}" early — welcome back!`, 0, { holiday_id: id });
+      evaluateMonthlyGoals(db, logActivity);
+      return json(res, 200, { ok: true });
+    }
+
+    const holidayMatch = pathname.match(/^\/api\/holidays\/(\d+)$/);
+    if (holidayMatch && method === 'DELETE') {
+      const id = Number(holidayMatch[1]);
+      const h = db.prepare('SELECT * FROM holidays WHERE id = ?').get(id);
+      if (!h) return json(res, 404, { error: 'Holiday not found' });
+      if (!isAdmin && h.created_by !== authUser.id && h.user_id !== authUser.id) {
+        return json(res, 403, { error: 'Only the creator or Admin can delete this holiday' });
+      }
+      db.prepare('DELETE FROM holidays WHERE id = ?').run(id);
+      evaluateMonthlyGoals(db, logActivity);
+      return json(res, 200, { ok: true });
+    }
+
+    // === MONTHLY CO-OP GOALS: CLAIM REWARD & ADMIN REROLL ===
+    const monthlyClaimMatch = pathname.match(/^\/api\/monthly-goals\/(\d+)\/claim$/);
+    if (monthlyClaimMatch && method === 'POST') {
+      const goalId = Number(monthlyClaimMatch[1]);
+      evaluateMonthlyGoals(db, logActivity);
+      const goal = db.prepare('SELECT * FROM monthly_goals WHERE id = ?').get(goalId);
+      if (!goal) return json(res, 404, { error: 'Monthly goal not found' });
+      if (goal.status === 'failed') {
+        return json(res, 400, { error: `This monthly goal was broken (${goal.broken_reason || 'failed'}) and cannot be claimed.` });
+      }
+      if (goal.status !== 'completed') {
+        return json(res, 400, { error: `Goal not completed yet (${goal.progress}/${goal.target}). Keep working together!` });
+      }
+
+      const existingClaim = db.prepare('SELECT 1 FROM monthly_goal_claims WHERE goal_id = ? AND user_id = ?').get(goalId, authUser.id);
+      if (existingClaim) {
+        return json(res, 400, { error: 'You already claimed your reward for this monthly goal!' });
+      }
+
+      db.prepare('INSERT INTO monthly_goal_claims (goal_id, user_id) VALUES (?, ?)').run(goalId, authUser.id);
+
+      const packs = getPacksFromDb(db, false);
+      const milestones = getMilestonesFromDb(db);
+      const pack = getPackById(db, goal.reward_pack_id) || packs[0];
+      const packCount = Math.max(0, Number(goal.reward_pack_count) || 0);
+      const progress = applyXpAndCoins(authUser.id, goal.reward_coins_pence, goal.reward_xp, false);
+      const perks = getLevelPerks(progress.new_level, packs, milestones);
+
+      const pulls = [];
+      if (pack && packCount > 0) {
+        db.prepare('UPDATE users SET total_packs_opened = total_packs_opened + ? WHERE id = ?').run(packCount, authUser.id);
+        const insertVault = db.prepare(`
+          INSERT INTO vault_cards
+            (user_id, catalog_id, card_name, set_name, rarity, image_url, grade, band, market_value_pence, pack_id, pack_cost_pence)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+        `);
+        for (let i = 0; i < packCount; i++) {
+          const rolled = rollPackCardFromDb(db, pack, 'normal', progress.new_level);
+          const resInsert = insertVault.run(
+            authUser.id, rolled.catalog_id, rolled.card_name, rolled.set_name, rolled.rarity,
+            rolled.image_url, rolled.grade, rolled.band, rolled.market_value_pence, pack.id
+          );
+          const vaultId = Number(resInsert.lastInsertRowid);
+          pulls.push({
+            vault_id: vaultId,
+            ...rolled,
+            sell_value_pence: Math.max(5, Math.round(rolled.market_value_pence * perks.sell_back_rate)),
+            sell_back_rate: perks.sell_back_rate,
+            profit_pence: rolled.market_value_pence,
+          });
+        }
+      }
+
+      logActivity(
+        authUser.id,
+        'monthly_goal',
+        `${authUser.name} claimed Co-Op Goal "${goal.icon} ${goal.title}" (+${formatGbp(goal.reward_coins_pence)}, +${goal.reward_xp} XP${packCount ? ` & ${packCount}× ${pack.name}` : ''})!`,
+        goal.reward_coins_pence,
+        { goal_id: goalId }
+      );
+
+      const unlocked = checkAchievementsForUser(db, authUser.id, logActivity);
+      return json(res, 200, {
+        goal,
+        coins_earned: goal.reward_coins_pence,
+        xp_earned: goal.reward_xp,
+        pack,
+        pulls,
+        unlocked_achievements: unlocked,
+        ...progress,
+        user: enrichUser(db.prepare('SELECT * FROM users WHERE id = ?').get(authUser.id)),
+      });
+    }
+
+    // ========================================================================
+    // ADMIN CRUD: MONTHLY GOAL POOL TEMPLATES (No Reroll of Active Month!)
+    // ========================================================================
+    if (method === 'POST' && pathname === '/api/admin/monthly-templates') {
+      if (!isAdmin) return json(res, 403, { error: 'Admin only' });
+      const body = await readJsonBody(req);
+      const title = String(body.title || '').trim().slice(0, 70);
+      if (!title) return json(res, 400, { error: 'Title is required' });
+      const ruleType = MONTHLY_RULE_TYPES.some(r => r.id === body.rule_type) ? body.rule_type : 'team_blitz';
+      const ruleMeta = MONTHLY_RULE_TYPES.find(r => r.id === ruleType);
+      const category = body.category === 'pact' || body.category === 'grind' ? body.category : (ruleMeta?.category || 'grind');
+      const icon = String(body.icon || '🤝').slice(0, 8);
+      const description = String(body.description || title).trim().slice(0, 220);
+      const breakRule = String(body.break_rule || 'Fails if the month ends before reaching target.').trim().slice(0, 220);
+      const target = Math.max(1, Math.min(5000, Math.round(Number(body.target) || 30)));
+      const rewardCoins = Math.max(0, Math.min(50000, Math.round(Number(body.reward_coins_pence) || 150)));
+      const rewardPackCount = Math.max(0, Math.min(10, Math.round(Number(body.reward_pack_count) || 2)));
+      const rewardXp = Math.max(0, Math.min(5000, Math.round(Number(body.reward_xp) || 120)));
+      const key = `custom_${title.toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 24)}_${Date.now().toString().slice(-4)}`;
+
+      const info = db.prepare(`
+        INSERT INTO monthly_goal_templates
+          (template_key, category, rule_type, icon, title, description, break_rule, target, reward_coins_pence, reward_pack_id, reward_pack_count, reward_xp, is_active)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'poke-penny', ?, ?, 1)
+      `).run(key, category, ruleType, icon, title, description, breakRule, target, rewardCoins, rewardPackCount, rewardXp);
+      return json(res, 201, { id: Number(info.lastInsertRowid) });
+    }
+
+    const monthlyTmplMatch = pathname.match(/^\/api\/admin\/monthly-templates\/(\d+)$/);
+    if (monthlyTmplMatch && method === 'PATCH') {
+      if (!isAdmin) return json(res, 403, { error: 'Admin only' });
+      const id = Number(monthlyTmplMatch[1]);
+      const ex = db.prepare('SELECT * FROM monthly_goal_templates WHERE id = ?').get(id);
+      if (!ex) return json(res, 404, { error: 'Template not found' });
+      const body = await readJsonBody(req);
+      const title = body.title ? String(body.title).trim().slice(0, 70) : ex.title;
+      const icon = body.icon ? String(body.icon).slice(0, 8) : ex.icon;
+      const description = body.description !== undefined ? String(body.description).trim().slice(0, 220) : ex.description;
+      const breakRule = body.break_rule !== undefined ? String(body.break_rule).trim().slice(0, 220) : ex.break_rule;
+      const ruleType = MONTHLY_RULE_TYPES.some(r => r.id === body.rule_type) ? body.rule_type : ex.rule_type;
+      const category = body.category === 'pact' || body.category === 'grind' ? body.category : ex.category;
+      const target = body.target !== undefined ? Math.max(1, Math.min(5000, Math.round(Number(body.target)))) : ex.target;
+      const rewardCoins = body.reward_coins_pence !== undefined ? Math.max(0, Math.round(Number(body.reward_coins_pence))) : ex.reward_coins_pence;
+      const rewardPackCount = body.reward_pack_count !== undefined ? Math.max(0, Math.min(10, Math.round(Number(body.reward_pack_count)))) : ex.reward_pack_count;
+      const rewardXp = body.reward_xp !== undefined ? Math.max(0, Math.round(Number(body.reward_xp))) : ex.reward_xp;
+      const isActive = typeof body.is_active === 'boolean' ? (body.is_active ? 1 : 0) : ex.is_active;
+
+      db.prepare(`
+        UPDATE monthly_goal_templates
+        SET title=?, icon=?, description=?, break_rule=?, rule_type=?, category=?, target=?,
+            reward_coins_pence=?, reward_pack_count=?, reward_xp=?, is_active=?
+        WHERE id=?
+      `).run(title, icon, description, breakRule, ruleType, category, target, rewardCoins, rewardPackCount, rewardXp, isActive, id);
+      return json(res, 200, { ok: true });
+    }
+
+    if (monthlyTmplMatch && method === 'DELETE') {
+      if (!isAdmin) return json(res, 403, { error: 'Admin only' });
+      const cnt = db.prepare('SELECT COUNT(*) AS cnt FROM monthly_goal_templates').get().cnt;
+      if (cnt <= 1) return json(res, 400, { error: 'Must keep at least one monthly goal template in the pool' });
+      db.prepare('DELETE FROM monthly_goal_templates WHERE id = ?').run(Number(monthlyTmplMatch[1]));
+      return json(res, 200, { ok: true });
+    }
+
+    // ========================================================================
+    // ADMIN CRUD: ACHIEVEMENTS & WEEKLY GOALS
+    // ========================================================================
+    if (method === 'POST' && pathname === '/api/admin/achievements') {
+      if (!isAdmin) return json(res, 403, { error: 'Admin only' });
+      const body = await readJsonBody(req);
+      const name = String(body.name || '').trim().slice(0, 60);
+      if (!name) return json(res, 400, { error: 'Badge/Goal name is required' });
+      const metric = ACHIEVEMENT_METRICS.some(m => m.id === body.metric) ? body.metric : 'total_chores';
+      const metricInfo = ACHIEVEMENT_METRICS.find(m => m.id === metric);
+      const scope = body.scope === 'weekly' || body.scope === 'lifetime' ? body.scope : (metricInfo?.scope || 'lifetime');
+      const icon = String(body.icon || '🏅').slice(0, 8);
+      const description = String(body.description || name).trim().slice(0, 180);
+      const target = Math.max(1, Math.min(10000000, Math.round(Number(body.target) || 10)));
+      const rewardPence = Math.max(0, Math.min(50000, Math.round(Number(body.reward_pence) || 25)));
+      const isCurrency = metricInfo?.is_currency ? 1 : 0;
+      const id = `ach_${name.toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 24)}_${Date.now().toString().slice(-4)}`;
+      const maxSort = db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM achievement_configs').get().m;
+
+      db.prepare(`
+        INSERT INTO achievement_configs
+          (id, scope, icon, name, description, target, reward_pence, metric, is_currency, is_active, sort_order)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+      `).run(id, scope, icon, name, description, target, rewardPence, metric, isCurrency, maxSort + 1);
+      return json(res, 201, { id });
+    }
+
+    const achMatch = pathname.match(/^\/api\/admin\/achievements\/([a-zA-Z0-9_-]+)$/);
+    if (achMatch && method === 'PATCH') {
+      if (!isAdmin) return json(res, 403, { error: 'Admin only' });
+      const id = achMatch[1];
+      const ex = db.prepare('SELECT * FROM achievement_configs WHERE id = ?').get(id);
+      if (!ex) return json(res, 404, { error: 'Achievement not found' });
+      const body = await readJsonBody(req);
+      const name = body.name ? String(body.name).trim().slice(0, 60) : ex.name;
+      const icon = body.icon ? String(body.icon).slice(0, 8) : ex.icon;
+      const description = body.description !== undefined ? String(body.description).trim().slice(0, 180) : ex.description;
+      const metric = ACHIEVEMENT_METRICS.some(m => m.id === body.metric) ? body.metric : ex.metric;
+      const metricInfo = ACHIEVEMENT_METRICS.find(m => m.id === metric);
+      const scope = body.scope === 'weekly' || body.scope === 'lifetime' ? body.scope : ex.scope;
+      const target = body.target !== undefined ? Math.max(1, Math.round(Number(body.target))) : ex.target;
+      const rewardPence = body.reward_pence !== undefined ? Math.max(0, Math.round(Number(body.reward_pence))) : ex.reward_pence;
+      const isCurrency = metricInfo?.is_currency ? 1 : 0;
+      const isActive = typeof body.is_active === 'boolean' ? (body.is_active ? 1 : 0) : ex.is_active;
+
+      db.prepare(`
+        UPDATE achievement_configs
+        SET name=?, icon=?, description=?, scope=?, metric=?, target=?, reward_pence=?, is_currency=?, is_active=?
+        WHERE id=?
+      `).run(name, icon, description, scope, metric, target, rewardPence, isCurrency, isActive, id);
+      return json(res, 200, { ok: true });
+    }
+
+    if (achMatch && method === 'DELETE') {
+      if (!isAdmin) return json(res, 403, { error: 'Admin only' });
+      const id = achMatch[1];
+      db.prepare(`UPDATE users SET equipped_badge = '' WHERE equipped_badge = ?`).run(id);
+      db.prepare('DELETE FROM achievement_configs WHERE id = ?').run(id);
+      return json(res, 200, { ok: true });
+    }
+
+    // ========================================================================
+    // ADMIN CRUD: LEVEL PROGRESSION MILESTONES
+    // ========================================================================
+    if (method === 'POST' && pathname === '/api/admin/milestones') {
+      if (!isAdmin) return json(res, 403, { error: 'Admin only' });
+      const body = await readJsonBody(req);
+      const level = Math.max(1, Math.min(100, Math.round(Number(body.level) || 1)));
+      const title = String(body.title || '').trim().slice(0, 60);
+      if (!title) return json(res, 400, { error: 'Milestone title is required' });
+      const perk = String(body.perk || '').trim().slice(0, 200);
+      const freePackCount = body.free_pack_count === '' || body.free_pack_count == null ? null : Math.max(0, Math.min(10, Math.round(Number(body.free_pack_count))));
+      const spinTier = body.spin_tier === '' || body.spin_tier == null ? null : Math.max(0, Math.min(4, Math.round(Number(body.spin_tier))));
+
+      const dup = db.prepare('SELECT id FROM level_milestones WHERE level = ?').get(level);
+      if (dup) return json(res, 409, { error: `A milestone for Level ${level} already exists — edit it instead.` });
+
+      const info = db.prepare(`
+        INSERT INTO level_milestones (level, title, perk, free_pack_count, spin_tier)
+        VALUES (?, ?, ?, ?, ?)
+      `).run(level, title, perk, freePackCount, spinTier);
+      return json(res, 201, { id: Number(info.lastInsertRowid) });
+    }
+
+    const msMatch = pathname.match(/^\/api\/admin\/milestones\/(\d+)$/);
+    if (msMatch && method === 'PATCH') {
+      if (!isAdmin) return json(res, 403, { error: 'Admin only' });
+      const id = Number(msMatch[1]);
+      const ex = db.prepare('SELECT * FROM level_milestones WHERE id = ?').get(id);
+      if (!ex) return json(res, 404, { error: 'Milestone not found' });
+      const body = await readJsonBody(req);
+      const level = body.level !== undefined ? Math.max(1, Math.min(100, Math.round(Number(body.level)))) : ex.level;
+      const title = body.title ? String(body.title).trim().slice(0, 60) : ex.title;
+      const perk = body.perk !== undefined ? String(body.perk).trim().slice(0, 200) : ex.perk;
+      const freePackCount = body.free_pack_count === undefined ? ex.free_pack_count : (body.free_pack_count === '' || body.free_pack_count == null ? null : Math.max(0, Math.min(10, Math.round(Number(body.free_pack_count)))));
+      const spinTier = body.spin_tier === undefined ? ex.spin_tier : (body.spin_tier === '' || body.spin_tier == null ? null : Math.max(0, Math.min(4, Math.round(Number(body.spin_tier)))));
+
+      const dup = db.prepare('SELECT id FROM level_milestones WHERE level = ? AND id != ?').get(level, id);
+      if (dup) return json(res, 409, { error: `Level ${level} already has a milestone.` });
+
+      db.prepare('UPDATE level_milestones SET level=?, title=?, perk=?, free_pack_count=?, spin_tier=? WHERE id=?')
+        .run(level, title, perk, freePackCount, spinTier, id);
+      return json(res, 200, { ok: true });
+    }
+
+    if (msMatch && method === 'DELETE') {
+      if (!isAdmin) return json(res, 403, { error: 'Admin only' });
+      db.prepare('DELETE FROM level_milestones WHERE id = ?').run(Number(msMatch[1]));
+      return json(res, 200, { ok: true });
+    }
+
+    // === SAVE USER THEME PREFERENCE ===
+    if (method === 'POST' && pathname === '/api/users/theme') {
+      const body = await readJsonBody(req);
+      const allowed = [
+        'vault-dark', 'daylight', 'nordic-mint', 'midnight-dracula',
+        'charizard-flame', 'pikachu-volt', 'umbreon-moon', 'gengar-phantom',
+      ];
+      const theme = allowed.includes(body.theme) ? body.theme : 'vault-dark';
+      db.prepare('UPDATE users SET theme = ? WHERE id = ?').run(theme, authUser.id);
+      return json(res, 200, { ok: true, theme });
+    }
+
+    // === EQUIP / UNEQUIP BADGE ===
+    if (method === 'POST' && pathname === '/api/users/equip-badge') {
+      const body = await readJsonBody(req);
+      const badgeId = String(body.badge_id || '').trim();
+      if (!badgeId) {
+        db.prepare(`UPDATE users SET equipped_badge = '' WHERE id = ?`).run(authUser.id);
+        return json(res, 200, { ok: true, equipped_badge: '' });
+      }
+      const badge = getBadgeById(db, badgeId);
+      if (!badge) return json(res, 404, { error: 'Badge not found' });
+      const hasUnlocked = db.prepare(`SELECT 1 FROM user_achievements WHERE user_id = ? AND achievement_id = ? LIMIT 1`).get(authUser.id, badgeId);
+      if (!hasUnlocked) return json(res, 400, { error: 'Unlock this badge before equipping it!' });
+
+      db.prepare('UPDATE users SET equipped_badge = ? WHERE id = ?').run(badgeId, authUser.id);
+      return json(res, 200, { ok: true, equipped_badge: badgeId, badge });
+    }
+
+    // === HOUSEHOLD SETTINGS (Admin) ===
+    if (method === 'PATCH' && pathname === '/api/settings') {
+      if (!isAdmin) return json(res, 403, { error: 'Admin only' });
+      const body = await readJsonBody(req);
+      if (body.household_name && String(body.household_name).trim()) {
+        db.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('household_name', ?)`)
+          .run(String(body.household_name).trim().slice(0, 60));
+      }
+      if (typeof body.registration_enabled === 'boolean') {
+        db.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('registration_enabled', ?)`)
+          .run(body.registration_enabled ? '1' : '0');
+      }
+      return json(res, 200, { ok: true });
+    }
+
+    // === USERS MANAGEMENT (Admin) ===
+    if (method === 'POST' && pathname === '/api/users') {
+      if (!isAdmin) return json(res, 403, { error: 'Admin only' });
+      const body = await readJsonBody(req);
+      const name = String(body.name || '').trim().slice(0, 32);
+      const username = String(body.username || name).trim().toLowerCase().replace(/[^a-z0-9._-]/g, '');
+      const password = String(body.password || 'housequest');
+      if (!name || !username) return json(res, 400, { error: 'Name and username are required' });
+      if (password.length < 4) return json(res, 400, { error: 'Password must be at least 4 characters' });
+
+      const dup = db.prepare('SELECT id FROM users WHERE username = ? COLLATE NOCASE').get(username);
+      if (dup) return json(res, 409, { error: 'Username already exists' });
+
+      const avatar = String(body.avatar || '🧢').slice(0, 8);
+      const color = String(body.color || '#6366f1').slice(0, 20);
+      const role = ['admin', 'member', 'child'].includes(body.role) ? body.role : 'member';
+      const startingCoins = Number.isFinite(Number(body.coins_pence)) ? Math.max(0, Math.round(Number(body.coins_pence))) : 240;
+
+      const info = db.prepare(`
+        INSERT INTO users (username, password_hash, must_change_password, name, avatar, color, role, coins_pence)
+        VALUES (?, ?, 0, ?, ?, ?, ?, ?)
+      `).run(username, hashPassword(password), name, avatar, color, role, startingCoins);
+
+      const user = enrichUser(db.prepare('SELECT * FROM users WHERE id = ?').get(info.lastInsertRowid));
+      logActivity(user.id, 'user_join', `${user.name} (@${user.username}) joined the household!`, startingCoins);
+      return json(res, 201, { user });
+    }
+
+    const userMatch = pathname.match(/^\/api\/users\/(\d+)$/);
+    if (userMatch && method === 'PATCH') {
+      const id = Number(userMatch[1]);
+      if (!isAdmin && id !== authUser.id) return json(res, 403, { error: 'Forbidden' });
+      const existing = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
+      if (!existing) return json(res, 404, { error: 'User not found' });
+
+      const body = await readJsonBody(req);
+      const name = body.name ? String(body.name).trim().slice(0, 32) : existing.name;
+      const avatar = body.avatar ? String(body.avatar).slice(0, 8) : existing.avatar;
+      const color = body.color ? String(body.color).slice(0, 20) : existing.color;
+      let role = existing.role;
+      let coinsPence = existing.coins_pence;
+      let canLogin = existing.can_login;
+
+      if (isAdmin) {
+        if (['admin', 'member', 'child'].includes(body.role)) {
+          // Prevent removing the last admin
+          if (existing.role === 'admin' && body.role !== 'admin') {
+            const adminCount = db.prepare(`SELECT COUNT(*) AS cnt FROM users WHERE role = 'admin'`).get().cnt;
+            if (adminCount <= 1) return json(res, 400, { error: 'At least one admin account is required' });
+          }
+          role = body.role;
+        }
+        if (body.coins_pence !== undefined && Number.isFinite(Number(body.coins_pence))) {
+          coinsPence = Math.max(0, Math.round(Number(body.coins_pence)));
+        }
+        if (typeof body.can_login === 'boolean') {
+          canLogin = body.can_login ? 1 : 0;
+        }
+      }
+
+      db.prepare('UPDATE users SET name = ?, avatar = ?, color = ?, role = ?, coins_pence = ?, can_login = ? WHERE id = ?')
+        .run(name, avatar, color, role, coinsPence, canLogin, id);
+
+      if (isAdmin && body.new_password && String(body.new_password).length >= 4) {
+        db.prepare('UPDATE users SET password_hash = ?, must_change_password = 0, token_version = token_version + 1 WHERE id = ?')
+          .run(hashPassword(String(body.new_password)), id);
+      }
+
+      return json(res, 200, { user: enrichUser(db.prepare('SELECT * FROM users WHERE id = ?').get(id)) });
+    }
+
+    if (userMatch && method === 'DELETE') {
+      if (!isAdmin) return json(res, 403, { error: 'Admin only' });
+      const id = Number(userMatch[1]);
+      if (id === authUser.id) return json(res, 400, { error: 'You cannot delete your own active account' });
+      const count = db.prepare('SELECT COUNT(*) AS cnt FROM users').get().cnt;
+      if (count <= 1) return json(res, 400, { error: 'Cannot delete the last household profile' });
+      db.prepare('DELETE FROM users WHERE id = ?').run(id);
+      return json(res, 200, { ok: true });
+    }
+
+    // === ROOMS ===
+    if (method === 'POST' && pathname === '/api/rooms') {
+      const body = await readJsonBody(req);
+      const name = String(body.name || '').trim().slice(0, 40);
+      if (!name) return json(res, 400, { error: 'Room name is required' });
+      const icon = String(body.icon || '🏠').slice(0, 8);
+      const color = String(body.color || '#38bdf8').slice(0, 20);
+      const maxSort = db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM rooms').get().m;
+      const info = db.prepare('INSERT INTO rooms (name, icon, color, sort_order) VALUES (?, ?, ?, ?)')
+        .run(name, icon, color, maxSort + 1);
+      return json(res, 201, { id: Number(info.lastInsertRowid) });
+    }
+
+    const roomMatch = pathname.match(/^\/api\/rooms\/(\d+)$/);
+    if (roomMatch && method === 'DELETE') {
+      if (!isAdmin) return json(res, 403, { error: 'Admin only' });
+      db.prepare('DELETE FROM rooms WHERE id = ?').run(Number(roomMatch[1]));
+      return json(res, 200, { ok: true });
+    }
+
+    // === CHORES ===
+    if (method === 'POST' && pathname === '/api/chores') {
+      const body = await readJsonBody(req);
+      const roomId = Number(body.room_id);
+      const title = String(body.title || '').trim().slice(0, 80);
+      if (!roomId || !title) return json(res, 400, { error: 'Room and title are required' });
+
+      const description = String(body.description || '').trim().slice(0, 200);
+      const rewardPence = Math.max(10, Math.min(50000, Math.round(Number(body.reward_pence) || 80)));
+      const xpReward = Math.max(5, Math.min(2000, Math.round(Number(body.xp_reward) || Math.round(rewardPence * 0.4))));
+      const intervalHours = Math.max(1, Math.min(720, Math.round(Number(body.interval_hours) || 24)));
+      const assignedTo = body.assigned_to ? Number(body.assigned_to) : null;
+
+      const initialLastDone = new Date(Date.now() - intervalHours * 0.55 * 3600000).toISOString();
+      const info = db.prepare(`
+        INSERT INTO chores (room_id, title, description, reward_pence, xp_reward, interval_hours, last_completed_at, assigned_to)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(roomId, title, description, rewardPence, xpReward, intervalHours, initialLastDone, assignedTo);
+
+      return json(res, 201, { id: Number(info.lastInsertRowid) });
+    }
+
+    const choreMatch = pathname.match(/^\/api\/chores\/(\d+)$/);
+    if (choreMatch && method === 'PATCH') {
+      if (!isAdmin) return json(res, 403, { error: 'Admin only — only admins can edit chores' });
+      const choreId = Number(choreMatch[1]);
+      const existing = db.prepare('SELECT * FROM chores WHERE id = ?').get(choreId);
+      if (!existing) return json(res, 404, { error: 'Chore not found' });
+
+      const body = await readJsonBody(req);
+      const roomId = body.room_id !== undefined ? Number(body.room_id) : existing.room_id;
+      const roomExists = db.prepare('SELECT id FROM rooms WHERE id = ?').get(roomId);
+      if (!roomExists) return json(res, 400, { error: 'Selected room does not exist' });
+
+      const title = body.title !== undefined ? String(body.title).trim().slice(0, 100) : existing.title;
+      if (!title) return json(res, 400, { error: 'Chore title is required' });
+      const description = body.description !== undefined ? String(body.description).trim().slice(0, 240) : existing.description;
+      const rewardPence = body.reward_pence !== undefined
+        ? Math.max(10, Math.min(50000, Math.round(Number(body.reward_pence) || 80)))
+        : existing.reward_pence;
+      const xpReward = body.xp_reward !== undefined
+        ? Math.max(5, Math.min(2000, Math.round(Number(body.xp_reward) || 30)))
+        : existing.xp_reward;
+      const intervalHours = body.interval_hours !== undefined
+        ? Math.max(1, Math.min(720, Math.round(Number(body.interval_hours) || 24)))
+        : existing.interval_hours;
+      const assignedTo = body.assigned_to !== undefined
+        ? (body.assigned_to ? Number(body.assigned_to) : null)
+        : existing.assigned_to;
+
+      db.prepare(`
+        UPDATE chores
+        SET room_id = ?, title = ?, description = ?, reward_pence = ?, xp_reward = ?, interval_hours = ?, assigned_to = ?
+        WHERE id = ?
+      `).run(roomId, title, description, rewardPence, xpReward, intervalHours, assignedTo, choreId);
+
+      return json(res, 200, { ok: true, id: choreId });
+    }
+
+    if (choreMatch && method === 'DELETE') {
+      db.prepare('DELETE FROM chores WHERE id = ?').run(Number(choreMatch[1]));
+      return json(res, 200, { ok: true });
+    }
+
+    const choreCompleteMatch = pathname.match(/^\/api\/chores\/(\d+)\/complete$/);
+    if (choreCompleteMatch && method === 'POST') {
+      const choreId = Number(choreCompleteMatch[1]);
+      const userId = authUser.id;
+      const body = await readJsonBody(req);
+      const splitWithId = body.split_with_user_id ? Number(body.split_with_user_id) : null;
+
+      const chore = db.prepare('SELECT c.*, r.name AS room_name FROM chores c JOIN rooms r ON r.id = c.room_id WHERE c.id = ?').get(choreId);
+      if (!chore) return json(res, 404, { error: 'Chore not found' });
+
+      let splitUser = null;
+      if (splitWithId) {
+        if (splitWithId === userId) {
+          return json(res, 400, { error: 'Choose another household member to split this chore with!' });
+        }
+        splitUser = db.prepare('SELECT * FROM users WHERE id = ?').get(splitWithId);
+        if (!splitUser) return json(res, 404, { error: 'Selected partner account not found' });
+      }
+
+      const householdHolidays = getHouseholdHolidays(db);
+      const health = computeChoreHealth(chore, Date.now(), householdHolidays);
+      const today = todayIsoDate();
+      const protectedDates = getUserProtectedDates(db, userId);
+      const nextStreak = computeNextStreakOnActivity(authUser, protectedDates, today);
+
+      const streakMult = getStreakMultiplier(nextStreak);
+      const rescueMult = health.rescue_bonus ? 1.15 : 1.0;
+      const freshnessScale = health.hp >= 92 ? 0.35 : 1.0;
+
+      const totalCoins = Math.max(5, Math.round(chore.reward_pence * rescueMult * streakMult * freshnessScale));
+      const totalXp = Math.max(5, Math.round(chore.xp_reward * rescueMult * streakMult * freshnessScale));
+
+      db.prepare(`
+        UPDATE chores
+        SET last_completed_at = ?, last_completed_by = ?
+        WHERE id = ?
+      `).run(new Date().toISOString(), userId, choreId);
+
+      if (splitUser) {
+        const myCoins = Math.ceil(totalCoins / 2);
+        const partnerCoins = Math.floor(totalCoins / 2);
+        const myXp = Math.ceil(totalXp / 2);
+        const partnerXp = Math.floor(totalXp / 2);
+
+        const progress = applyXpAndCoins(userId, myCoins, myXp, true);
+        applyXpAndCoins(splitUser.id, partnerCoins, partnerXp, true);
+
+        logActivity(
+          userId,
+          'chore',
+          `${authUser.name} & ${splitUser.name} split "${chore.title}" (${chore.room_name}) 50/50 — ${formatGbp(myCoins)} / ${formatGbp(partnerCoins)}${health.rescue_bonus ? ' 🛡️ Rescue Bonus!' : ''}`,
+          myCoins,
+          {
+            chore_id: choreId,
+            xp: myXp,
+            rescue_bonus: health.rescue_bonus,
+            split_with_user_id: splitUser.id,
+            split_with_name: splitUser.name,
+            total_coins_pence: totalCoins,
+          }
+        );
+
+        logActivity(
+          splitUser.id,
+          'chore_split',
+          `${splitUser.name} received 50/50 split with ${authUser.name} for "${chore.title}" (${chore.room_name}) (+${formatGbp(partnerCoins)})`,
+          partnerCoins,
+          {
+            chore_id: choreId,
+            xp: partnerXp,
+            split_with_user_id: userId,
+            split_with_name: authUser.name,
+          }
+        );
+
+        const unlocked = checkAchievementsForUser(db, userId, logActivity);
+        checkAchievementsForUser(db, splitUser.id, logActivity);
+        evaluateMonthlyGoals(db, logActivity);
+        const refreshedUser = enrichUser(db.prepare('SELECT * FROM users WHERE id = ?').get(userId));
+
+        return json(res, 200, {
+          chore_id: choreId,
+          split: true,
+          split_with: { id: splitUser.id, name: splitUser.name, avatar: splitUser.avatar },
+          coins_earned: myCoins,
+          partner_coins: partnerCoins,
+          total_coins: totalCoins,
+          xp_earned: myXp,
+          partner_xp: partnerXp,
+          rescue_bonus: health.rescue_bonus,
+          streak_mult: streakMult,
+          maintenance_only: health.hp >= 92,
+          unlocked_achievements: unlocked,
+          ...progress,
+          user: refreshedUser,
+        });
+      }
+
+      const progress = applyXpAndCoins(userId, totalCoins, totalXp, true);
+
+      logActivity(
+        userId,
+        'chore',
+        `${authUser.name} completed "${chore.title}" (${chore.room_name}) for ${formatGbp(totalCoins)}${health.rescue_bonus ? ' 🛡️ Rescue Bonus!' : ''}`,
+        totalCoins,
+        { chore_id: choreId, xp: totalXp, rescue_bonus: health.rescue_bonus }
+      );
+
+      const unlocked = checkAchievementsForUser(db, userId, logActivity);
+      evaluateMonthlyGoals(db, logActivity);
+      const refreshedUser = enrichUser(db.prepare('SELECT * FROM users WHERE id = ?').get(userId));
+
+      return json(res, 200, {
+        chore_id: choreId,
+        split: false,
+        coins_earned: totalCoins,
+        xp_earned: totalXp,
+        rescue_bonus: health.rescue_bonus,
+        streak_mult: streakMult,
+        maintenance_only: health.hp >= 92,
+        unlocked_achievements: unlocked,
+        ...progress,
+        user: refreshedUser,
+      });
+    }
+
+    // === TODOS / QUESTS ===
+    if (method === 'POST' && pathname === '/api/todos') {
+      const body = await readJsonBody(req);
+      const title = String(body.title || '').trim().slice(0, 100);
+      if (!title) return json(res, 400, { error: 'Title is required' });
+      const notes = String(body.notes || '').trim().slice(0, 250);
+      const category = ['one_off', 'daily', 'weekly'].includes(body.category) ? body.category : 'one_off';
+      const rewardPence = Math.max(10, Math.min(50000, Math.round(Number(body.reward_pence) || 100)));
+      const xpReward = Math.max(5, Math.min(2000, Math.round(Number(body.xp_reward) || Math.round(rewardPence * 0.45))));
+      const assignedTo = body.assigned_to ? Number(body.assigned_to) : null;
+      const dueDate = body.due_date ? String(body.due_date).slice(0, 20) : null;
+
+      const info = db.prepare(`
+        INSERT INTO todos (title, notes, category, reward_pence, xp_reward, assigned_to, due_date)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+      `).run(title, notes, category, rewardPence, xpReward, assignedTo, dueDate);
+
+      return json(res, 201, { id: Number(info.lastInsertRowid) });
+    }
+
+    const todoMatch = pathname.match(/^\/api\/todos\/(\d+)$/);
+    if (todoMatch && method === 'DELETE') {
+      db.prepare('DELETE FROM todos WHERE id = ?').run(Number(todoMatch[1]));
+      return json(res, 200, { ok: true });
+    }
+
+    const todoCompleteMatch = pathname.match(/^\/api\/todos\/(\d+)\/complete$/);
+    if (todoCompleteMatch && method === 'POST') {
+      const todoId = Number(todoCompleteMatch[1]);
+      const todo = db.prepare('SELECT * FROM todos WHERE id = ?').get(todoId);
+      if (!todo) return json(res, 404, { error: 'Quest not found' });
+      if (todo.completed_at) return json(res, 400, { error: 'Quest already completed' });
+
+      const today = todayIsoDate();
+      const protectedDates = getUserProtectedDates(db, authUser.id);
+      const nextStreak = computeNextStreakOnActivity(authUser, protectedDates, today);
+      const streakMult = getStreakMultiplier(nextStreak);
+
+      const coinsEarned = Math.round(todo.reward_pence * streakMult);
+      const xpEarned = Math.round(todo.xp_reward * streakMult);
+
+      db.prepare('UPDATE todos SET completed_at = ?, completed_by = ? WHERE id = ?')
+        .run(new Date().toISOString(), authUser.id, todoId);
+
+      const progress = applyXpAndCoins(authUser.id, coinsEarned, xpEarned, true);
+
+      logActivity(
+        authUser.id,
+        'todo',
+        `${authUser.name} finished quest "${todo.title}" (+${formatGbp(coinsEarned)})`,
+        coinsEarned,
+        { todo_id: todoId, category: todo.category }
+      );
+
+      const unlocked = checkAchievementsForUser(db, authUser.id, logActivity);
+      evaluateMonthlyGoals(db, logActivity);
+
+      return json(res, 200, {
+        todo_id: todoId,
+        coins_earned: coinsEarned,
+        xp_earned: xpEarned,
+        streak_mult: streakMult,
+        unlocked_achievements: unlocked,
+        ...progress,
+        user: enrichUser(db.prepare('SELECT * FROM users WHERE id = ?').get(authUser.id)),
+      });
+    }
+
+    // ========================================================================
+    // REAL-LIFE HOUSEHOLD REWARDS SHOP (TidyQuest Style)
+    // ========================================================================
+    const shopRedeemMatch = pathname.match(/^\/api\/rewards\/shop\/(\d+)\/redeem$/);
+    if (shopRedeemMatch && method === 'POST') {
+      const rewardId = Number(shopRedeemMatch[1]);
+      const body = await readJsonBody(req);
+      const note = String(body.note || '').trim().slice(0, 160);
+      const useLater = Boolean(body.use_later);
+      const rawDate = String(body.scheduled_date || '').trim();
+      const dateRe = /^\d{4}-\d{2}-\d{2}$/;
+
+      if (!useLater && !dateRe.test(rawDate)) {
+        return json(res, 400, { error: 'Please choose when you want to use this reward (or select Save for Later).' });
+      }
+      const scheduledDate = useLater ? null : rawDate;
+
+      const reward = db.prepare('SELECT * FROM shop_rewards WHERE id = ? AND is_active = 1').get(rewardId);
+      if (!reward) return json(res, 404, { error: 'Reward not found or inactive' });
+
+      const freshUser = db.prepare('SELECT * FROM users WHERE id = ?').get(authUser.id);
+      if (freshUser.coins_pence < reward.cost_pence) {
+        return json(res, 400, {
+          error: `Not enough coins! Need ${formatGbp(reward.cost_pence)}, you have ${formatGbp(freshUser.coins_pence)}.`,
+        });
+      }
+
+      db.prepare('UPDATE users SET coins_pence = coins_pence - ? WHERE id = ?')
+        .run(reward.cost_pence, authUser.id);
+
+      const protectsStreak = reward.protects_streak ? 1 : 0;
+      const info = db.prepare(`
+        INSERT INTO reward_redemptions
+          (reward_id, reward_title, reward_icon, user_id, cost_pence, status, scheduled_date, protects_streak, note)
+        VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?)
+      `).run(reward.id, reward.title, reward.icon, authUser.id, reward.cost_pence, scheduledDate, protectsStreak, note);
+
+      const whenLabel = scheduledDate ? ` for ${scheduledDate}` : ' (saved for later)';
+      const shieldTag = protectsStreak && scheduledDate ? ' 🛡️ Streak & Co-Op Goal Shield active!' : '';
+      logActivity(
+        authUser.id,
+        'reward_redeem',
+        `${authUser.name} redeemed "${reward.icon} ${reward.title}"${whenLabel} (${formatGbp(reward.cost_pence)})${shieldTag}`,
+        -reward.cost_pence,
+        { redemption_id: Number(info.lastInsertRowid), reward_id: reward.id, scheduled_date: scheduledDate, protects_streak: Boolean(protectsStreak) }
+      );
+
+      const unlocked = checkAchievementsForUser(db, authUser.id, logActivity);
+      evaluateMonthlyGoals(db, logActivity);
+
+      return json(res, 201, {
+        redemption_id: Number(info.lastInsertRowid),
+        scheduled_date: scheduledDate,
+        protects_streak: Boolean(protectsStreak),
+        unlocked_achievements: unlocked,
+        user: enrichUser(db.prepare('SELECT * FROM users WHERE id = ?').get(authUser.id)),
+      });
+    }
+
+    // Schedule or reschedule a pending reward / pass
+    const scheduleRedeemMatch = pathname.match(/^\/api\/rewards\/redemptions\/(\d+)\/schedule$/);
+    if (scheduleRedeemMatch && method === 'PATCH') {
+      const id = Number(scheduleRedeemMatch[1]);
+      const red = db.prepare('SELECT * FROM reward_redemptions WHERE id = ?').get(id);
+      if (!red) return json(res, 404, { error: 'Reward pass not found' });
+      if (red.user_id !== authUser.id && !isAdmin) return json(res, 403, { error: 'Not allowed to reschedule another player’s pass' });
+      if (red.status !== 'pending') return json(res, 400, { error: 'Only pending rewards can be scheduled or rescheduled' });
+
+      const body = await readJsonBody(req);
+      const rawDate = String(body.scheduled_date || '').trim();
+      const dateRe = /^\d{4}-\d{2}-\d{2}$/;
+      const scheduledDate = rawDate ? (dateRe.test(rawDate) ? rawDate : null) : null;
+      if (rawDate && !scheduledDate) {
+        return json(res, 400, { error: 'Invalid date format (expected YYYY-MM-DD)' });
+      }
+
+      db.prepare('UPDATE reward_redemptions SET scheduled_date = ? WHERE id = ?').run(scheduledDate, id);
+      if (scheduledDate) {
+        logActivity(
+          red.user_id,
+          'reward_redeem',
+          `${authUser.name} scheduled "${red.reward_icon} ${red.reward_title}" for ${scheduledDate}${red.protects_streak ? ' (🛡️ Streak & Goal Shield)' : ''}`,
+          0,
+          { redemption_id: id, scheduled_date: scheduledDate }
+        );
+      }
+      evaluateMonthlyGoals(db, logActivity);
+      return json(res, 200, { ok: true, scheduled_date: scheduledDate });
+    }
+
+    if (method === 'POST' && pathname === '/api/admin/rewards/shop') {
+      if (!isAdmin) return json(res, 403, { error: 'Admin only' });
+      const body = await readJsonBody(req);
+      const title = String(body.title || '').trim().slice(0, 80);
+      if (!title) return json(res, 400, { error: 'Title is required' });
+      const description = String(body.description || '').trim().slice(0, 220);
+      const icon = String(body.icon || '🎁').slice(0, 8);
+      const costPence = Math.max(10, Math.min(1000000, Math.round(Number(body.cost_pence) || 500)));
+      const protectsStreak = body.protects_streak ? 1 : 0;
+
+      const info = db.prepare(`
+        INSERT INTO shop_rewards (title, description, icon, cost_pence, protects_streak, is_active, created_by)
+        VALUES (?, ?, ?, ?, ?, 1, ?)
+      `).run(title, description, icon, costPence, protectsStreak, authUser.id);
+      return json(res, 201, { id: Number(info.lastInsertRowid) });
+    }
+
+    const adminRewardMatch = pathname.match(/^\/api\/admin\/rewards\/shop\/(\d+)$/);
+    if (adminRewardMatch && method === 'PATCH') {
+      if (!isAdmin) return json(res, 403, { error: 'Admin only' });
+      const id = Number(adminRewardMatch[1]);
+      const existing = db.prepare('SELECT * FROM shop_rewards WHERE id = ?').get(id);
+      if (!existing) return json(res, 404, { error: 'Reward not found' });
+      const body = await readJsonBody(req);
+      const title = body.title ? String(body.title).trim().slice(0, 80) : existing.title;
+      const description = body.description !== undefined ? String(body.description).trim().slice(0, 220) : existing.description;
+      const icon = body.icon ? String(body.icon).slice(0, 8) : existing.icon;
+      const costPence = body.cost_pence !== undefined ? Math.max(10, Math.round(Number(body.cost_pence))) : existing.cost_pence;
+      const isActive = typeof body.is_active === 'boolean' ? (body.is_active ? 1 : 0) : existing.is_active;
+      const protectsStreak = typeof body.protects_streak === 'boolean' ? (body.protects_streak ? 1 : 0) : existing.protects_streak;
+
+      db.prepare('UPDATE shop_rewards SET title = ?, description = ?, icon = ?, cost_pence = ?, protects_streak = ?, is_active = ? WHERE id = ?')
+        .run(title, description, icon, costPence, protectsStreak, isActive, id);
+      return json(res, 200, { ok: true });
+    }
+
+    if (adminRewardMatch && method === 'DELETE') {
+      if (!isAdmin) return json(res, 403, { error: 'Admin only' });
+      db.prepare('DELETE FROM shop_rewards WHERE id = ?').run(Number(adminRewardMatch[1]));
+      return json(res, 200, { ok: true });
+    }
+
+    const redeemResolveMatch = pathname.match(/^\/api\/admin\/rewards\/redemptions\/(\d+)\/resolve$/);
+    if (redeemResolveMatch && method === 'POST') {
+      if (!isAdmin) return json(res, 403, { error: 'Admin only' });
+      const id = Number(redeemResolveMatch[1]);
+      const body = await readJsonBody(req);
+      const action = body.action === 'refund' ? 'refunded' : 'fulfilled';
+
+      const red = db.prepare('SELECT * FROM reward_redemptions WHERE id = ?').get(id);
+      if (!red) return json(res, 404, { error: 'Redemption not found' });
+      if (red.status !== 'pending') return json(res, 400, { error: 'Redemption already resolved' });
+
+      db.prepare(`UPDATE reward_redemptions SET status = ?, resolved_at = datetime('now'), resolved_by = ? WHERE id = ?`)
+        .run(action, authUser.id, id);
+
+      if (action === 'refunded') {
+        db.prepare('UPDATE users SET coins_pence = coins_pence + ? WHERE id = ?').run(red.cost_pence, red.user_id);
+        logActivity(red.user_id, 'reward_refund', `Refunded "${red.reward_title}" (+${formatGbp(red.cost_pence)})`, red.cost_pence);
+      } else {
+        logActivity(red.user_id, 'reward_fulfilled', `Approved & fulfilled "${red.reward_icon} ${red.reward_title}"!`, 0);
+      }
+      return json(res, 200, { ok: true, status: action });
+    }
+
+    // ========================================================================
+    // PACK ARENA, ODDS, DAILY SPIN & DAILY FREE PACK
+    // ========================================================================
+    if (method === 'GET' && pathname === '/api/packs/odds') {
+      const packId = urlObj.searchParams.get('packId') || 'poke-penny';
+      const volatility = urlObj.searchParams.get('volatility') || 'normal';
+      const level = Math.max(1, Number(urlObj.searchParams.get('level')) || authUser.level);
+      const pack = getPackById(db, packId) || getPacksFromDb(db, false)[0];
+      if (!pack) return json(res, 404, { error: 'No packs configured' });
+      return json(res, 200, getPackOddsPreview(db, pack, volatility, level));
+    }
+
+    // CrownCards-style Pack Detail Preview (Live Odds + Real Cards Inside This Pack!)
+    const packPreviewMatch = pathname.match(/^\/api\/packs\/([a-zA-Z0-9_-]+)\/preview$/);
+    if (packPreviewMatch && method === 'GET') {
+      const packId = packPreviewMatch[1];
+      const volatility = urlObj.searchParams.get('volatility') || 'normal';
+      const pack = getPackById(db, packId);
+      if (!pack) return json(res, 404, { error: 'Pack not found' });
+
+      const odds = getPackOddsPreview(db, pack, volatility, authUser.level);
+
+      // Build SQL filter matching this pack's pool_filter
+      let filterSql = '1=1';
+      const params = [];
+      const pf = String(pack.pool_filter || 'ALL');
+      if (pf === 'tier:basic') filterSql = 'base_value_pence <= 350';
+      else if (pf === 'tier:standard') filterSql = 'base_value_pence <= 1800';
+      else if (pf === 'tier:mid') filterSql = 'base_value_pence <= 8500';
+      else if (pf === 'tier:premium') filterSql = 'base_value_pence BETWEEN 80 AND 45000';
+      else if (pf === 'tier:grail') filterSql = 'base_value_pence >= 250';
+      else if (pf.startsWith('set:')) { filterSql = 'set_id = ?'; params.push(pf.slice(4)); }
+      else if (pf.startsWith('series:')) { filterSql = 'series_id = ?'; params.push(pf.slice(7)); }
+      else if (pf === 'vintage') filterSql = `series_id IN ('base','gym','neo','lc','ecard','ex','pop')`;
+      else if (pf === 'modern') filterSql = `series_id IN ('swsh','sv','me')`;
+
+      // Gather pinned custom cards first (if any), then top chase cards + sample mid/floor cards from pool
+      const sampleCards = [];
+      const seenIds = new Set();
+
+      const customIds = Array.isArray(pack.custom_card_ids) ? pack.custom_card_ids.filter(Boolean) : [];
+      if (customIds.length > 0) {
+        const ph = customIds.map(() => '?').join(',');
+        const pinned = db.prepare(`SELECT * FROM cards_catalog WHERE id IN (${ph}) ORDER BY base_value_pence DESC LIMIT 8`).all(...customIds);
+        for (const c of pinned) {
+          seenIds.add(c.id);
+          sampleCards.push({ ...c, preview_tier: 'grail', is_pinned: true });
+        }
+      }
+
+      if (pf !== 'CUSTOM_ONLY') {
+        const grailMax = odds.bands.find(b => b.id === 'grail')?.max_pence || pack.price_pence * 8;
+        const chaseMin = odds.bands.find(b => b.id === 'chase')?.min_pence || pack.price_pence * 2;
+        const hitMin = odds.bands.find(b => b.id === 'hit')?.min_pence || pack.price_pence * 1.3;
+        const floorMax = odds.bands.find(b => b.id === 'sub')?.max_pence || pack.price_pence;
+
+        // Top Chases / Grails inside this pack
+        const idealTop = Math.round(grailMax / (pack.slab_chance_boost >= 0.4 ? 4.8 : 2.2));
+        const topHits = db.prepare(`
+          SELECT * FROM cards_catalog
+          WHERE ${filterSql}
+          ORDER BY ABS(base_value_pence - ?) ASC, is_curated DESC
+          LIMIT 10
+        `).all(...params, idealTop);
+
+        for (const c of topHits) {
+          if (seenIds.has(c.id) || sampleCards.length >= 6) continue;
+          seenIds.add(c.id);
+          const estVal = Math.min(grailMax, Math.max(chaseMin, Math.round(c.base_value_pence * (pack.slab_chance_boost >= 0.4 ? 4.8 : 2.2))));
+          const grade = pack.slab_chance_boost >= 0.75 ? 'BGS 10' : pack.slab_chance_boost >= 0.25 ? 'PSA 10' : pack.slab_chance_boost >= 0.05 ? 'PSA 9' : 'RAW';
+          sampleCards.push({ ...c, preview_tier: sampleCards.length < 2 ? 'grail' : 'chase', preview_grade: grade, preview_value_pence: estVal });
+        }
+
+        // Mid / Big Hit cards
+        const midHits = db.prepare(`
+          SELECT * FROM cards_catalog
+          WHERE ${filterSql}
+          ORDER BY ABS(base_value_pence - ?) ASC
+          LIMIT 8
+        `).all(...params, Math.round(hitMin));
+
+        for (const c of midHits) {
+          if (seenIds.has(c.id) || sampleCards.length >= 10) continue;
+          seenIds.add(c.id);
+          const grade = pack.slab_chance_boost >= 0.35 ? 'PSA 9' : 'RAW';
+          sampleCards.push({ ...c, preview_tier: 'hit', preview_grade: grade, preview_value_pence: Math.max(hitMin, c.base_value_pence) });
+        }
+
+        // Basic / Floor examples
+        const baseCards = db.prepare(`
+          SELECT * FROM cards_catalog
+          WHERE ${filterSql} AND base_value_pence <= ?
+          ORDER BY RANDOM()
+          LIMIT 6
+        `).all(...params, Math.max(50, floorMax));
+
+        for (const c of baseCards) {
+          if (seenIds.has(c.id) || sampleCards.length >= 14) continue;
+          seenIds.add(c.id);
+          sampleCards.push({ ...c, preview_tier: 'floor', preview_grade: 'RAW', preview_value_pence: Math.min(floorMax, c.base_value_pence) });
+        }
+      }
+
+      const poolCount = pf === 'CUSTOM_ONLY'
+        ? customIds.length
+        : db.prepare(`SELECT COUNT(*) AS cnt FROM cards_catalog WHERE ${filterSql}`).get(...params).cnt;
+
+      return json(res, 200, {
+        pack,
+        odds,
+        pool_count: poolCount,
+        sample_cards: sampleCards,
+      });
+    }
+
+    if (method === 'POST' && pathname === '/api/packs/open') {
+      const body = await readJsonBody(req);
+      const packId = String(body.pack_id || 'poke-penny');
+      const volatility = String(body.volatility || 'normal');
+      const count = body.count === 3 ? 3 : 1;
+
+      const user = db.prepare('SELECT * FROM users WHERE id = ?').get(authUser.id);
+      const pack = getPackById(db, packId);
+      if (!pack || !pack.is_active) return json(res, 404, { error: 'Pack not available' });
+
+      const totalCost = pack.price_pence * count;
+      if (user.coins_pence < totalCost) {
+        return json(res, 400, {
+          error: `Not enough coins! Need ${formatGbp(totalCost)}, you have ${formatGbp(user.coins_pence)}.`,
+        });
+      }
+
+      const packs = getPacksFromDb(db, false);
+      const milestones = getMilestonesFromDb(db);
+      const perks = getLevelPerks(user.level, packs, milestones);
+      const pulls = [];
+      const insertVault = db.prepare(`
+        INSERT INTO vault_cards
+          (user_id, catalog_id, card_name, set_name, rarity, image_url, grade, band, market_value_pence, pack_id, pack_cost_pence)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+
+      db.prepare(`
+        UPDATE users
+        SET coins_pence = coins_pence - ?,
+            total_packs_opened = total_packs_opened + ?,
+            total_spent_pence = total_spent_pence + ?
+        WHERE id = ?
+      `).run(totalCost, count, totalCost, user.id);
+
+      logActivity(
+        user.id,
+        'pack_open',
+        `${user.name} bought ${count > 1 ? `${count}× ` : ''}${pack.name} (${volatility.toUpperCase()}) for ${formatGbp(totalCost)}`,
+        -totalCost,
+        { pack_id: pack.id, count, volatility }
+      );
+
+      for (let i = 0; i < count; i++) {
+        const rolled = rollPackCardFromDb(db, pack, volatility, user.level);
+        const resInsert = insertVault.run(
+          user.id, rolled.catalog_id, rolled.card_name, rolled.set_name, rolled.rarity,
+          rolled.image_url, rolled.grade, rolled.band, rolled.market_value_pence,
+          pack.id, pack.price_pence
+        );
+        const vaultId = Number(resInsert.lastInsertRowid);
+        const sellValuePence = Math.max(5, Math.round(rolled.market_value_pence * perks.sell_back_rate));
+
+        pulls.push({
+          vault_id: vaultId,
+          ...rolled,
+          sell_value_pence: sellValuePence,
+          sell_back_rate: perks.sell_back_rate,
+          profit_pence: rolled.market_value_pence - pack.price_pence,
+        });
+
+        const tag =
+          rolled.band === 'grail' ? '👑 GRAIL! ' :
+          rolled.band === 'chase' ? '🔥 CHASE! ' :
+          rolled.band === 'hit' ? '✨ BIG HIT! ' : '';
+        logActivity(
+          user.id,
+          'pack_pull',
+          `${user.name} pulled ${tag}${rolled.grade !== 'RAW' ? `[${rolled.grade}] ` : ''}${rolled.card_name} (${formatGbp(rolled.market_value_pence)}) from ${pack.name}`,
+          rolled.market_value_pence,
+          { vault_id: vaultId, band: rolled.band, pack_id: pack.id, grade: rolled.grade }
+        );
+      }
+
+      const progress = applyXpAndCoins(user.id, 0, 2 * count, false);
+      const unlocked = checkAchievementsForUser(db, user.id, logActivity);
+      evaluateMonthlyGoals(db, logActivity);
+      return json(res, 200, {
+        pack,
+        volatility,
+        total_cost_pence: totalCost,
+        pulls,
+        unlocked_achievements: unlocked,
+        ...progress,
+        user: enrichUser(db.prepare('SELECT * FROM users WHERE id = ?').get(user.id)),
+      });
+    }
+
+    if (method === 'POST' && pathname === '/api/rewards/daily-free-pack') {
+      const body = await readJsonBody(req);
+      const volatility = String(body.volatility || 'normal');
+      const user = db.prepare('SELECT * FROM users WHERE id = ?').get(authUser.id);
+      const packs = getPacksFromDb(db, false);
+      const milestones = getMilestonesFromDb(db);
+      const perks = getLevelPerks(user.level, packs, milestones);
+      const today = todayIsoDate();
+
+      if (!perks.daily_free_pack_unlocked) {
+        return json(res, 400, { error: 'Daily Free Pack unlocks at Level 3! Complete chores to level up.' });
+      }
+      if (user.last_free_pack_date === today) {
+        return json(res, 400, { error: 'You already claimed your Daily Free Packs today!' });
+      }
+
+      const pack = getPackById(db, perks.free_pack_id) || packs[0];
+      const count = Math.max(1, perks.free_pack_count || 1);
+
+      db.prepare(`UPDATE users SET last_free_pack_date = ?, total_packs_opened = total_packs_opened + ? WHERE id = ?`)
+        .run(today, count, user.id);
+
+      const insertVault = db.prepare(`
+        INSERT INTO vault_cards
+          (user_id, catalog_id, card_name, set_name, rarity, image_url, grade, band, market_value_pence, pack_id, pack_cost_pence)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+      `);
+
+      const pulls = [];
+      let totalVal = 0;
+      for (let i = 0; i < count; i++) {
+        const rolled = rollPackCardFromDb(db, pack, volatility, user.level);
+        const resInsert = insertVault.run(
+          user.id, rolled.catalog_id, rolled.card_name, rolled.set_name, rolled.rarity,
+          rolled.image_url, rolled.grade, rolled.band, rolled.market_value_pence, pack.id
+        );
+        const vaultId = Number(resInsert.lastInsertRowid);
+        const sellValuePence = Math.max(5, Math.round(rolled.market_value_pence * perks.sell_back_rate));
+        totalVal += rolled.market_value_pence;
+        pulls.push({
+          vault_id: vaultId,
+          ...rolled,
+          sell_value_pence: sellValuePence,
+          sell_back_rate: perks.sell_back_rate,
+          profit_pence: rolled.market_value_pence,
+        });
+      }
+
+      logActivity(
+        user.id,
+        'free_pack',
+        `${user.name} ripped ${count}× Daily Free ${pack.name} (total ${formatGbp(totalVal)})`,
+        totalVal
+      );
+
+      for (const p of pulls) {
+        logActivity(
+          user.id,
+          'pack_pull',
+          `${user.name} pulled ${p.grade !== 'RAW' ? `[${p.grade}] ` : ''}${p.card_name} (${formatGbp(p.market_value_pence)}) from Free ${pack.name}`,
+          p.market_value_pence,
+          { vault_id: p.vault_id, band: p.band, pack_id: pack.id }
+        );
+      }
+
+      const unlocked = checkAchievementsForUser(db, user.id, logActivity);
+
+      return json(res, 200, {
+        pack,
+        count,
+        volatility,
+        pulls,
+        unlocked_achievements: unlocked,
+        user: enrichUser(db.prepare('SELECT * FROM users WHERE id = ?').get(user.id)),
+      });
+    }
+
+    if (method === 'POST' && pathname === '/api/rewards/daily-spin') {
+      const user = db.prepare('SELECT * FROM users WHERE id = ?').get(authUser.id);
+      const packs = getPacksFromDb(db, false);
+      const milestones = getMilestonesFromDb(db);
+      const perks = getLevelPerks(user.level, packs, milestones);
+      const today = todayIsoDate();
+
+      if (!perks.daily_spin_unlocked) {
+        return json(res, 400, { error: 'Daily Spin unlocks at Level 2!' });
+      }
+      if (user.last_spin_date === today) {
+        return json(res, 400, { error: 'You already used your Daily Spin today!' });
+      }
+
+      const { index, segment, segments } = rollDailySpin(perks.spin_tier);
+      db.prepare('UPDATE users SET last_spin_date = ? WHERE id = ?').run(today, user.id);
+
+      let bonusPack = null;
+      let bonusPulls = [];
+      let progress = { leveled_up: false, new_level: user.level };
+
+      if (segment.type === 'coins') {
+        progress = applyXpAndCoins(user.id, segment.value, 5, false);
+        logActivity(user.id, 'spin', `${user.name} spun the ${perks.spin_label} and won ${segment.label}!`, segment.value);
+      } else if (segment.type === 'xp') {
+        progress = applyXpAndCoins(user.id, 0, segment.value, false);
+        logActivity(user.id, 'spin', `${user.name} spun the ${perks.spin_label} and won ${segment.label}!`, 0);
+      } else if (segment.type === 'pack') {
+        const pack = getPackById(db, segment.pack_id) || packs[0];
+        const packCount = Math.max(1, Number(segment.count) || 1);
+        bonusPack = pack;
+
+        db.prepare('UPDATE users SET total_packs_opened = total_packs_opened + ? WHERE id = ?').run(packCount, user.id);
+        const insertVault = db.prepare(`
+          INSERT INTO vault_cards
+            (user_id, catalog_id, card_name, set_name, rarity, image_url, grade, band, market_value_pence, pack_id, pack_cost_pence)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+        `);
+
+        let totalVal = 0;
+        for (let i = 0; i < packCount; i++) {
+          const rolled = rollPackCardFromDb(db, pack, 'normal', user.level);
+          const resInsert = insertVault.run(
+            user.id, rolled.catalog_id, rolled.card_name, rolled.set_name, rolled.rarity,
+            rolled.image_url, rolled.grade, rolled.band, rolled.market_value_pence, pack.id
+          );
+          const vaultId = Number(resInsert.lastInsertRowid);
+          const sellValuePence = Math.max(5, Math.round(rolled.market_value_pence * perks.sell_back_rate));
+          totalVal += rolled.market_value_pence;
+          bonusPulls.push({
+            vault_id: vaultId,
+            pack,
+            ...rolled,
+            sell_value_pence: sellValuePence,
+            sell_back_rate: perks.sell_back_rate,
+          });
+        }
+        progress = applyXpAndCoins(user.id, 0, 8, false);
+        logActivity(
+          user.id,
+          'spin',
+          `${user.name} won ${segment.label} on the wheel → pulled ${packCount} card${packCount > 1 ? 's' : ''} (${formatGbp(totalVal)})!`,
+          totalVal
+        );
+      }
+
+      const unlocked = checkAchievementsForUser(db, user.id, logActivity);
+
+      return json(res, 200, {
+        segment_index: index,
+        segment,
+        segments,
+        bonus_pack: bonusPack,
+        bonus_pulls: bonusPulls,
+        unlocked_achievements: unlocked,
+        ...progress,
+        user: enrichUser(db.prepare('SELECT * FROM users WHERE id = ?').get(user.id)),
+      });
+    }
+
+    // ========================================================================
+    // VAULT / BINDER (supports scope=mine | household | user&userId=<id>)
+    // ========================================================================
+    if (method === 'GET' && pathname === '/api/vault') {
+      const rawScope = urlObj.searchParams.get('scope') || 'mine';
+      const scope = ['mine', 'household', 'user'].includes(rawScope) ? rawScope : 'mine';
+      const targetUserId = scope === 'user' ? Number(urlObj.searchParams.get('userId')) || authUser.id : authUser.id;
+      const sellRate = getLevelPerks(authUser.level).sell_back_rate;
+
+      let rows;
+      let ownerInfo = null;
+      if (scope === 'household') {
+        rows = db.prepare(`
+          SELECT v.*, u.name AS owner_name, u.avatar AS owner_avatar, u.color AS owner_color
+          FROM vault_cards v
+          JOIN users u ON u.id = v.user_id
+          WHERE v.is_sold = 0
+          ORDER BY v.market_value_pence DESC, v.id DESC
+          LIMIT 250
+        `).all();
+      } else if (scope === 'user') {
+        const target = db.prepare('SELECT id, username, name, avatar, color, level FROM users WHERE id = ?').get(targetUserId);
+        if (!target) return json(res, 404, { error: 'Player not found' });
+        ownerInfo = target;
+        rows = db.prepare(`
+          SELECT v.*, u.name AS owner_name, u.avatar AS owner_avatar, u.color AS owner_color
+          FROM vault_cards v
+          JOIN users u ON u.id = v.user_id
+          WHERE v.user_id = ? AND v.is_sold = 0
+          ORDER BY v.market_value_pence DESC, v.id DESC
+          LIMIT 250
+        `).all(targetUserId);
+      } else {
+        rows = db.prepare(`
+          SELECT v.*, u.name AS owner_name, u.avatar AS owner_avatar, u.color AS owner_color
+          FROM vault_cards v
+          JOIN users u ON u.id = v.user_id
+          WHERE v.user_id = ? AND v.is_sold = 0
+          ORDER BY v.id DESC
+        `).all(authUser.id);
+      }
+
+      const cards = rows.map(c => ({
+        ...c,
+        sell_value_pence: Math.max(5, Math.round(c.market_value_pence * sellRate)),
+      }));
+      const totalValue = cards.reduce((s, c) => s + c.market_value_pence, 0);
+      return json(res, 200, {
+        scope,
+        owner: ownerInfo,
+        sell_back_rate: sellRate,
+        total_value_pence: totalValue,
+        count: cards.length,
+        cards,
+      });
+    }
+
+    const vaultSellMatch = pathname.match(/^\/api\/vault\/(\d+)\/sell$/);
+    if (vaultSellMatch && method === 'POST') {
+      const vaultId = Number(vaultSellMatch[1]);
+      const card = db.prepare('SELECT * FROM vault_cards WHERE id = ?').get(vaultId);
+      if (!card) return json(res, 404, { error: 'Card not found' });
+      if (card.user_id !== authUser.id) return json(res, 403, { error: 'You can only sell your own cards' });
+      if (card.is_sold) return json(res, 400, { error: 'Card already sold' });
+      if (card.is_locked) return json(res, 400, { error: 'Unlock this card before selling it' });
+
+      const perks = getLevelPerks(authUser.level);
+      const sellPence = Math.max(5, Math.round(card.market_value_pence * perks.sell_back_rate));
+
+      db.prepare(`UPDATE vault_cards SET is_sold = 1, sold_pence = ?, sold_at = datetime('now') WHERE id = ?`)
+        .run(sellPence, vaultId);
+      db.prepare(`UPDATE users SET coins_pence = coins_pence + ?, total_sold_pence = total_sold_pence + ? WHERE id = ?`)
+        .run(sellPence, sellPence, authUser.id);
+
+      logActivity(
+        authUser.id,
+        'card_sell',
+        `${authUser.name} sold ${card.grade !== 'RAW' ? `[${card.grade}] ` : ''}${card.card_name} for ${formatGbp(sellPence)}`,
+        sellPence,
+        { vault_id: vaultId, market_value_pence: card.market_value_pence }
+      );
+
+      return json(res, 200, {
+        vault_id: vaultId,
+        sold_pence: sellPence,
+        user: enrichUser(db.prepare('SELECT * FROM users WHERE id = ?').get(authUser.id)),
+      });
+    }
+
+    // Explicitly log when a player chooses "Vault" on the pack reveal screen
+    const vaultConfirmMatch = pathname.match(/^\/api\/vault\/(\d+)\/confirm-vault$/);
+    if (vaultConfirmMatch && method === 'POST') {
+      const vaultId = Number(vaultConfirmMatch[1]);
+      const card = db.prepare('SELECT * FROM vault_cards WHERE id = ?').get(vaultId);
+      if (!card) return json(res, 404, { error: 'Card not found' });
+      if (card.user_id !== authUser.id) return json(res, 403, { error: 'Not your card' });
+
+      logActivity(
+        authUser.id,
+        'card_vault',
+        `${authUser.name} vaulted ${card.grade !== 'RAW' ? `[${card.grade}] ` : ''}${card.card_name} (${formatGbp(card.market_value_pence)})`,
+        0,
+        { vault_id: vaultId }
+      );
+
+      const unlocked = checkAchievementsForUser(db, authUser.id, logActivity);
+      return json(res, 200, { ok: true, unlocked_achievements: unlocked });
+    }
+
+    const vaultLockMatch = pathname.match(/^\/api\/vault\/(\d+)\/lock$/);
+    if (vaultLockMatch && method === 'POST') {
+      const vaultId = Number(vaultLockMatch[1]);
+      const card = db.prepare('SELECT * FROM vault_cards WHERE id = ?').get(vaultId);
+      if (!card) return json(res, 404, { error: 'Card not found' });
+      if (card.user_id !== authUser.id) return json(res, 403, { error: 'Not your card' });
+
+      const nextLocked = card.is_locked ? 0 : 1;
+      db.prepare('UPDATE vault_cards SET is_locked = ? WHERE id = ?').run(nextLocked, vaultId);
+      return json(res, 200, { vault_id: vaultId, is_locked: Boolean(nextLocked) });
+    }
+
+    if (method === 'POST' && pathname === '/api/vault/bulk-sell') {
+      const body = await readJsonBody(req);
+      const mode = String(body.mode || 'under_pence');
+      const maxPence = Math.max(0, Number(body.max_pence) || 200);
+      const perks = getLevelPerks(authUser.level);
+
+      const owned = db.prepare(`
+        SELECT * FROM vault_cards
+        WHERE user_id = ? AND is_sold = 0 AND is_locked = 0
+        ORDER BY market_value_pence DESC, id ASC
+      `).all(authUser.id);
+
+      let toSell = [];
+      if (mode === 'under_pence') {
+        toSell = owned.filter(c => c.market_value_pence <= maxPence);
+      } else if (mode === 'low_bands') {
+        toSell = owned.filter(c => c.band === 'floor' || c.band === 'sub');
+      } else if (mode === 'duplicates') {
+        const seen = new Set();
+        const locked = db.prepare('SELECT card_name, grade FROM vault_cards WHERE user_id = ? AND is_sold = 0 AND is_locked = 1').all(authUser.id);
+        for (const l of locked) seen.add(`${l.card_name}::${l.grade}`);
+        for (const c of owned) {
+          const key = `${c.card_name}::${c.grade}`;
+          if (seen.has(key)) toSell.push(c);
+          else seen.add(key);
+        }
+      }
+
+      if (!toSell.length) {
+        return json(res, 200, { sold_count: 0, total_sold_pence: 0, user: enrichUser(authUser) });
+      }
+
+      let totalSoldPence = 0;
+      const updateCard = db.prepare(`UPDATE vault_cards SET is_sold = 1, sold_pence = ?, sold_at = datetime('now') WHERE id = ?`);
+      for (const c of toSell) {
+        const sellPence = Math.max(5, Math.round(c.market_value_pence * perks.sell_back_rate));
+        totalSoldPence += sellPence;
+        updateCard.run(sellPence, c.id);
+      }
+
+      db.prepare(`UPDATE users SET coins_pence = coins_pence + ?, total_sold_pence = total_sold_pence + ? WHERE id = ?`)
+        .run(totalSoldPence, totalSoldPence, authUser.id);
+
+      logActivity(
+        authUser.id,
+        'card_sell',
+        `${authUser.name} bulk-sold ${toSell.length} card${toSell.length === 1 ? '' : 's'} for ${formatGbp(totalSoldPence)}`,
+        totalSoldPence
+      );
+
+      return json(res, 200, {
+        sold_count: toSell.length,
+        total_sold_pence: totalSoldPence,
+        user: enrichUser(db.prepare('SELECT * FROM users WHERE id = ?').get(authUser.id)),
+      });
+    }
+
+    // ========================================================================
+    // ADMIN STUDIO: PACKS, PULL RATES, CUSTOM CARD POOLS & FULL CARD SYNC
+    // ========================================================================
+    if (method === 'GET' && pathname === '/api/admin/cards/search') {
+      if (!isAdmin) return json(res, 403, { error: 'Admin only' });
+      const q = String(urlObj.searchParams.get('q') || '').trim();
+      const setId = String(urlObj.searchParams.get('setId') || '').trim();
+      const seriesId = String(urlObj.searchParams.get('seriesId') || '').trim();
+
+      const where = [];
+      const params = [];
+      if (q) {
+        where.push('(name LIKE ? OR set_name LIKE ? OR tcgdex_id LIKE ?)');
+        params.push(`%${q}%`, `%${q}%`, `%${q}%`);
+      }
+      if (setId) {
+        where.push('set_id = ?');
+        params.push(setId);
+      }
+      if (seriesId) {
+        where.push('series_id = ?');
+        params.push(seriesId);
+      }
+      const sqlWhere = where.length ? `WHERE ${where.join(' AND ')}` : '';
+      const cards = db.prepare(`
+        SELECT id, tcgdex_id, name, set_id, set_name, series_id, series_name, rarity, image_url, base_value_pence
+        FROM cards_catalog
+        ${sqlWhere}
+        ORDER BY base_value_pence DESC, id ASC
+        LIMIT 40
+      `).all(...params);
+      return json(res, 200, { cards });
+    }
+
+    if (method === 'POST' && pathname === '/api/admin/cards/sync-all') {
+      if (!isAdmin) return json(res, 403, { error: 'Admin only' });
+      const result = await syncAllPokemonCards();
+      logActivity(
+        authUser.id,
+        'card_sync',
+        `${authUser.name} synced full Pokémon catalog (${result.total_cards.toLocaleString()} cards across ${result.total_sets} sets!)`,
+        0
+      );
+      return json(res, 200, result);
+    }
+
+    if (method === 'POST' && pathname === '/api/cards/sync') {
+      if (!isAdmin) return json(res, 403, { error: 'Admin only' });
+      const body = await readJsonBody(req);
+      const setId = String(body.set_id || 'sv03.5');
+      const result = await syncSetFromTcgdex(setId);
+      return json(res, 200, result);
+    }
+
+    if (method === 'GET' && pathname === '/api/admin/packs') {
+      if (!isAdmin) return json(res, 403, { error: 'Admin only' });
+      const packs = getPacksFromDb(db, true);
+      // Resolve custom pinned card details for each pack
+      const enriched = packs.map(p => {
+        let customCards = [];
+        if (p.custom_card_ids.length > 0) {
+          const ph = p.custom_card_ids.map(() => '?').join(',');
+          customCards = db.prepare(`SELECT id, name, set_name, image_url, base_value_pence FROM cards_catalog WHERE id IN (${ph})`).all(...p.custom_card_ids);
+        }
+        return { ...p, custom_cards: customCards };
+      });
+      return json(res, 200, {
+        packs: enriched,
+        volatilities: getVolatilitiesFromDb(db),
+      });
+    }
+
+    if (method === 'POST' && pathname === '/api/admin/packs') {
+      if (!isAdmin) return json(res, 403, { error: 'Admin only' });
+      const body = await readJsonBody(req);
+      const name = String(body.name || '').trim().slice(0, 60);
+      if (!name) return json(res, 400, { error: 'Pack name is required' });
+      const rawId = String(body.id || name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || `pack-${Date.now()}`);
+      const existing = db.prepare('SELECT id FROM pack_configs WHERE id = ?').get(rawId);
+      const id = existing ? `${rawId}-${Date.now().toString().slice(-4)}` : rawId;
+
+      const pricePence = Math.max(10, Math.min(5000000, Math.round(Number(body.price_pence) || 100)));
+      const subtitle = String(body.subtitle || '').trim().slice(0, 140);
+      const icon = String(body.icon || '🎴').slice(0, 8);
+      const accent = String(body.accent || '#a855f7').slice(0, 20);
+      const gradient = String(body.gradient || `linear-gradient(135deg, #1e1b4b 0%, ${accent} 100%)`);
+      const featuredCard = String(body.featured_card || 'Custom Pack Pool').slice(0, 80);
+      const slabBoost = Math.max(0, Math.min(1, Number(body.slab_chance_boost) || 0.05));
+      const pullTier = PULL_TIER_PROFILES[body.pull_tier] ? body.pull_tier : 'basic';
+      const poolFilter = String(body.pool_filter || 'tier:basic').slice(0, 60);
+      const customIds = Array.isArray(body.custom_card_ids) ? body.custom_card_ids.map(Number).filter(Boolean) : [];
+      const maxSort = db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM pack_configs').get().m;
+
+      db.prepare(`
+        INSERT INTO pack_configs
+          (id, name, subtitle, price_pence, min_level, accent, gradient, badge, icon, featured_card, slab_chance_boost, pull_tier, pool_filter, custom_card_ids_json, sort_order, is_active)
+        VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+      `).run(
+        id, name, subtitle, pricePence, accent, gradient, formatGbp(pricePence), icon,
+        featuredCard, slabBoost, pullTier, poolFilter, JSON.stringify(customIds), maxSort + 1
+      );
+      return json(res, 201, { id, pack: getPackById(db, id) });
+    }
+
+    const adminPackMatch = pathname.match(/^\/api\/admin\/packs\/([a-zA-Z0-9_-]+)$/);
+    if (adminPackMatch && method === 'PATCH') {
+      if (!isAdmin) return json(res, 403, { error: 'Admin only' });
+      const packId = adminPackMatch[1];
+      const existing = getPackById(db, packId);
+      if (!existing) return json(res, 404, { error: 'Pack not found' });
+
+      const body = await readJsonBody(req);
+      const name = body.name ? String(body.name).trim().slice(0, 60) : existing.name;
+      const subtitle = body.subtitle !== undefined ? String(body.subtitle).trim().slice(0, 140) : existing.subtitle;
+      const pricePence = body.price_pence !== undefined ? Math.max(10, Math.round(Number(body.price_pence))) : existing.price_pence;
+      const icon = body.icon ? String(body.icon).slice(0, 8) : existing.icon;
+      const featuredCard = body.featured_card !== undefined ? String(body.featured_card).trim().slice(0, 80) : existing.featured_card;
+      const slabBoost = body.slab_chance_boost !== undefined ? Math.max(0, Math.min(1, Number(body.slab_chance_boost))) : existing.slab_chance_boost;
+      const pullTier = body.pull_tier && PULL_TIER_PROFILES[body.pull_tier] ? body.pull_tier : (existing.pull_tier || 'basic');
+      const poolFilter = body.pool_filter !== undefined ? String(body.pool_filter).trim().slice(0, 60) : existing.pool_filter;
+      const customIds = Array.isArray(body.custom_card_ids)
+        ? body.custom_card_ids.map(Number).filter(Boolean)
+        : existing.custom_card_ids;
+      const isActive = typeof body.is_active === 'boolean' ? (body.is_active ? 1 : 0) : (existing.is_active ? 1 : 0);
+      const sortOrder = body.sort_order !== undefined ? Number(body.sort_order) : existing.sort_order;
+
+      db.prepare(`
+        UPDATE pack_configs
+        SET name = ?, subtitle = ?, price_pence = ?, badge = ?, icon = ?, featured_card = ?,
+            slab_chance_boost = ?, pull_tier = ?, pool_filter = ?, custom_card_ids_json = ?, is_active = ?, sort_order = ?
+        WHERE id = ?
+      `).run(
+        name, subtitle, pricePence, formatGbp(pricePence), icon, featuredCard,
+        slabBoost, pullTier, poolFilter, JSON.stringify(customIds), isActive, sortOrder, packId
+      );
+      return json(res, 200, { pack: getPackById(db, packId) });
+    }
+
+    if (adminPackMatch && method === 'DELETE') {
+      if (!isAdmin) return json(res, 403, { error: 'Admin only' });
+      const count = db.prepare('SELECT COUNT(*) AS cnt FROM pack_configs').get().cnt;
+      if (count <= 1) return json(res, 400, { error: 'Must keep at least one pack' });
+      db.prepare('DELETE FROM pack_configs WHERE id = ?').run(adminPackMatch[1]);
+      return json(res, 200, { ok: true });
+    }
+
+    const adminVolMatch = pathname.match(/^\/api\/admin\/volatilities\/(normal|high|ultra)$/);
+    if (adminVolMatch && method === 'PUT') {
+      if (!isAdmin) return json(res, 403, { error: 'Admin only' });
+      const volId = adminVolMatch[1];
+      const existing = db.prepare('SELECT * FROM volatility_configs WHERE id = ?').get(volId);
+      if (!existing) return json(res, 404, { error: 'Volatility profile not found' });
+
+      const body = await readJsonBody(req);
+      const curWeights = JSON.parse(existing.weights_json);
+      const curMults = JSON.parse(existing.multipliers_json);
+
+      const newWeights = { ...curWeights };
+      if (body.weights && typeof body.weights === 'object') {
+        for (const b of BAND_ORDER) {
+          if (body.weights[b] !== undefined) {
+            newWeights[b] = Math.max(0, Math.min(100, Number(body.weights[b]) || 0));
+          }
+        }
+      }
+      const sumW = BAND_ORDER.reduce((s, b) => s + (Number(newWeights[b]) || 0), 0);
+      if (sumW <= 0) return json(res, 400, { error: 'Total pull probabilities must be greater than 0%' });
+
+      const newMults = { ...curMults };
+      if (body.multipliers && typeof body.multipliers === 'object') {
+        for (const b of BAND_ORDER) {
+          if (body.multipliers[b]) {
+            const minM = Math.max(0.05, Number(body.multipliers[b].minMult) || curMults[b].minMult);
+            const maxM = Math.max(minM + 0.05, Number(body.multipliers[b].maxMult) || curMults[b].maxMult);
+            newMults[b] = { ...curMults[b], minMult: minM, maxMult: maxM };
+          }
+        }
+      }
+
+      const tagline = body.tagline ? String(body.tagline).slice(0, 100) : existing.tagline;
+      db.prepare('UPDATE volatility_configs SET tagline = ?, weights_json = ?, multipliers_json = ? WHERE id = ?')
+        .run(tagline, JSON.stringify(newWeights), JSON.stringify(newMults), volId);
+
+      logActivity(authUser.id, 'admin_odds', `${authUser.name} updated ${existing.name} pull rates`, 0);
+      return json(res, 200, { ok: true, volatilities: getVolatilitiesFromDb(db) });
+    }
+
+    if (method === 'POST' && pathname === '/api/admin/packs/reset-defaults') {
+      if (!isAdmin) return json(res, 403, { error: 'Admin only' });
+      db.exec('BEGIN');
+      try {
+        db.prepare('DELETE FROM pack_configs').run();
+        const insP = db.prepare(`
+          INSERT INTO pack_configs
+            (id, name, subtitle, price_pence, min_level, accent, gradient, badge, icon, featured_card, slab_chance_boost, pull_tier, pool_filter, custom_card_ids_json, sort_order, is_active)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+        `);
+        for (const p of DEFAULT_PACKS) {
+          insP.run(
+            p.id, p.name, p.subtitle, p.price_pence, p.min_level, p.accent, p.gradient,
+            p.badge, p.icon, p.featured_card, p.slab_chance_boost, p.pull_tier || 'basic', p.pool_filter,
+            p.custom_card_ids_json, p.sort_order
+          );
+        }
+        db.prepare('DELETE FROM volatility_configs').run();
+        const insV = db.prepare(`
+          INSERT INTO volatility_configs (id, name, tagline, weights_json, multipliers_json)
+          VALUES (?, ?, ?, ?, ?)
+        `);
+        for (const v of DEFAULT_VOLATILITY_CONFIGS) {
+          insV.run(v.id, v.name, v.tagline, JSON.stringify(v.weights), JSON.stringify(v.multipliers));
+        }
+        db.exec('COMMIT');
+      } catch (err) {
+        db.exec('ROLLBACK');
+        throw err;
+      }
+      return json(res, 200, { ok: true });
+    }
+
+    // ========================================================================
+    // TIDYQUEST IMPORTER (JSON Backup OR Raw tidyquest.db SQLite File)
+    // ========================================================================
+    if (method === 'POST' && pathname === '/api/admin/import/tidyquest-json') {
+      if (!isAdmin) return json(res, 403, { error: 'Admin only' });
+      const body = await readJsonBody(req, 30 * 1e6);
+      const backup = body.backup || body;
+      const summary = importTidyQuestPayload(backup, authUser, {
+        pencePerTqCoin: Number(body.pence_per_tq_coin) || 10,
+        defaultMemberPassword: String(body.default_member_password || 'housequest'),
+        replaceExisting: body.replace_existing !== false,
+      });
+      logActivity(
+        authUser.id,
+        'tidyquest_import',
+        `${authUser.name} imported TidyQuest setup (${summary.imported_rooms} rooms, ${summary.imported_chores} chores, ${summary.imported_rewards} rewards!)`,
+        0
+      );
+      return json(res, 200, { ok: true, ...summary });
+    }
+
+    if (method === 'POST' && pathname === '/api/admin/import/tidyquest-db') {
+      if (!isAdmin) return json(res, 403, { error: 'Admin only' });
+      const body = await readJsonBody(req, 35 * 1e6);
+      if (!body.db_base64 || typeof body.db_base64 !== 'string') {
+        return json(res, 400, { error: 'Missing base64 SQLite file data' });
+      }
+      const buf = Buffer.from(body.db_base64, 'base64');
+      if (buf.length < 100 || buf.subarray(0, 15).toString('utf8') !== 'SQLite format 3') {
+        return json(res, 400, { error: 'File is not a valid SQLite 3 database (expected tidyquest.db)' });
+      }
+      const extracted = readTidyQuestSqlite(buf);
+      const summary = importTidyQuestPayload(extracted, authUser, {
+        pencePerTqCoin: Number(body.pence_per_tq_coin) || 10,
+        defaultMemberPassword: String(body.default_member_password || 'housequest'),
+        replaceExisting: body.replace_existing !== false,
+      });
+      logActivity(
+        authUser.id,
+        'tidyquest_import',
+        `${authUser.name} imported TidyQuest SQLite DB (${summary.imported_rooms} rooms, ${summary.imported_chores} chores, ${summary.imported_rewards} rewards!)`,
+        0
+      );
+      return json(res, 200, { ok: true, ...summary });
+    }
+
+    return json(res, 404, { error: 'Endpoint not found' });
+  } catch (err) {
+    console.error('[API Error]', method, pathname, err);
+    return json(res, 500, { error: err.message || 'Internal server error' });
+  }
+}
+
+module.exports = { handleApi };

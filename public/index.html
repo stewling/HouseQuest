@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>HouseQuest — Chores × Pokémon Pack Ripper</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css?v=23" />
+  <script>
+    (function(){
+      try {
+        var t = localStorage.getItem('hq_theme');
+        if (t) document.documentElement.setAttribute('data-theme', t);
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body>
+  <!-- Auth Gate (TidyQuest-style separate account login screen) -->
+  <div id="auth-screen" class="auth-screen hidden"></div>
+
+  <div id="app" class="app-shell hidden">
+    <!-- Top HUD -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <button id="mobile-menu-btn" class="mobile-menu-btn" onclick="toggleMobileNav()" aria-label="Open Navigation Menu">
+          ☰
+          <span id="mobile-menu-dot" class="mobile-menu-dot hidden"></span>
+        </button>
+        <div class="brand" onclick="switchTab('quests')">
+          <span class="brand-logo">⚡</span>
+          <div>
+            <div class="brand-title">HouseQuest</div>
+            <div id="household-subtitle" class="brand-sub">HouseQuest HQ</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <div class="hud-stat hud-coins" title="Available Coins (GBP)">
+          <span class="hud-icon">🪙</span>
+          <span id="hud-coins-val" class="mono">£0.00</span>
+        </div>
+
+        <div class="hud-stat hud-streak" title="Daily Chore Streak">
+          <span class="hud-icon">🔥</span>
+          <span id="hud-streak-val" class="mono">0d</span>
+        </div>
+
+        <div class="hud-level" onclick="switchTab('rewards')" title="View Level Perks & Daily Rewards">
+          <div class="hud-level-top">
+            <span id="hud-level-badge" class="level-pill">Lv 1</span>
+            <span id="hud-xp-text" class="mono muted-xs">0 / 120 XP</span>
+          </div>
+          <div class="xp-bar-track">
+            <div id="hud-xp-fill" class="xp-bar-fill" style="width:0%"></div>
+          </div>
+        </div>
+
+        <button id="theme-trigger-btn" class="theme-trigger-btn" onclick="openThemeModal()" title="Switch App Theme (General & Pokémon)">
+          <span id="theme-trigger-icon">🎨</span>
+          <span class="theme-trigger-label">Theme</span>
+        </button>
+
+        <button id="account-pill" class="account-pill" onclick="openAccountModal()" title="Account & Password Settings">
+          <span id="account-avatar">⚡</span>
+          <span id="account-name">Account</span>
+          <span id="account-role-tag" class="role-tag hidden">ADMIN</span>
+        </button>
+
+        <button class="btn btn-xs desktop-only" onclick="logout()" title="Sign out">Sign out</button>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <!-- Mobile Drawer Backdrop -->
+      <div id="nav-backdrop" class="nav-backdrop hidden" onclick="closeMobileNav()"></div>
+
+      <!-- Desktop Sidebar / Mobile Slide-Out Side Drawer -->
+      <nav id="nav-rail" class="nav-rail" aria-label="Main Navigation">
+        <div class="drawer-mobile-header">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+            <div style="display:flex;align-items:center;gap:8px;font-family:'Space Grotesk',sans-serif;font-weight:800;">
+              <span>⚡</span><span>HouseQuest</span>
+            </div>
+            <button class="btn btn-xs" onclick="closeMobileNav()" aria-label="Close Menu">✕</button>
+          </div>
+          <div class="drawer-user-card" onclick="closeMobileNav(); openAccountModal()">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
+              <span id="drawer-user-name" style="font-weight:800;font-size:0.9rem;">⚡ Account</span>
+              <span id="drawer-level-badge" class="level-pill">Lv 1</span>
+            </div>
+            <div class="xp-bar-track">
+              <div id="drawer-xp-fill" class="xp-bar-fill" style="width:0%"></div>
+            </div>
+            <div id="drawer-xp-text" class="mono muted-xs" style="margin-top:4px;">0 / 200 XP</div>
+          </div>
+        </div>
+
+        <button class="nav-btn active" data-tab="quests" onclick="switchTab('quests')">
+          <span class="nav-icon">🧹</span>
+          <span class="nav-label">Quests</span>
+        </button>
+        <button class="nav-btn" data-tab="calendar" onclick="switchTab('calendar')">
+          <span class="nav-icon">📅</span>
+          <span class="nav-label">Calendar</span>
+        </button>
+        <button class="nav-btn" data-tab="packs" onclick="switchTab('packs')">
+          <span class="nav-icon">🎴</span>
+          <span class="nav-label">Pack Arena</span>
+        </button>
+        <button class="nav-btn" data-tab="shop" onclick="switchTab('shop')">
+          <span class="nav-icon">🎁</span>
+          <span class="nav-label">Reward Shop</span>
+          <span id="nav-shop-badge" class="nav-badge hidden">0</span>
+        </button>
+        <button class="nav-btn" data-tab="vault" onclick="switchTab('vault')">
+          <span class="nav-icon">💎</span>
+          <span class="nav-label">Vault</span>
+          <span id="nav-vault-badge" class="nav-badge hidden">0</span>
+        </button>
+        <button class="nav-btn" data-tab="rewards" onclick="switchTab('rewards')">
+          <span class="nav-icon">🎡</span>
+          <span class="nav-label">Daily &amp; Perks</span>
+          <span id="nav-reward-dot" class="nav-dot hidden"></span>
+        </button>
+        <button class="nav-btn" data-tab="household" onclick="switchTab('household')">
+          <span class="nav-icon">🏆</span>
+          <span class="nav-label">Household</span>
+        </button>
+        <button id="nav-admin-btn" class="nav-btn hidden" data-tab="admin" onclick="switchTab('admin')">
+          <span class="nav-icon">⚙️</span>
+          <span class="nav-label">Admin Studio</span>
+        </button>
+
+        <div class="drawer-mobile-footer">
+          <button class="btn btn-sm" style="width:100%;" onclick="closeMobileNav(); openThemeModal()">🎨 Themes</button>
+          <button class="btn btn-sm" style="width:100%;" onclick="closeMobileNav(); openAccountModal()">🔐 Account &amp; Password</button>
+          <button class="btn btn-danger btn-sm" style="width:100%;" onclick="logout()">Sign Out</button>
+        </div>
+      </nav>
+
+      <!-- Main Viewport -->
+      <main id="main-content" class="main-content">
+        <div class="loading-screen">
+          <div class="spinner"></div>
+          <p>Loading HouseQuest Vault...</p>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Modal Backdrop -->
+  <div id="modal-root" class="modal-root hidden" onclick="onModalBackdropClick(event)"></div>
+
+  <!-- Toast Container -->
+  <div id="toast-root" class="toast-root"></div>
+
+  <script src="/app.js?v=23"></script>
+</body>
+</html>

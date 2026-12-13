@@ -1,0 +1,14 @@
+{
+  "name": "housequest",
+  "version": "1.0.0",
+  "description": "Self-hosted household chore & quest tracker with CrownCards-style Pokémon TCG pack ripping economy",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "private": true
+}
