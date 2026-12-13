@@ -2816,7 +2816,7 @@ html, body {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.36), 0 -4px 10px rgba(0, 0, 0, 0.48);
 }
 
-/* Plump 3D Pillowed Mylar pouch shading (strong cylindrical side volume + inner card-stack contour) */
+/* Clean smooth glossy Mylar pouch contour (zero wavy noise!) */
 .booster-pillow {
   position: absolute;
   inset: 0;
@@ -2825,27 +2825,25 @@ html, body {
   background:
     linear-gradient(
       90deg,
-      rgba(0, 0, 0, 0.62) 0%,
-      rgba(255, 255, 255, 0.32) 6%,
-      rgba(0, 0, 0, 0.16) 13%,
-      rgba(255, 255, 255, 0.08) 28%,
-      rgba(255, 255, 255, 0.2) 48%,
-      rgba(0, 0, 0, 0.06) 66%,
-      rgba(0, 0, 0, 0.16) 87%,
-      rgba(255, 255, 255, 0.28) 94%,
-      rgba(0, 0, 0, 0.65) 100%
+      rgba(0, 0, 0, 0.56) 0%,
+      rgba(255, 255, 255, 0.28) 5.5%,
+      rgba(0, 0, 0, 0.1) 12%,
+      transparent 24%,
+      rgba(255, 255, 255, 0.1) 49%,
+      transparent 74%,
+      rgba(0, 0, 0, 0.12) 88%,
+      rgba(255, 255, 255, 0.24) 94.5%,
+      rgba(0, 0, 0, 0.6) 100%
     ),
     linear-gradient(
       180deg,
-      rgba(0, 0, 0, 0.44) 0%,
-      rgba(255, 255, 255, 0.16) 11%,
-      transparent 23%,
-      transparent 77%,
-      rgba(255, 255, 255, 0.14) 89%,
-      rgba(0, 0, 0, 0.46) 100%
-    ),
-    linear-gradient(142deg, transparent 34%, rgba(255, 255, 255, 0.16) 39%, rgba(0, 0, 0, 0.16) 41%, transparent 46%),
-    linear-gradient(35deg, transparent 58%, rgba(255, 255, 255, 0.14) 62%, rgba(0, 0, 0, 0.16) 64%, transparent 69%);
+      rgba(0, 0, 0, 0.36) 0%,
+      rgba(255, 255, 255, 0.12) 9%,
+      transparent 20%,
+      transparent 80%,
+      rgba(255, 255, 255, 0.1) 91%,
+      rgba(0, 0, 0, 0.38) 100%
+    );
 }
 
 .booster-art-svg {
@@ -2857,16 +2855,9 @@ html, body {
   pointer-events: none;
 }
 
-/* Procedural metallic foil crinkle texture (SVG specular lighting noise) */
+/* Removed wavy fractal noise — crisp smooth gloss finish only */
 .booster-crinkle {
-  position: absolute;
-  inset: 0;
-  z-index: 3;
-  pointer-events: none;
-  opacity: 0.38;
-  mix-blend-mode: overlay;
-  background-size: 160px 240px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='240'%3E%3Cfilter id='f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.035 0.055' numOctaves='4' seed='7' result='n'/%3E%3CfeSpecularLighting in='n' surfaceScale='6' specularConstant='1.2' specularExponent='16' lighting-color='%23ffffff' result='s'%3E%3CfeDistantLight azimuth='45' elevation='55'/%3E%3C/feSpecularLighting%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23f)'/%3E%3C/svg%3E");
+  display: none;
 }
 
 /* Interactive studio foil glare + prismatic rainbow sheen */
@@ -4274,7 +4265,7 @@ html, body {
 }
 
 /* ============================================================================
-   6 DISTINCT COLLECTIBLE BOOSTER PACK CONCEPTS (BESPOKE SVG + FOIL FINISH)
+   8 WILDLY DIFFERENT BOOSTER PACK STYLES (ZERO WAVY NOISE — CRISP VECTOR ART)
    ============================================================================ */
 .booster-style-layer {
   position: absolute;
@@ -4287,205 +4278,273 @@ html, body {
   width: 100%;
   padding: 5px 6px;
   border-radius: 7px;
-  background: rgba(6, 10, 18, 0.56);
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  backdrop-filter: blur(2px);
+  background: rgba(6, 10, 18, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.25);
 }
 
-.booster-footer-micro {
-  font-size: 0.5rem;
-  font-weight: 800;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.78);
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
-}
-
-/* 1. Poké-Crest TCG (Modern Booster) */
+/* 1. Poké-Split Classic (Clean Bold Two-Tone Color Block) */
 .pack-style-classic .booster-brand-bar {
-  background: linear-gradient(90deg, #b45309, #f59e0b, #fbbf24);
-  color: #090d16;
-  border-color: rgba(255, 255, 255, 0.65);
+  background: #ffffff;
+  color: #0f172a;
+  border: 2px solid #0f172a;
   text-shadow: none;
   font-weight: 900;
 }
 .pack-style-classic .booster-title-plate {
-  transform: skewX(-6deg);
-  background: linear-gradient(135deg, rgba(9, 13, 22, 0.78), rgba(15, 23, 42, 0.52));
-  border: 1.5px solid rgba(255, 255, 255, 0.35);
+  transform: skewX(-7deg);
+  background: #0b1120;
+  border: 2px solid #fde047;
+  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.55);
 }
 .pack-style-classic .booster-medallion {
-  width: 64px;
-  height: 64px;
+  width: 66px;
+  height: 66px;
   font-size: 2.2rem;
-  border: 2.5px solid rgba(255, 255, 255, 0.75);
-  box-shadow: 0 0 0 4px rgba(9, 13, 22, 0.45), 0 10px 24px rgba(0, 0, 0, 0.55);
+  background: radial-gradient(circle at 35% 30%, #ffffff 0%, #e2e8f0 45%, #94a3b8 100%);
+  border: 4px solid #0f172a;
+  box-shadow: 0 0 0 3px #ffffff, 0 10px 22px rgba(0, 0, 0, 0.55);
 }
 
-/* 2. Tera Crystal Prism (EX / Scarlet & Violet Era) */
+/* 2. Cyber-Hex Neon (Crisp Honeycomb Mesh + Laser Glow) */
 .pack-style-holo-prism .booster-style-layer {
+  background: linear-gradient(145deg, rgba(14, 165, 233, 0.25) 0%, rgba(15, 23, 42, 0.68) 55%, rgba(236, 72, 153, 0.28) 100%);
+}
+.pack-style-holo-prism .booster-crimp {
   background:
-    linear-gradient(
-      128deg,
-      rgba(56, 189, 248, 0.24) 0%,
-      rgba(168, 85, 247, 0.22) 32%,
-      rgba(236, 72, 153, 0.24) 64%,
-      rgba(253, 224, 71, 0.22) 100%
-    );
-  mix-blend-mode: color-dodge;
-  opacity: 0.75;
+    repeating-linear-gradient(90deg, rgba(56, 189, 248, 0.5) 0 2px, rgba(2, 6, 23, 0.85) 2px 4px),
+    linear-gradient(180deg, #0f172a, #020617);
 }
 .pack-style-holo-prism .booster-medallion {
-  clip-path: polygon(50% 0%, 96% 25%, 96% 75%, 50% 100%, 4% 75%, 4% 25%);
+  clip-path: polygon(50% 0%, 95% 25%, 95% 75%, 50% 100%, 5% 75%, 5% 25%);
   border-radius: 0;
   border: none;
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.48), rgba(15, 23, 42, 0.7));
-  filter: drop-shadow(0 0 10px rgba(56, 189, 248, 0.85));
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.45), rgba(15, 23, 42, 0.92));
+  filter: drop-shadow(0 0 10px rgba(56, 189, 248, 0.95));
 }
 .pack-style-holo-prism .booster-brand-bar {
-  background: linear-gradient(90deg, #0284c7, #9333ea, #db2777);
-  border-color: rgba(255, 255, 255, 0.75);
-  letter-spacing: 0.16em;
+  background: #020617;
+  color: #38bdf8;
+  border: 1.5px solid #38bdf8;
+  border-radius: 3px;
+  letter-spacing: 0.18em;
 }
 .pack-style-holo-prism .booster-title-plate {
-  background: linear-gradient(135deg, rgba(14, 165, 233, 0.35), rgba(168, 85, 247, 0.5));
-  border: 1.5px solid rgba(255, 255, 255, 0.6);
+  background: rgba(2, 6, 23, 0.85);
+  border: 1.5px solid #e879f9;
+  border-radius: 3px;
+  box-shadow: 0 0 14px rgba(232, 121, 249, 0.35);
 }
 
-/* 3. Retro 1999 WOTC (Nostalgia Base Set) */
+/* 3. Retro 1999 Comic Halftone (WOTC Sunburst + Ben-Day Dots) */
 .pack-style-vintage-wotc .booster-style-layer {
-  box-shadow: inset 0 0 0 6px rgba(250, 204, 21, 0.72), inset 0 0 0 9px rgba(15, 23, 42, 0.75);
+  background: radial-gradient(rgba(0, 0, 0, 0.16) 1.3px, transparent 1.3px);
+  background-size: 7px 7px;
+  box-shadow: inset 0 0 0 5px #facc15, inset 0 0 0 8px #0f172a;
 }
 .pack-style-vintage-wotc .booster-crimp {
   background:
-    repeating-linear-gradient(90deg, rgba(253, 224, 71, 0.5) 0 2px, rgba(120, 53, 15, 0.65) 2px 4px),
-    linear-gradient(180deg, #ca8a04, #713f12);
+    repeating-linear-gradient(90deg, rgba(254, 240, 138, 0.55) 0 2px, rgba(120, 53, 15, 0.72) 2px 4px),
+    linear-gradient(180deg, #eab308, #854d0e);
 }
 .pack-style-vintage-wotc .booster-medallion {
   width: 66px;
   height: 66px;
-  border-radius: 12px;
-  border: 2.5px solid #fde047;
-  background: radial-gradient(circle, rgba(254, 240, 138, 0.35), rgba(15, 23, 42, 0.78));
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.65);
+  border-radius: 10px;
+  border: 3px solid #facc15;
+  background: #0f172a;
+  box-shadow: 4px 4px 0 #0f172a;
 }
 .pack-style-vintage-wotc .booster-brand-bar {
-  background: linear-gradient(180deg, #facc15, #eab308);
+  background: #facc15;
   color: #1e3a8a;
-  border: 2px solid #1d4ed8;
-  border-radius: 5px;
+  border: 2px solid #1e3a8a;
+  border-radius: 4px;
   text-shadow: none;
   font-weight: 900;
-  transform: rotate(-2deg);
+  transform: rotate(-3deg);
+  box-shadow: 2px 2px 0 #0f172a;
 }
 .pack-style-vintage-wotc .booster-title-plate {
-  background: rgba(15, 23, 42, 0.82);
-  border: 1.5px solid #facc15;
+  background: #0f172a;
+  border: 2px solid #facc15;
+  border-radius: 4px;
 }
 
-/* 4. Royal Vault Gold (CrownCards Luxury Matte) */
+/* 4. Art Deco Royal Vault (Matte Obsidian + Gatsby Gold Lattice) */
 .pack-style-crown-luxury .booster-style-layer {
-  background: radial-gradient(circle at 50% 44%, rgba(250, 204, 21, 0.14) 0%, rgba(5, 8, 16, 0.7) 72%);
-  box-shadow: inset 0 0 0 4px rgba(5, 8, 16, 0.8), inset 0 0 0 6px rgba(250, 204, 21, 0.82);
+  background: radial-gradient(circle at 50% 42%, rgba(250, 204, 21, 0.08) 0%, rgba(7, 8, 12, 0.84) 68%);
+  box-shadow: inset 0 0 0 4px #09090b, inset 0 0 0 6px #eab308, inset 0 0 0 10px rgba(9, 9, 11, 0.85), inset 0 0 0 11px rgba(250, 204, 21, 0.45);
 }
 .pack-style-crown-luxury .booster-crimp {
   background:
-    repeating-linear-gradient(90deg, rgba(250, 204, 21, 0.42) 0 2px, rgba(0, 0, 0, 0.8) 2px 4px),
+    repeating-linear-gradient(90deg, rgba(250, 204, 21, 0.5) 0 2px, rgba(9, 9, 11, 0.92) 2px 4px),
     linear-gradient(180deg, #18181b, #09090b);
-  border-color: rgba(250, 204, 21, 0.6);
 }
 .pack-style-crown-luxury .booster-medallion {
+  width: 64px;
+  height: 64px;
+  border-radius: 0;
+  transform: rotate(45deg);
   border: 2px solid #facc15;
-  background: radial-gradient(circle at 35% 30%, rgba(250, 204, 21, 0.3), rgba(9, 9, 11, 0.88));
-  box-shadow: 0 0 22px rgba(250, 204, 21, 0.38);
+  background: #09090b;
+  box-shadow: 0 0 0 4px rgba(250, 204, 21, 0.25);
+}
+.pack-style-crown-luxury .booster-medallion > * {
+  transform: rotate(-45deg);
+  display: inline-block;
 }
 .pack-style-crown-luxury .booster-brand-bar {
-  background: rgba(9, 9, 11, 0.88);
-  border-color: #facc15;
+  background: #09090b;
+  border: 1.5px solid #facc15;
   color: #fde047;
-  letter-spacing: 0.18em;
+  border-radius: 2px;
+  letter-spacing: 0.2em;
 }
 .pack-style-crown-luxury .booster-title-plate {
-  background: rgba(9, 9, 11, 0.78);
-  border: 1px solid rgba(250, 204, 21, 0.55);
+  background: #09090b;
+  border-top: 1.5px solid #facc15;
+  border-bottom: 1.5px solid #facc15;
+  border-left: none;
+  border-right: none;
+  border-radius: 0;
 }
 .pack-style-crown-luxury .booster-pack-name {
   color: #fef08a;
+  letter-spacing: 0.04em;
 }
 
-/* 5. Cosmic Nebula (Moonbreon / Astral Radiance) */
+/* 5. Starfield Starmap (Clean Midnight Cosmos + Orbit Rings) */
 .pack-style-cyber-pokeball .booster-style-layer {
-  background:
-    radial-gradient(circle at 50% 38%, rgba(56, 189, 248, 0.22) 0%, rgba(15, 23, 42, 0.52) 68%);
+  background: radial-gradient(circle at 50% 35%, rgba(99, 102, 241, 0.25) 0%, rgba(10, 12, 30, 0.72) 72%);
 }
 .pack-style-cyber-pokeball .booster-crimp {
   background:
-    repeating-linear-gradient(90deg, rgba(125, 211, 252, 0.42) 0 2px, rgba(15, 23, 42, 0.78) 2px 4px),
+    repeating-linear-gradient(90deg, rgba(165, 180, 252, 0.48) 0 2px, rgba(15, 23, 42, 0.85) 2px 4px),
     linear-gradient(180deg, #1e1b4b, #090d16);
 }
 .pack-style-cyber-pokeball .booster-medallion {
-  border: 2px solid rgba(125, 211, 252, 0.9);
-  background: radial-gradient(circle, rgba(56, 189, 248, 0.3), rgba(15, 23, 42, 0.82));
-  box-shadow: 0 0 22px rgba(56, 189, 248, 0.65), 0 0 40px rgba(168, 85, 247, 0.45);
+  border: 2px solid #e0e7ff;
+  background: radial-gradient(circle, rgba(99, 102, 241, 0.45), rgba(15, 23, 42, 0.92));
+  box-shadow: 0 0 22px rgba(129, 140, 248, 0.7);
 }
 .pack-style-cyber-pokeball .booster-brand-bar {
-  background: rgba(15, 23, 42, 0.76);
-  border-color: rgba(125, 211, 252, 0.7);
-  color: #bae6fd;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid #a5b4fc;
+  color: #e0e7ff;
 }
 .pack-style-cyber-pokeball .booster-title-plate {
-  background: rgba(15, 23, 42, 0.66);
-  border: 1px solid rgba(125, 211, 252, 0.45);
+  background: rgba(15, 23, 42, 0.76);
+  border: 1px solid rgba(165, 180, 252, 0.55);
+  border-radius: 999px;
 }
 
-/* 6. Japanese High-Class Shiny Star */
+/* 6. Japanese Manga Pop (Crisp High-Contrast White/Black Collector Foil) */
 .pack-style-jp-highclass .booster-style-layer {
-  background:
-    repeating-linear-gradient(
-      90deg,
-      rgba(255, 255, 255, 0.16) 0px,
-      rgba(255, 255, 255, 0.16) 3px,
-      transparent 3px,
-      transparent 13px
-    );
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, transparent 45%, rgba(255, 255, 255, 0.18) 100%);
 }
 .pack-style-jp-highclass .booster-crimp {
   background:
-    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.62) 0 2px, rgba(100, 116, 139, 0.5) 2px 4px),
-    linear-gradient(180deg, #f1f5f9, #94a3b8);
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.82) 0 2px, rgba(148, 163, 184, 0.65) 2px 4px),
+    linear-gradient(180deg, #f8fafc, #cbd5e1);
 }
 .pack-style-jp-highclass .booster-brand-bar {
-  background: rgba(255, 255, 255, 0.95);
-  color: #0f172a;
-  border: 1.5px solid #f59e0b;
+  background: #ffffff;
+  color: #090d16;
+  border: 2px solid #090d16;
   text-shadow: none;
-  border-radius: 3px;
+  border-radius: 2px;
   font-weight: 900;
 }
 .pack-style-jp-highclass .booster-medallion {
-  border: 2.5px solid #ffffff;
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.42), rgba(15, 23, 42, 0.58));
-  box-shadow: 0 0 18px rgba(255, 255, 255, 0.55);
+  border: 3px solid #ffffff;
+  background: #090d16;
+  box-shadow: 0 0 0 2px #090d16, 0 8px 18px rgba(0, 0, 0, 0.45);
 }
 .pack-style-jp-highclass .booster-title-plate {
-  background: rgba(255, 255, 255, 0.9);
-  color: #0f172a;
-  border: 1.5px solid #f59e0b;
+  background: #ffffff;
+  color: #090d16;
+  border: 2.5px solid #090d16;
+  border-radius: 3px;
+  box-shadow: 3px 3px 0 #090d16;
 }
 .pack-style-jp-highclass .booster-pack-name {
-  color: #0f172a;
+  color: #090d16;
   text-shadow: none;
 }
 .pack-style-jp-highclass .booster-pack-sub {
-  color: #b45309;
+  color: #dc2626;
   text-shadow: none;
 }
 
-/* Pack Style Picker Gallery Modal */
+/* 7. Pop-Art 8-Bit Arcade (Checkerboard + Chunky Pixel Frame) */
+.pack-style-pop-arcade .booster-style-layer {
+  background-image:
+    linear-gradient(45deg, rgba(0, 0, 0, 0.22) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(0, 0, 0, 0.22) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(0, 0, 0, 0.22) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(0, 0, 0, 0.22) 75%);
+  background-size: 18px 18px;
+  background-position: 0 0, 0 9px, 9px -9px, -9px 0;
+  box-shadow: inset 0 0 0 5px #090d16;
+}
+.pack-style-pop-arcade .booster-crimp {
+  background:
+    repeating-linear-gradient(90deg, #fde047 0 3px, #090d16 3px 6px);
+}
+.pack-style-pop-arcade .booster-brand-bar {
+  background: #fde047;
+  color: #090d16;
+  border: 2.5px solid #090d16;
+  border-radius: 0;
+  text-shadow: none;
+  font-weight: 900;
+  box-shadow: 2px 2px 0 #090d16;
+}
+.pack-style-pop-arcade .booster-medallion {
+  border-radius: 6px;
+  border: 3px solid #090d16;
+  background: #ffffff;
+  box-shadow: 4px 4px 0 #090d16;
+}
+.pack-style-pop-arcade .booster-title-plate {
+  background: #090d16;
+  border: 2.5px solid #fde047;
+  border-radius: 0;
+  box-shadow: 3px 3px 0 #090d16;
+}
+
+/* 8. Tribal Elemental Weave (Geometric Chevron & Totem Seal) */
+.pack-style-tribal-flame .booster-style-layer {
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.15) 0%, rgba(15, 23, 42, 0.55) 100%);
+  box-shadow: inset 0 0 0 3px rgba(251, 146, 60, 0.65);
+}
+.pack-style-tribal-flame .booster-crimp {
+  background:
+    repeating-linear-gradient(90deg, rgba(251, 146, 60, 0.6) 0 2px, rgba(67, 20, 7, 0.85) 2px 4px),
+    linear-gradient(180deg, #c2410c, #431407);
+}
+.pack-style-tribal-flame .booster-brand-bar {
+  background: #431407;
+  color: #fed7aa;
+  border: 1.5px solid #fb923c;
+  border-radius: 2px;
+}
+.pack-style-tribal-flame .booster-medallion {
+  border: 3px solid #fb923c;
+  background: radial-gradient(circle, rgba(251, 146, 60, 0.35), rgba(28, 12, 8, 0.9));
+  box-shadow: 0 0 0 3px rgba(28, 12, 8, 0.85), 0 0 18px rgba(249, 115, 22, 0.55);
+}
+.pack-style-tribal-flame .booster-title-plate {
+  background: rgba(28, 12, 8, 0.88);
+  border: 1.5px solid #fb923c;
+  border-radius: 2px;
+}
+
+/* Pack Style Picker Gallery Modal (4 columns on wide desktop for 8 styles) */
 .pack-style-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 11px;
   margin-top: 10px;
 }
 

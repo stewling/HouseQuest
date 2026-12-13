@@ -216,136 +216,184 @@ const PACK_STYLES = [
   {
     id: 'classic',
     icon: '⚡',
-    name: 'Poké-Crest TCG',
-    brand: 'TCG • MYSTERY',
+    name: 'Poké-Split Classic',
+    brand: 'TCG • BOOSTER',
     sub: '10 ADDITIONAL CARDS',
-    desc: 'Authentic modern Pokémon booster with Pokéball crest, diagonal energy rays & angled nameplate.',
+    desc: 'Crisp two-tone Pokéball color-block split with bold skewed nameplate.',
   },
   {
     id: 'holo-prism',
-    icon: '💎',
-    name: 'Tera Crystal Prism',
-    brand: 'TERA • EX FOIL',
-    sub: 'PRISMATIC CRYSTAL PACK',
-    desc: 'Shattered crystalline facets, hexagonal gem emblem & iridescent rainbow holo sheen.',
+    icon: '🔷',
+    name: 'Cyber-Hex Neon',
+    brand: 'CYBER • HEX',
+    sub: 'NEON CIRCUIT SERIES',
+    desc: 'Sharp honeycomb hex lattice, laser grid & glowing hexagonal emblem.',
   },
   {
     id: 'vintage-wotc',
     icon: '📼',
-    name: 'Retro 1999 WOTC',
+    name: '1999 Comic Halftone',
     brand: '1999 • BASE SET',
     sub: '11 ADDITIONAL CARDS',
-    desc: '1999 nostalgia booster with radial sunburst, 1st Edition seal, gold border & brass crimps.',
+    desc: 'Retro Ben-Day comic dots, radial sunburst, 1ST ED. stamp & brass crimps.',
   },
   {
     id: 'crown-luxury',
     icon: '👑',
-    name: 'Royal Vault Gold',
-    brand: 'CROWN • VAULT',
-    sub: 'PRESTIGE SLAB EDITION',
-    desc: 'Obsidian satin foil with ornate royal filigree crest, double gold pinstripes & black crimps.',
+    name: 'Art Deco Royal Vault',
+    brand: 'CROWN • DECO',
+    sub: 'PRESTIGE EDITION',
+    desc: 'Matte obsidian with Gatsby golden Art Deco fan lattice & diamond crest.',
   },
   {
     id: 'cyber-pokeball',
     icon: '🌌',
-    name: 'Cosmic Nebula',
-    brand: 'ASTRAL • MOON',
-    sub: 'COSMIC FOIL EDITION',
-    desc: 'Starry eclipse cosmos with crescent lunar halo, constellations & aurora energy glow.',
+    name: 'Starfield Starmap',
+    brand: 'ASTRAL • MAP',
+    sub: 'CELESTIAL SERIES',
+    desc: 'Clean midnight cosmos with orbital rings, constellations & lunar halo.',
   },
   {
     id: 'jp-highclass',
     icon: '🇯🇵',
-    name: 'Japanese High-Class',
-    brand: 'HIGH CLASS PACK',
-    sub: 'SHINY STAR FOIL',
-    desc: 'Vertical brushed metallic foil, twinkling 4-point holo stars, crisp white plate & silver crimps.',
+    name: 'Japanese Manga Pop',
+    brand: 'S-CLASS • JP',
+    sub: 'HIGH CLASS PACK',
+    desc: 'High-contrast manga speedlines, crisp white collector plate & chrome crimps.',
+  },
+  {
+    id: 'pop-arcade',
+    icon: '🕹️',
+    name: '8-Bit Pop Arcade',
+    brand: 'LEVEL UP!',
+    sub: 'PIXEL EDITION',
+    desc: 'Bold checkerboard pattern, chunky black comic borders & electric yellow crimps.',
+  },
+  {
+    id: 'tribal-flame',
+    icon: '🔥',
+    name: 'Tribal Elemental',
+    brand: 'TOTEM • SEAL',
+    sub: 'ELEMENTAL SERIES',
+    desc: 'Geometric chevron-diamond weave, compass totem ring & copper-gold crimps.',
   },
 ];
 
+let _boosterSvgSeq = 0;
+
 function renderBoosterArtSvg(styleId) {
+  const pid = `bp_${++_boosterSvgSeq}`;
   if (styleId === 'holo-prism') {
     return `<svg class="booster-art-svg" viewBox="0 0 200 276" preserveAspectRatio="none" aria-hidden="true">
-      <g opacity="0.24" stroke="#ffffff" stroke-width="1.2" fill="none">
-        <polygon points="100,12 188,78 156,220 44,220 12,78" fill="rgba(255,255,255,0.06)"/>
-        <polygon points="100,48 164,104 140,196 60,196 36,104" fill="rgba(255,255,255,0.08)"/>
-        <line x1="100" y1="0" x2="100" y2="276"/>
-        <line x1="0" y1="120" x2="200" y2="120"/>
-        <line x1="0" y1="40" x2="200" y2="236"/>
-        <line x1="200" y1="40" x2="0" y2="236"/>
-      </g>
-      <g fill="#ffffff" opacity="0.55">
-        <polygon points="22,36 27,42 22,48 17,42"/>
-        <polygon points="178,36 183,42 178,48 173,42"/>
-        <polygon points="22,232 27,238 22,244 17,238"/>
-        <polygon points="178,232 183,238 178,244 173,238"/>
+      <defs>
+        <pattern id="${pid}" width="24" height="28" patternUnits="userSpaceOnUse">
+          <polygon points="12,1 23,7.5 23,20.5 12,27 1,20.5 1,7.5" fill="none" stroke="#38bdf8" stroke-width="0.9" opacity="0.38"/>
+        </pattern>
+      </defs>
+      <rect width="200" height="276" fill="url(#${pid})"/>
+      <g stroke="#e879f9" stroke-width="1.5" opacity="0.55" fill="none">
+        <polyline points="0,58 38,58 58,78 142,78 162,58 200,58"/>
+        <polyline points="0,214 42,214 62,194 138,194 158,214 200,214"/>
       </g>
     </svg>`;
   }
   if (styleId === 'vintage-wotc') {
     return `<svg class="booster-art-svg" viewBox="0 0 200 276" preserveAspectRatio="none" aria-hidden="true">
-      <g opacity="0.22" fill="#fef08a">
-        <polygon points="100,122 0,25 32,0"/>
-        <polygon points="100,122 65,0 100,0"/>
-        <polygon points="100,122 135,0 168,0"/>
-        <polygon points="100,122 200,25 200,62"/>
-        <polygon points="100,122 200,110 200,145"/>
-        <polygon points="100,122 200,195 170,245"/>
-        <polygon points="100,122 30,245 0,195"/>
-        <polygon points="100,122 0,145 0,110"/>
+      <g opacity="0.24" fill="#fef08a">
+        <polygon points="100,122 0,15 36,0"/><polygon points="100,122 72,0 112,0"/>
+        <polygon points="100,122 146,0 182,0"/><polygon points="100,122 200,28 200,66"/>
+        <polygon points="100,122 200,112 200,150"/><polygon points="100,122 200,204 166,256"/>
+        <polygon points="100,122 34,256 0,204"/><polygon points="100,122 0,150 0,112"/>
       </g>
-      <circle cx="164" cy="70" r="18" fill="#dc2626" stroke="#fde047" stroke-width="2" opacity="0.92"/>
-      <text x="164" y="68" text-anchor="middle" fill="#fef08a" font-size="8" font-weight="900" font-family="sans-serif">1ST</text>
-      <text x="164" y="78" text-anchor="middle" fill="#ffffff" font-size="7" font-weight="800" font-family="sans-serif">ED.</text>
+      <circle cx="163" cy="70" r="18" fill="#dc2626" stroke="#fde047" stroke-width="2.2"/>
+      <text x="163" y="68" text-anchor="middle" fill="#fef08a" font-size="8.5" font-weight="900" font-family="sans-serif">1ST</text>
+      <text x="163" y="78" text-anchor="middle" fill="#ffffff" font-size="7.5" font-weight="800" font-family="sans-serif">ED.</text>
     </svg>`;
   }
   if (styleId === 'crown-luxury') {
     return `<svg class="booster-art-svg" viewBox="0 0 200 276" preserveAspectRatio="none" aria-hidden="true">
-      <g stroke="#facc15" fill="none" opacity="0.34">
-        <path d="M100 38 L168 68 L168 156 C168 202 100 234 100 234 C100 234 32 202 32 156 L32 68 Z" stroke-width="1.8" fill="rgba(250,204,21,0.06)"/>
-        <circle cx="100" cy="124" r="56" stroke-width="1.2" stroke-dasharray="4 4"/>
-        <circle cx="100" cy="124" r="44" stroke-width="1"/>
-        <path d="M22 44 L42 44 L42 32 M178 44 L158 44 L158 32 M22 232 L42 232 L42 244 M178 232 L158 232 L158 244" stroke-width="2"/>
+      <defs>
+        <pattern id="${pid}" width="32" height="32" patternUnits="userSpaceOnUse">
+          <path d="M0,32 A16,16 0 0,1 32,32 M4,32 A12,12 0 0,1 28,32 M8,32 A8,8 0 0,1 24,32 M16,0 L16,16" fill="none" stroke="#facc15" stroke-width="0.9" opacity="0.34"/>
+        </pattern>
+      </defs>
+      <rect width="200" height="276" fill="url(#${pid})"/>
+      <g stroke="#facc15" stroke-width="1.6" fill="none" opacity="0.65">
+        <path d="M18,46 L36,46 L36,34 L46,34 M182,46 L164,46 L164,34 L154,34"/>
+        <path d="M18,230 L36,230 L36,242 L46,242 M182,230 L164,230 L164,242 L154,242"/>
       </g>
     </svg>`;
   }
   if (styleId === 'cyber-pokeball') {
     return `<svg class="booster-art-svg" viewBox="0 0 200 276" preserveAspectRatio="none" aria-hidden="true">
-      <g opacity="0.32" fill="none" stroke="#bae6fd">
-        <circle cx="100" cy="120" r="64" stroke-width="1.5"/>
-        <path d="M128 66 A54 54 0 1 0 150 148 A42 42 0 1 1 128 66 Z" fill="rgba(250,204,21,0.32)" stroke="none"/>
-        <polyline points="24,62 56,88 94,54 146,72 178,48" stroke-width="1" stroke-dasharray="2 3"/>
-        <polyline points="20,210 68,186 128,204 176,178" stroke-width="1" stroke-dasharray="2 3"/>
+      <g fill="none" stroke="#a5b4fc" opacity="0.36">
+        <circle cx="100" cy="120" r="68" stroke-width="1.2"/>
+        <circle cx="100" cy="120" r="52" stroke-width="1" stroke-dasharray="3 4"/>
+        <ellipse cx="100" cy="120" rx="86" ry="26" transform="rotate(-24 100 120)" stroke-width="1.2"/>
+        <line x1="100" y1="30" x2="100" y2="210" stroke-width="0.7" opacity="0.5"/>
+        <line x1="14" y1="120" x2="186" y2="120" stroke-width="0.7" opacity="0.5"/>
       </g>
-      <g fill="#ffffff" opacity="0.72">
-        <circle cx="24" cy="62" r="2"/><circle cx="56" cy="88" r="1.8"/><circle cx="94" cy="54" r="2.2"/>
-        <circle cx="146" cy="72" r="2"/><circle cx="178" cy="48" r="1.8"/><circle cx="34" cy="160" r="1.5"/>
-        <circle cx="166" cy="156" r="1.8"/><circle cx="68" cy="186" r="2"/><circle cx="176" cy="178" r="1.8"/>
+      <path d="M158 56 A15 15 0 1 0 172 78 A11 11 0 1 1 158 56 Z" fill="#fde047" opacity="0.88"/>
+      <g fill="#ffffff" opacity="0.82">
+        <circle cx="30" cy="54" r="2"/><circle cx="52" cy="76" r="1.4"/><circle cx="174" cy="108" r="1.8"/>
+        <circle cx="28" cy="168" r="1.6"/><circle cx="166" cy="190" r="2"/><circle cx="64" cy="210" r="1.4"/>
       </g>
     </svg>`;
   }
   if (styleId === 'jp-highclass') {
     return `<svg class="booster-art-svg" viewBox="0 0 200 276" preserveAspectRatio="none" aria-hidden="true">
-      <g fill="#ffffff" opacity="0.65">
-        <path d="M36 58 L39 67 L48 70 L39 73 L36 82 L33 73 L24 70 L33 67 Z"/>
-        <path d="M164 68 L166 75 L173 77 L166 79 L164 86 L162 79 L155 77 L162 75 Z"/>
-        <path d="M42 182 L44 188 L50 190 L44 192 L42 198 L40 192 L34 190 L40 188 Z"/>
-        <path d="M158 176 L161 185 L170 188 L161 191 L158 200 L155 191 L146 188 L155 185 Z" fill="#fde047"/>
+      <g stroke="#ffffff" stroke-width="1.4" opacity="0.36">
+        <line x1="100" y1="120" x2="0" y2="0"/><line x1="100" y1="120" x2="36" y2="0"/>
+        <line x1="100" y1="120" x2="72" y2="0"/><line x1="100" y1="120" x2="128" y2="0"/>
+        <line x1="100" y1="120" x2="164" y2="0"/><line x1="100" y1="120" x2="200" y2="0"/>
+        <line x1="100" y1="120" x2="200" y2="55"/><line x1="100" y1="120" x2="200" y2="120"/>
+        <line x1="100" y1="120" x2="200" y2="185"/><line x1="100" y1="120" x2="200" y2="276"/>
+        <line x1="100" y1="120" x2="140" y2="276"/><line x1="100" y1="120" x2="60" y2="276"/>
+        <line x1="100" y1="120" x2="0" y2="276"/><line x1="100" y1="120" x2="0" y2="185"/>
+        <line x1="100" y1="120" x2="0" y2="120"/><line x1="100" y1="120" x2="0" y2="55"/>
       </g>
-      <circle cx="100" cy="120" r="56" fill="none" stroke="rgba(255,255,255,0.35)" stroke-width="2"/>
-      <circle cx="100" cy="120" r="66" fill="none" stroke="rgba(253,224,71,0.35)" stroke-width="1" stroke-dasharray="6 5"/>
+      <polygon points="0,156 200,82 200,114 0,188" fill="#ffffff" opacity="0.22"/>
+      <g fill="#ffffff" opacity="0.9">
+        <path d="M32 62 L35 70 L43 73 L35 76 L32 84 L29 76 L21 73 L29 70 Z"/>
+        <path d="M168 176 L171 184 L179 187 L171 190 L168 198 L165 190 L157 187 L165 184 Z" fill="#fde047"/>
+      </g>
     </svg>`;
   }
-  // Default 'classic': Poké-Crest TCG Booster (bold diagonal slash + oversized Pokéball crest)
+  if (styleId === 'pop-arcade') {
+    return `<svg class="booster-art-svg" viewBox="0 0 200 276" preserveAspectRatio="none" aria-hidden="true">
+      <g fill="#fde047" opacity="0.85">
+        <rect x="14" y="34" width="16" height="4"/><rect x="14" y="34" width="4" height="16"/>
+        <rect x="170" y="34" width="16" height="4"/><rect x="182" y="34" width="4" height="16"/>
+        <rect x="14" y="238" width="16" height="4"/><rect x="14" y="226" width="4" height="16"/>
+        <rect x="170" y="238" width="16" height="4"/><rect x="182" y="226" width="4" height="16"/>
+      </g>
+      <rect x="0" y="112" width="200" height="18" fill="#090d16" opacity="0.52"/>
+    </svg>`;
+  }
+  if (styleId === 'tribal-flame') {
+    return `<svg class="booster-art-svg" viewBox="0 0 200 276" preserveAspectRatio="none" aria-hidden="true">
+      <defs>
+        <pattern id="${pid}" width="28" height="24" patternUnits="userSpaceOnUse">
+          <polyline points="0,12 14,2 28,12" fill="none" stroke="#fed7aa" stroke-width="1.3" opacity="0.32"/>
+          <polyline points="0,24 14,14 28,24" fill="none" stroke="#090d16" stroke-width="1.5" opacity="0.32"/>
+        </pattern>
+      </defs>
+      <rect width="200" height="276" fill="url(#${pid})"/>
+      <g fill="none" stroke="#fb923c" opacity="0.62">
+        <circle cx="100" cy="118" r="54" stroke-width="2" stroke-dasharray="8 4"/>
+        <polygon points="100,52 108,66 92,66" fill="#fb923c"/>
+        <polygon points="100,184 108,170 92,170" fill="#fb923c"/>
+        <polygon points="34,118 48,110 48,126" fill="#fb923c"/>
+        <polygon points="166,118 152,110 152,126" fill="#fb923c"/>
+      </g>
+    </svg>`;
+  }
+  // Default 'classic': Poké-Split Classic (crisp clean two-tone color-block split — zero wavy noise!)
   return `<svg class="booster-art-svg" viewBox="0 0 200 276" preserveAspectRatio="none" aria-hidden="true">
-    <polygon points="0,170 200,72 200,136 0,234" fill="rgba(255,255,255,0.12)"/>
-    <polygon points="0,42 200,0 200,28 0,74" fill="rgba(0,0,0,0.16)"/>
-    <g opacity="0.24" stroke="#ffffff" fill="none">
-      <circle cx="100" cy="118" r="62" stroke-width="6"/>
-      <line x1="38" y1="118" x2="78" y2="118" stroke-width="6"/>
-      <line x1="122" y1="118" x2="162" y2="118" stroke-width="6"/>
-      <circle cx="100" cy="118" r="22" stroke-width="5"/>
-    </g>
+    <polygon points="0,136 200,104 200,276 0,276" fill="#0b1120" opacity="0.72"/>
+    <polygon points="0,126 200,94 200,114 0,146" fill="#0b1120"/>
+    <polygon points="0,128 200,96 200,101 0,133" fill="#ffffff" opacity="0.75"/>
+    <circle cx="100" cy="118" r="46" fill="none" stroke="#ffffff" stroke-width="3" opacity="0.35"/>
   </svg>`;
 }
 
@@ -1997,7 +2045,7 @@ function renderBoosterPackVisual(pack, { showSelectedBadge = false, compact = fa
             ? `<span class="carousel-pack-selected-badge" style="visibility:hidden;">✓ Selected</span>`
             : `<span class="booster-brand-bar">${esc(stMeta.brand)}</span>`
         }
-        <div class="booster-medallion" style="${compact ? 'width:50px;height:50px;font-size:1.75rem;' : ''}">${pack.icon}</div>
+        <div class="booster-medallion" style="${compact ? 'width:48px;height:48px;font-size:1.65rem;' : ''}"><span>${pack.icon}</span></div>
         <div class="booster-title-plate">
           <div class="booster-pack-name" style="${compact ? 'font-size:0.74rem;' : 'font-size:0.94rem;'}">${esc(pack.name)}</div>
           <div class="booster-pack-sub" style="margin-top:2px;font-size:${compact ? '0.52rem' : '0.56rem'};">${compact ? gbp(pack.price_pence) : esc(stMeta.sub)}</div>
@@ -4779,7 +4827,7 @@ function enterTearStage() {
           <div class="booster-glare"></div>
           <div class="booster-content" style="padding:12px 14px 10px;">
             <span class="booster-brand-bar">${esc(stMeta.brand)}</span>
-            <div class="booster-medallion" style="width:78px;height:78px;font-size:2.7rem;">${pack.icon}</div>
+            <div class="booster-medallion" style="width:76px;height:76px;font-size:2.6rem;"><span>${pack.icon}</span></div>
             <div class="booster-title-plate" style="padding:6px 8px;">
               <div class="booster-pack-name" style="font-size:1.12rem;">${esc(pack.name)}</div>
               <div class="booster-pack-sub" style="margin-top:3px;">${esc(stMeta.sub)}</div>
