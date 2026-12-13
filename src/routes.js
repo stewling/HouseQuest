@@ -1384,7 +1384,7 @@ async function handleApi(req, res, urlObj) {
 
     const roomMatch = pathname.match(/^\/api\/rooms\/(\d+)$/);
     if (roomMatch && method === 'PATCH') {
-      if (authUser.role === 'child') return json(res, 403, { error: 'Not permitted for child accounts' });
+      if (!isAdmin) return json(res, 403, { error: 'Admin only' });
       const roomId = Number(roomMatch[1]);
       const existing = db.prepare('SELECT * FROM rooms WHERE id = ?').get(roomId);
       if (!existing) return json(res, 404, { error: 'Room not found' });

@@ -1394,7 +1394,7 @@ function renderQuestsView() {
               <div style="display:flex;align-items:center;gap:6px;">
                 <span class="room-hp-pill ${hpClass} mono">${room.avg_hp}% HP</span>
                 ${
-                  activeUser()?.role !== 'child'
+                  isAdmin()
                     ? `<button class="btn btn-xs" title="Edit room name or emoji" onclick="openEditRoomModal(${room.id})">✏️</button>`
                     : ''
                 }
@@ -6515,6 +6515,7 @@ async function submitNewRoom(e) {
 }
 
 function openEditRoomModal(roomId) {
+  if (!isAdmin()) return toast('Admin only', 'error');
   const room = (state.data?.rooms || []).find(r => Number(r.id) === Number(roomId));
   if (!room) return toast('Room not found', 'error');
 
