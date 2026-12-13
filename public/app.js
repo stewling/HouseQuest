@@ -4346,9 +4346,49 @@ async function submitSplitChore(e, choreId) {
   }
 }
 
-async function completeChore(choreId) {
+function completeChore(choreId) {
+  const found = findChoreById(choreId);
+  if (!found) {
+    confirmCompleteChore(choreId);
+    return;
+  }
+  const { chore, room } = found;
+  const u = activeUser();
+  const mult = Number(u?.streak_multiplier || 1);
+  const rescueMult = !chore.health?.paused && chore.health?.rescue_bonus ? 1.15 : 1;
+  const estCoins = Math.round(chore.reward_pence * mult * rescueMult);
+  const estXp = Math.round(chore.xp_reward * mult);
+
+  openModal(`
+    <h2 style="font-family:'Space Grotesk',sans-serif;margin-bottom:8px;">✓ Confirm Chore Completed</h2>
+    <p class="muted-xs" style="margin-bottom:14px;">Please confirm you've finished everything for this task before claiming your reward.</p>
+
+    <div class="card" style="padding:14px;margin-bottom:14px;background:var(--surface-inset);">
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
+        <span style="font-size:1.25rem;">${esc(room.icon)}</span>
+        <span class="muted-xs" style="font-weight:700;text-transform:uppercase;letter-spacing:0.05em;">${esc(room.name)}</span>
+      </div>
+      <div style="font-weight:800;font-size:1.05rem;margin-bottom:4px;">${esc(chore.title)}</div>
+      ${chore.description ? `<div class="muted-xs" style="margin-bottom:10px;line-height:1.45;">${esc(chore.description)}</div>` : ''}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px;">
+        <span class="reward-chip mono">+${gbp(estCoins)}</span>
+        <span class="xp-chip mono">+${estXp} XP</span>
+        ${rescueMult > 1 ? `<span class="rescue-chip">🛡️ +15% Rescue Bonus!</span>` : ''}
+        <span class="muted-xs">HP: ${chore.health?.hp ?? 0}% → <strong>100%</strong></span>
+      </div>
+    </div>
+
+    <div style="display:flex;justify-content:flex-end;gap:8px;">
+      <button type="button" class="btn" onclick="closeModal()">Cancel</button>
+      <button type="button" class="btn btn-green" onclick="confirmCompleteChore(${chore.id})">✓ Yes, Mark Done!</button>
+    </div>
+  `);
+}
+
+async function confirmCompleteChore(choreId) {
   try {
     const res = await api(`/api/chores/${choreId}/complete`, { method: 'POST', body: '{}' });
+    closeModal();
     pulseCoins();
     const bonusTag = res.rescue_bonus ? ' (+15% Rescue Bonus!)' : '';
     toast(`+${gbp(res.coins_earned)} & +${res.xp_earned} XP earned!${bonusTag}`, 'gold');
@@ -4371,9 +4411,45 @@ async function deleteChore(choreId) {
   }
 }
 
-async function completeTodo(todoId) {
+function completeTodo(todoId) {
+  const td = (state.data?.todos || []).find(t => Number(t.id) === Number(todoId));
+  if (!td) {
+    confirmCompleteTodo(todoId);
+    return;
+  }
+  const u = activeUser();
+  const mult = Number(u?.streak_multiplier || 1);
+  const estCoins = Math.round(td.reward_pence * mult);
+  const estXp = Math.round(td.xp_reward * mult);
+
+  openModal(`
+    <h2 style="font-family:'Space Grotesk',sans-serif;margin-bottom:8px;">✓ Confirm Quest Completed</h2>
+    <p class="muted-xs" style="margin-bottom:14px;">Please confirm you've finished everything for this quest before claiming your reward.</p>
+
+    <div class="card" style="padding:14px;margin-bottom:14px;background:var(--surface-inset);">
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
+        <span class="tag-pill tag-${td.category}">${esc(formatQuestCategoryLabel(td.category))}</span>
+        ${td.due_date ? `<span class="muted-xs">📅 ${esc(td.due_date)}</span>` : ''}
+      </div>
+      <div style="font-weight:800;font-size:1.05rem;margin-bottom:4px;">${esc(td.title)}</div>
+      ${td.notes ? `<div class="muted-xs" style="margin-bottom:10px;line-height:1.45;">${esc(td.notes)}</div>` : ''}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px;">
+        <span class="reward-chip mono">+${gbp(estCoins)}</span>
+        <span class="xp-chip mono">+${estXp} XP</span>
+      </div>
+    </div>
+
+    <div style="display:flex;justify-content:flex-end;gap:8px;">
+      <button type="button" class="btn" onclick="closeModal()">Cancel</button>
+      <button type="button" class="btn btn-primary" onclick="confirmCompleteTodo(${td.id})">✓ Yes, Complete Quest!</button>
+    </div>
+  `);
+}
+
+async function confirmCompleteTodo(todoId) {
   try {
     const res = await api(`/api/todos/${todoId}/complete`, { method: 'POST', body: '{}' });
+    closeModal();
     pulseCoins();
     toast(`Quest complete! +${gbp(res.coins_earned)} & +${res.xp_earned} XP`, 'gold');
     if (res.leveled_up) toast(`🎉 LEVEL UP! You reached Level ${res.new_level}!`, 'gold');
@@ -4384,10 +4460,16 @@ async function completeTodo(todoId) {
   }
 }
 
-async function deleteTodo(todoId) {
+async function deleteTodo(todoId, skipConfirm = false) {
   if (!isAdmin()) return toast('Admin only', 'error');
+  if (!skipConfirm) {
+    const td = (state.data?.todos || []).find(t => Number(t.id) === Number(todoId));
+    const label = td ? `"${td.title}"` : 'this quest';
+    if (!confirm(`Delete ${label}?`)) return;
+  }
   try {
     await api(`/api/todos/${todoId}`, { method: 'DELETE' });
+    toast('Quest deleted.');
     await refreshAll();
   } catch (err) {
     toast(err.message, 'error');
@@ -5255,7 +5337,34 @@ function finishRipSession() {
   closeModal();
 }
 
-async function sellVaultCard(vaultId) {
+function sellVaultCard(vaultId) {
+  const card = (state.vaultCards || []).find(c => Number(c.id) === Number(vaultId));
+  if (!card) {
+    confirmSellVaultCard(vaultId);
+    return;
+  }
+  const sellRate = Number(state.vaultMeta?.sell_back_rate || 0.85);
+  const marketPence = Number(card.market_value_pence ?? card.value_pence ?? 0);
+  const estSell = Number(card.sell_value_pence ?? Math.round(marketPence * sellRate));
+  openModal(`
+    <h2 style="font-family:'Space Grotesk',sans-serif;margin-bottom:8px;">💰 Confirm Card Sale</h2>
+    <p class="muted-xs" style="margin-bottom:14px;">Are you sure you want to sell this card from your Vault?</p>
+    <div class="card" style="padding:14px;margin-bottom:14px;background:var(--surface-inset);">
+      <div style="font-weight:800;font-size:1rem;">${esc(card.card_name)}</div>
+      <div class="muted-xs" style="margin-top:3px;">${esc(card.set_name || '')}${card.grade && card.grade !== 'Raw' ? ` • ${esc(card.grade)}` : ''}</div>
+      <div style="margin-top:10px;display:flex;gap:8px;align-items:center;">
+        <span class="reward-chip mono">Sell Value: +${gbp(estSell)}</span>
+        <span class="muted-xs">(Est. Market: ${gbp(marketPence)})</span>
+      </div>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;">
+      <button type="button" class="btn" onclick="closeModal()">Cancel</button>
+      <button type="button" class="btn btn-gold" onclick="confirmSellVaultCard(${card.id})">💰 Confirm Sell (+${gbp(estSell)})</button>
+    </div>
+  `);
+}
+
+async function confirmSellVaultCard(vaultId) {
   try {
     const res = await api(`/api/vault/${vaultId}/sell`, { method: 'POST', body: '{}' });
     pulseCoins();
@@ -6575,7 +6684,7 @@ function openEditTodoModal(todoId) {
           : ''
       }
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:16px;flex-wrap:wrap;">
-        <button type="button" class="btn btn-danger btn-sm" onclick="if(confirm('Delete this quest?')){ closeModal(); deleteTodo(${td.id}); }">🗑️ Delete</button>
+        <button type="button" class="btn btn-danger btn-sm" onclick="if(confirm('Delete this quest?')){ closeModal(); deleteTodo(${td.id}, true); }">🗑️ Delete</button>
         <div style="display:flex;gap:8px;">
           <button type="button" class="btn" onclick="closeModal()">Cancel</button>
           <button type="submit" class="btn btn-primary">Save Changes</button>
