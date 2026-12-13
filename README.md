@@ -46,10 +46,10 @@ Complete decaying room chores, recurring quests, and breakable Monthly Co-Op Hou
 
 ### 🎴 CrownCards-Style Pack Arena & 8 Selectable Foil Booster Styles
 - **10 Pack Tiers (£0.80 → £1,000.00)**: *Poké Penny Rip (£0.80)*, *Starter Booster (£2)*, *Trainer Select (£5)*, *Gym Leader Rip (£12)*, *Elite Four Slab Pack (£25)*, *Master Ball Vault (£50)*, *Champion Gold Pack (£100)*, *Mythical Grail Box (£250)*, *Vintage WOTC Case (£500)*, and *Crown Sovereign Grail (£1,000)*.
-- **8 Wildly Different Booster Pack Styles**: Switch pack styles anytime from Pack Arena (`🎨 Pack Style`) or the Theme Picker — saved per user and carried consistently through the Pack Arena, 20-Pack Mystery Ring, and Foil Tear-Open stage:
-  - ⚡ **Poké-Split Classic**, 🔷 **Cyber-Hex Neon**, 📼 **1999 Comic Halftone**, 👑 **Art Deco Royal Vault**, 🌌 **Starfield Starmap**, 🇯🇵 **Japanese Manga Pop**, 🕹️ **8-Bit Pop Arcade**, and 🔥 **Tribal Elemental**.
+- **Default Pack + 7 Selectable Theme Packs**: **⚡ Poké-Split Classic** is the default booster style, with 7 extra theme packs selectable anytime from Pack Arena (`🎨 Theme Packs`) or the Theme Picker — saved per user and carried consistently through the Pack Arena, 20-Pack Mystery Ring, and Foil Tear-Open stage:
+  - 🔷 **Cyber-Hex Neon**, 📼 **1999 Comic Halftone**, 👑 **Art Deco Royal Vault**, 🌌 **Starfield Starmap**, 🇯🇵 **Japanese Manga Pop**, 🕹️ **8-Bit Pop Arcade**, and 🔥 **Tribal Elemental**.
 - **Crisp Glossy Mylar Booster Packs**: Full unclipped serrated zig-zag foil edges, vertical fluted factory crimp ridges, smooth cylindrical gloss contours (zero wavy noise), crisp inline SVG vector patterns, and interactive dynamic light glare.
-- **3D Spinning Pack Selector Carousel & Compact Top Strip**: Spin through all 10 booster packs in a 3D circular carousel or tap the single-row top price strip.
+- **3D Spinning Pack Selector Carousel**: Drag, swipe, or click through all 10 booster packs in a focused 3D circular carousel with no clutter above the stage.
 - **CrownCards Volatility Selector (`Normal` / `High` / `Ultra`)**: True casino-style house edge (~75%–90% losing pulls, ~45%–55% cash-out EV) with tiered value-capped pools (`tier:basic` → `tier:grail`) so lower packs stay basic and chores always remain the core way to earn money.
 - **Collapsible Live Odds & Featured Cards**: Expand **📊 View Odds** for exact 6-band probability bars (`Floor` → `GRAIL`) and **💎 Featured Cards** to preview real Pokémon cards seeded inside each pack's pool across **22,137+ English Pokémon cards (165 sets / 23 eras)**.
 

@@ -206,8 +206,8 @@ function openThemeModal() {
     <div class="theme-grid">${pkmThemes.map(renderCard).join('')}</div>
 
     <div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-      <div class="muted-xs">Want to customize the Booster Pack foil artwork too?</div>
-      <button type="button" class="btn btn-gold btn-xs" onclick="openPackStyleModal()">🎴 Booster Pack Styles (${PACK_STYLES.length})</button>
+      <div class="muted-xs">Want to customize the Booster Pack artwork too?</div>
+      <button type="button" class="btn btn-gold btn-xs" onclick="openPackStyleModal()">🎴 Theme Packs (Default + ${PACK_STYLES.length - 1})</button>
     </div>
   `, { wide: true });
 }
@@ -441,10 +441,10 @@ function openPackStyleModal() {
 
   openModal(`
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:4px;">
-      <h2 style="font-family:'Space Grotesk',sans-serif;">🎴 Booster Pack Foil Styles</h2>
+      <h2 style="font-family:'Space Grotesk',sans-serif;">🎴 Booster Theme Packs</h2>
       <button class="btn btn-xs" onclick="closeModal()">✕ Close</button>
     </div>
-    <p class="muted-xs">Applies consistently across the Pack Arena carousel, 20-Pack Mystery Ring, and Foil Tear-Open stage!</p>
+    <p class="muted-xs"><strong>⚡ Poké-Split Classic</strong> is the default pack style, plus <strong>${PACK_STYLES.length - 1} selectable theme packs</strong> applied across the Pack Arena, 20-Pack Mystery Ring, and Foil Tear-Open stage.</p>
 
     <div class="pack-style-grid">
       ${PACK_STYLES.map(st => `
@@ -452,7 +452,10 @@ function openPackStyleModal() {
           <div class="pack-style-preview-wrap">
             ${renderBoosterPackVisual(samplePack, { compact: true, styleOverride: st.id })}
           </div>
-          <div style="font-weight:800;font-size:0.86rem;">${st.icon} ${esc(st.name)}${curId === st.id ? ' ✓' : ''}</div>
+          <div style="display:flex;align-items:center;justify-content:center;gap:5px;flex-wrap:wrap;">
+            <span style="font-weight:800;font-size:0.86rem;">${st.icon} ${esc(st.name)}${curId === st.id ? ' ✓' : ''}</span>
+            <span class="theme-mode-pill">${st.id === 'classic' ? 'Default' : 'Theme Pack'}</span>
+          </div>
           <div class="muted-xs" style="line-height:1.35;">${esc(st.desc)}</div>
         </button>
       `).join('')}
@@ -2149,13 +2152,6 @@ async function selectArenaPackByIndex(index, animate = true) {
 
   updateSelectorRingVisuals(animate ? 'smooth-spin' : '');
 
-  // Update active top strip pill & scroll it into view
-  document.querySelectorAll('.cc-strip-pill').forEach(el => {
-    const isAct = el.dataset.packId === targetPack.id;
-    el.classList.toggle('active', isAct);
-    if (isAct) el.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
-  });
-
   updateArenaControlsDom();
 
   if (changed || !state.packPreview || state.packPreview.pack?.id !== targetPack.id) {
@@ -2218,9 +2214,6 @@ function attachSelector3DDrag() {
       if (packs[frontIdx] && state.selectedPackId !== packs[frontIdx].id) {
         state.selectedPackId = packs[frontIdx].id;
         updateArenaControlsDom();
-        document.querySelectorAll('.cc-strip-pill').forEach(el => {
-          el.classList.toggle('active', el.dataset.packId === state.selectedPackId);
-        });
       }
     }
     updateSelectorRingVisuals('');
@@ -2350,8 +2343,8 @@ function renderArenaControlsInner() {
       <button id="toggle-odds-btn" class="btn btn-xs ${state.showOddsPanel ? 'btn-gold' : ''}" onclick="toggleOddsDrawer()">
         📊 ${state.showOddsPanel ? 'Hide Odds' : 'View Odds'}
       </button>
-      <button class="btn btn-xs" onclick="openPackStyleModal()" title="Switch Booster Pack foil mockup style">
-        🎨 Pack Style
+      <button class="btn btn-xs" onclick="openPackStyleModal()" title="Switch between default Poké-Split Classic and 7 selectable Theme Packs">
+        🎨 Theme Packs
       </button>
       ${isAdmin() ? `<button class="btn btn-xs" onclick="switchTab('admin')">⚙️ Edit Packs</button>` : ''}
     </div>
@@ -2472,19 +2465,6 @@ function renderPacksView() {
     state.selectorRotationY = 0;
   }
 
-  // Compact single-row scrollable price strip at top
-  const topStrip = packs
-    .map(
-      (p, idx) => `
-      <button class="cc-strip-pill ${p.id === state.selectedPackId ? 'active' : ''}"
-              data-pack-id="${esc(p.id)}"
-              onclick="selectArenaPackByIndex(${idx}, true)">
-        <span>${p.icon}</span>
-        <span class="mono">${gbp(p.price_pence)}</span>
-      </button>`
-    )
-    .join('');
-
   // 3D circular pack items
   const ringItems = packs
     .map(
@@ -2510,9 +2490,6 @@ function renderPacksView() {
   }, 0);
 
   return `
-    <!-- Compact 1-line Pack Switcher Strip -->
-    <div class="cc-compact-strip">${topStrip}</div>
-
     <!-- Focused CrownCards 3D Spinning Booster Pack Stage -->
     <section class="cc-arena-stage">
       <div id="selector-3d-viewport" class="selector-3d-viewport">
