@@ -1384,7 +1384,7 @@ function renderQuestsView() {
             <div class="room-title-wrap">
               <div class="room-icon">${esc(room.icon)}</div>
               <div>
-                <div style="font-weight:800;">${esc(room.name)}</div>
+                <div class="room-name">${esc(room.name)}</div>
                 <div class="muted-xs">${room.chores.length} task${room.chores.length === 1 ? '' : 's'}</div>
               </div>
             </div>
@@ -1463,7 +1463,7 @@ function renderQuestsView() {
       </div>
     </div>
 
-    ${renderMonthlyGoalsSection(false)}
+    ${renderMonthlyGoalsSection(false, { compact: true })}
 
     <div class="rooms-grid">${roomsHtml}</div>
 
@@ -3012,9 +3012,72 @@ async function equipBadge(badgeId) {
 // ============================================================================
 // MONTHLY CO-OP HOUSEHOLD GOALS RENDERER & ACTIONS
 // ============================================================================
-function renderMonthlyGoalsSection(showAdminManageLink = false) {
+function renderMonthlyGoalsSection(showAdminManageLink = false, { compact = false } = {}) {
   const mg = state.data?.monthly_goals;
   if (!mg || !mg.goals || !mg.goals.length) return '';
+
+  if (compact) {
+    const activeCount = mg.goals.filter(g => g.status === 'active').length;
+    const doneCount = mg.goals.filter(g => g.status === 'completed').length;
+    const brokenCount = mg.goals.filter(g => g.status === 'failed').length;
+    const compactCards = mg.goals
+      .map(g => {
+        const statusDot =
+          g.status === 'completed'
+            ? `<span class="mgoal-mini-pill is-done">✓ Done</span>`
+            : g.status === 'failed'
+            ? `<span class="mgoal-mini-pill is-broken">✕ Broken</span>`
+            : g.at_risk_warning
+            ? `<span class="mgoal-mini-pill is-risk" title="${esc(g.at_risk_warning)}">⚠ Risk</span>`
+            : `<span class="mgoal-mini-pill is-active">🤝 Active</span>`;
+
+        let footerHtml = '';
+        if (g.status === 'failed') {
+          footerHtml = `<div class="mgoal-mini-note is-broken" title="${esc(g.broken_reason || 'Rule violated')}">❌ ${esc(g.broken_reason || 'Broken this month')}</div>`;
+        } else if (g.can_claim) {
+          footerHtml = `<button class="btn btn-gold btn-xs" style="width:100%;padding:4px 8px;font-size:0.72rem;" onclick="claimMonthlyGoal(${g.id})">🎁 Claim Reward!</button>`;
+        } else if (g.already_claimed) {
+          footerHtml = `<div class="mgoal-mini-note is-done">✓ Reward Claimed</div>`;
+        } else if (g.at_risk_warning) {
+          footerHtml = `<div class="mgoal-mini-note is-risk" title="${esc(g.at_risk_warning)}">${esc(g.at_risk_warning)}</div>`;
+        } else {
+          footerHtml = `<div class="mgoal-mini-note" title="Break Rule: ${esc(g.break_rule)}">⚡ ${esc(g.break_rule)}</div>`;
+        }
+
+        return `
+          <div class="mgoal-mini-card status-${g.status}" title="${esc(g.title)} — ${esc(g.description)}">
+            <div class="mgoal-mini-head">
+              <div class="mgoal-mini-title">
+                <span>${esc(g.icon)}</span>
+                <span class="mgoal-mini-name">${esc(g.title)}</span>
+              </div>
+              ${statusDot}
+            </div>
+            <div class="mgoal-mini-prog-row">
+              <span class="mgoal-mini-reward mono">+${gbp(g.reward_coins_pence)}${g.reward_pack_count > 0 ? ` • +${g.reward_pack_count}pk` : ''}</span>
+              <span class="mono" style="font-weight:700;">${g.progress}/${g.target}</span>
+            </div>
+            <div class="xp-bar-track" style="height:5px;">
+              <div class="xp-bar-fill" style="width:${g.progress_pct}%;background:${g.status === 'failed' ? '#ef4444' : g.status === 'completed' ? '#22c55e' : 'linear-gradient(90deg,#38bdf8,#a855f7,#f59e0b)'}"></div>
+            </div>
+            ${footerHtml}
+          </div>`;
+      })
+      .join('');
+
+    return `
+      <section class="monthly-goals-highlight">
+        <div class="mgoal-highlight-bar">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span class="mgoal-highlight-title">🤝 ${esc(mg.month_label)} Co-Op Goals</span>
+            <span class="muted-xs">${activeCount} active${doneCount ? ` • ${doneCount} done` : ''}${brokenCount ? ` • ${brokenCount} broken` : ''}</span>
+          </div>
+          <button class="btn btn-xs" onclick="switchTab('household')" title="View full Monthly Co-Op Goal details">Details →</button>
+        </div>
+        <div class="monthly-goals-grid is-compact-4">${compactCards}</div>
+      </section>
+    `;
+  }
 
   const cardsHtml = mg.goals
     .map(g => {

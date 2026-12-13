@@ -23,7 +23,7 @@ Complete decaying room chores, recurring quests, and breakable Monthly Co-Op Hou
 - **🤝 50/50 Chore Splitting**: Tackled a big chore together? Click **🤝 Split** on any chore (on the Quests board or Calendar) to pick your partner and split the coins, XP, daily streak credit, and Monthly Co-Op teamwork credit **50/50** cleanly between both players.
 - **✏️ Admin Edit Every Chore**: Admins can edit any chore's room, title, description, GBP reward, XP reward, decay interval (with quick presets from Daily to Bi-Weekly), and assigned player directly from the Quests board.
 - **One-Off To-Dos & Recurring Quests**: Track one-off errands (with optional Calendar due dates) plus Daily quests (auto-reset every morning) and Weekly quests (auto-reset every 7 days).
-- **Random Monthly Co-Op Household Goals**: 3 shared co-op challenges are randomly drawn from the Admin-configurable pool at the start of every calendar month (no rerolling active months!).
+- **Random Monthly Co-Op Household Goals**: 4 shared co-op challenges are randomly drawn from the Admin-configurable pool at the start of every calendar month (no rerolling active months!), displayed in a compact highlighted banner above your room chores.
   - **Breakable Pact Goals** (*Zero Neglect Pact*, *Rapid Rescue Squad*, *Unbroken House Chain*, *Chore-First Discipline*, *True Teamwork Pact*, *Spotless Kitchen Pact*) show live `⚠ AT RISK` warnings — if a rule is violated, the goal immediately locks as **✕ BROKEN** for the rest of the month with no reward!
   - Completing a goal unbroken lets **every household member** claim shared coins, XP, and bonus low-tier packs.
 

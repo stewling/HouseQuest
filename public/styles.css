@@ -773,22 +773,23 @@ html, body {
 
 .rooms-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr));
-  gap: 16px;
-  margin-bottom: 28px;
+  grid-template-columns: repeat(auto-fill, minmax(min(390px, 100%), 1fr));
+  gap: 18px;
+  margin-bottom: 30px;
 }
 
 .room-card {
   background: var(--bg-card);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border: 1px solid var(--border-strong);
+  border-radius: 18px;
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.14);
 }
 
 .room-header {
-  padding: 14px 16px;
+  padding: 16px 18px;
   background: var(--header-tint);
   border-bottom: 1px solid var(--border);
   display: flex;
@@ -800,23 +801,30 @@ html, body {
 .room-title-wrap {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
 }
 
 .room-icon {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
   display: grid;
   place-items: center;
-  font-size: 1.2rem;
+  font-size: 1.38rem;
   background: var(--hover-tint);
 }
 
-.room-hp-pill {
-  font-size: 0.76rem;
+.room-name {
+  font-family: 'Space Grotesk', sans-serif;
   font-weight: 800;
-  padding: 3px 9px;
+  font-size: 1.08rem;
+  line-height: 1.15;
+}
+
+.room-hp-pill {
+  font-size: 0.78rem;
+  font-weight: 800;
+  padding: 4px 10px;
   border-radius: 999px;
 }
 
@@ -825,40 +833,42 @@ html, body {
 .hp-critical { background: var(--chip-red-bg); color: var(--text-red); }
 
 .chore-list {
-  padding: 12px;
+  padding: 14px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
 .chore-item {
   background: var(--surface-inset);
   border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 12px;
-  transition: border-color 0.18s;
+  border-radius: 14px;
+  padding: 15px 16px;
+  transition: border-color 0.18s, transform 0.15s;
 }
 
 .chore-item.status-critical {
-  border-color: rgba(239, 68, 68, 0.4);
+  border-color: rgba(239, 68, 68, 0.45);
 }
 
 .chore-top {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  gap: 10px;
+  gap: 12px;
 }
 
 .chore-name {
-  font-weight: 700;
-  font-size: 0.94rem;
+  font-weight: 800;
+  font-size: 1.05rem;
+  line-height: 1.25;
 }
 
 .chore-desc {
-  font-size: 0.78rem;
+  font-size: 0.84rem;
   color: var(--text-muted);
-  margin-top: 2px;
+  margin-top: 3px;
+  line-height: 1.4;
 }
 
 .chore-meta {
@@ -866,8 +876,8 @@ html, body {
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 8px;
-  font-size: 0.75rem;
+  margin-top: 10px;
+  font-size: 0.8rem;
 }
 
 .reward-chip {
@@ -907,7 +917,7 @@ html, body {
 }
 
 .hp-bar-track {
-  height: 7px;
+  height: 9px;
   background: var(--bar-track);
   border-radius: 999px;
   overflow: hidden;
@@ -2697,10 +2707,137 @@ html, body {
   margin-bottom: 24px;
 }
 
+/* Compact Highlighted 4-Goal Strip on Quests Board */
+.monthly-goals-highlight {
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.09), rgba(139, 92, 246, 0.09));
+  border: 1.5px solid rgba(245, 158, 11, 0.34);
+  border-radius: 16px;
+  padding: 11px 13px 12px;
+  margin-bottom: 20px;
+}
+
+.mgoal-highlight-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 9px;
+}
+
+.mgoal-highlight-title {
+  font-family: 'Space Grotesk', sans-serif;
+  font-weight: 800;
+  font-size: 0.92rem;
+  color: var(--text-gold);
+}
+
 .monthly-goals-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr));
+  gap: 12px;
+}
+
+.monthly-goals-grid.is-compact-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.mgoal-mini-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-strong);
+  border-radius: 11px;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.mgoal-mini-card.status-completed {
+  border-color: rgba(34, 197, 94, 0.6);
+  background: linear-gradient(135deg, rgba(34, 197, 94, 0.1), var(--bg-card));
+}
+
+.mgoal-mini-card.status-failed {
+  border-color: rgba(239, 68, 68, 0.52);
+  background: linear-gradient(135deg, var(--chip-red-bg), var(--bg-card));
+  opacity: 0.84;
+}
+
+.mgoal-mini-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+}
+
+.mgoal-mini-title {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+
+.mgoal-mini-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mgoal-mini-pill {
+  flex-shrink: 0;
+  font-size: 0.62rem;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.mgoal-mini-pill.is-active { background: var(--chip-blue-bg); color: var(--text-blue); }
+.mgoal-mini-pill.is-risk { background: var(--chip-gold-bg); color: var(--text-gold); }
+.mgoal-mini-pill.is-done { background: var(--chip-green-bg); color: var(--text-green); }
+.mgoal-mini-pill.is-broken { background: var(--chip-red-bg); color: var(--text-red); }
+
+.mgoal-mini-prog-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+
+.mgoal-mini-reward {
+  font-weight: 800;
+  color: var(--text-gold);
+}
+
+.mgoal-mini-note {
+  font-size: 0.68rem;
+  line-height: 1.3;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mgoal-mini-note.is-risk { color: var(--text-gold); font-weight: 700; }
+.mgoal-mini-note.is-broken { color: var(--text-red); font-weight: 700; }
+.mgoal-mini-note.is-done { color: var(--text-green); font-weight: 800; text-align: center; }
+
+@media (max-width: 1080px) {
+  .monthly-goals-grid.is-compact-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 540px) {
+  .monthly-goals-grid.is-compact-4 {
+    grid-template-columns: 1fr;
+  }
 }
 
 .mgoal-card {

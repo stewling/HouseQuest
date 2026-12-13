@@ -4,9 +4,11 @@ const { computeChoreHealth, getHouseholdProtectedDates, getHouseholdHolidays } =
 
 // ============================================================================
 // Monthly Co-Op Household Goals (DB-Driven Template Pool)
-// Picks 3 random goals from active `monthly_goal_templates` at the start of
-// every month. No reroll allowed once generated!
+// Picks 4 random goals from active `monthly_goal_templates` at the start of
+// every month (and tops up to 4 if fewer exist). No reroll allowed once generated!
 // ============================================================================
+
+const MONTHLY_GOAL_COUNT = 4;
 
 const MONTHLY_RULE_TYPES = [
   { id: 'no_zero_hp', label: 'Zero Neglect (Breaks if ANY chore hits 0% HP)', category: 'pact' },
@@ -49,8 +51,13 @@ function getMonthlyTemplatesFromDb(db, includeInactive = false) {
 }
 
 function generateMonthlyGoalsForMonth(db, monthKey) {
-  const existing = db.prepare('SELECT COUNT(*) AS cnt FROM monthly_goals WHERE month_key = ?').get(monthKey).cnt;
-  if (existing > 0) return;
+  const existingRows = db
+    .prepare('SELECT template_key, rule_type FROM monthly_goals WHERE month_key = ?')
+    .all(monthKey);
+  if (existingRows.length >= MONTHLY_GOAL_COUNT) return;
+
+  const existingKeys = new Set(existingRows.map(r => r.template_key));
+  const needed = MONTHLY_GOAL_COUNT - existingRows.length;
 
   const hasKitchen = Boolean(
     db.prepare(`SELECT id FROM rooms WHERE LOWER(name) LIKE '%kitchen%' LIMIT 1`).get()
@@ -58,6 +65,7 @@ function generateMonthlyGoalsForMonth(db, monthKey) {
   const userCount = db.prepare('SELECT COUNT(*) AS cnt FROM users').get().cnt;
 
   const activeTemplates = getMonthlyTemplatesFromDb(db, false).filter(t => {
+    if (existingKeys.has(t.template_key)) return false;
     if (t.rule_type === 'kitchen_guardians' && !hasKitchen) return false;
     if (t.rule_type === 'balanced_teamwork' && userCount < 2) return false;
     return true;
@@ -68,12 +76,23 @@ function generateMonthlyGoalsForMonth(db, monthKey) {
   const pacts = shuffleArray(activeTemplates.filter(t => t.category === 'pact'));
   const grinds = shuffleArray(activeTemplates.filter(t => t.category !== 'pact'));
 
-  // Aim for 2 Pacts + 1 Grind, falling back cleanly if Admin edited the pool composition
+  // Aim for 2 Pacts + 2 Grinds across the 4 monthly goals, topping up cleanly if some already exist
+  const existingPactCount = existingRows.filter(r =>
+    ['no_zero_hp', 'rapid_rescue', 'unbroken_chain', 'chore_first_budget', 'balanced_teamwork', 'kitchen_guardians'].includes(r.rule_type)
+  ).length;
+  const existingGrindCount = existingRows.length - existingPactCount;
+  const wantPacts = Math.max(0, 2 - existingPactCount);
+  const wantGrinds = Math.max(0, 2 - existingGrindCount);
+
   const picked = [];
-  for (const t of pacts.slice(0, 2)) picked.push(t);
-  for (const t of grinds.slice(0, 1)) picked.push(t);
+  for (const t of pacts.slice(0, wantPacts)) {
+    if (picked.length < needed) picked.push(t);
+  }
+  for (const t of grinds.slice(0, wantGrinds)) {
+    if (picked.length < needed) picked.push(t);
+  }
   const remaining = shuffleArray(activeTemplates.filter(t => !picked.includes(t)));
-  while (picked.length < 3 && remaining.length > 0) {
+  while (picked.length < needed && remaining.length > 0) {
     picked.push(remaining.shift());
   }
 
