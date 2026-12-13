@@ -1428,6 +1428,15 @@ function renderQuestsView() {
         .join('')
     : `<div class="card muted" style="text-align:center;">No quests or to-dos yet. Add one to earn bonus coins!</div>`;
 
+  const cleanStatus = avgHouseHp <= 35 ? 'critical' : avgHouseHp <= 65 ? 'warning' : 'healthy';
+  const cleanColor = cleanStatus === 'critical' ? 'var(--text-red)' : cleanStatus === 'warning' ? 'var(--text-gold)' : 'var(--text-green)';
+  const cleanBarWidth = avgHouseHp > 0 ? Math.max(6, Math.min(100, avgHouseHp)) : 0;
+
+  const criticalPct = totalChores > 0 ? Math.round((criticalChores / totalChores) * 100) : 0;
+  const critStatus = criticalChores === 0 || criticalPct <= 15 ? 'healthy' : criticalPct <= 40 ? 'warning' : 'critical';
+  const critColor = critStatus === 'critical' ? 'var(--text-red)' : critStatus === 'warning' ? 'var(--text-gold)' : 'var(--text-green)';
+  const critBarWidth = criticalChores === 0 ? 10 : Math.min(100, Math.max(18, criticalPct));
+
   return `
     ${banners}
 
@@ -1445,13 +1454,23 @@ function renderQuestsView() {
     </div>
 
     <div class="stats-row">
-      <div class="stat-tile">
+      <div class="stat-tile stat-tile-${cleanStatus}">
         <div class="stat-tile-label">House Cleanliness</div>
-        <div class="stat-tile-val" style="color:${avgHouseHp <= 35 ? 'var(--text-red)' : avgHouseHp <= 65 ? 'var(--text-gold)' : 'var(--text-green)'}">${avgHouseHp}% HP</div>
+        <div class="stat-tile-val" style="color:${cleanColor}">${avgHouseHp}% HP</div>
+        <div class="stat-tile-bar">
+          <div class="hp-bar-track">
+            <div class="hp-bar-fill fill-${cleanStatus}" style="width:${cleanBarWidth}%"></div>
+          </div>
+        </div>
       </div>
-      <div class="stat-tile">
+      <div class="stat-tile stat-tile-${critStatus}">
         <div class="stat-tile-label">Critical Tasks (&le;25% HP)</div>
-        <div class="stat-tile-val" style="color:${criticalChores > 0 ? 'var(--text-red)' : 'var(--text-green)'}">${criticalChores} <span class="muted-xs">/ ${totalChores}</span></div>
+        <div class="stat-tile-val" style="color:${critColor}">${criticalChores} <span class="muted-xs">/ ${totalChores}</span></div>
+        <div class="stat-tile-bar">
+          <div class="hp-bar-track">
+            <div class="hp-bar-fill fill-${critStatus}" style="width:${critBarWidth}%"></div>
+          </div>
+        </div>
       </div>
       <div class="stat-tile">
         <div class="stat-tile-label">Streak Multiplier</div>
