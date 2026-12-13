@@ -1244,6 +1244,15 @@ async function handleApi(req, res, urlObj) {
       return json(res, 200, { ok: true, theme });
     }
 
+    // === SAVE USER BOOSTER PACK STYLE PREFERENCE ===
+    if (method === 'POST' && pathname === '/api/users/pack-style') {
+      const body = await readJsonBody(req);
+      const allowed = ['classic', 'holo-prism', 'vintage-wotc', 'crown-luxury', 'cyber-pokeball', 'jp-highclass'];
+      const packStyle = allowed.includes(body.pack_style) ? body.pack_style : 'classic';
+      db.prepare('UPDATE users SET pack_style = ? WHERE id = ?').run(packStyle, authUser.id);
+      return json(res, 200, { ok: true, pack_style: packStyle });
+    }
+
     // === EQUIP / UNEQUIP BADGE ===
     if (method === 'POST' && pathname === '/api/users/equip-badge') {
       const body = await readJsonBody(req);

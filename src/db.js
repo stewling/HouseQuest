@@ -338,6 +338,7 @@ function initSchema() {
       must_change_password INTEGER NOT NULL DEFAULT 0,
       equipped_badge TEXT DEFAULT '',
       theme TEXT NOT NULL DEFAULT 'vault-dark',
+      pack_style TEXT NOT NULL DEFAULT 'classic',
       name TEXT NOT NULL,
       avatar TEXT NOT NULL DEFAULT '🧢',
       color TEXT NOT NULL DEFAULT '#6366f1',
@@ -599,6 +600,7 @@ function initSchema() {
   safeAddColumn(`ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0`);
   safeAddColumn(`ALTER TABLE users ADD COLUMN equipped_badge TEXT DEFAULT ''`);
   safeAddColumn(`ALTER TABLE users ADD COLUMN theme TEXT NOT NULL DEFAULT 'vault-dark'`);
+  safeAddColumn(`ALTER TABLE users ADD COLUMN pack_style TEXT NOT NULL DEFAULT 'classic'`);
   safeAddColumn(`ALTER TABLE cards_catalog ADD COLUMN series_id TEXT NOT NULL DEFAULT ''`);
   safeAddColumn(`ALTER TABLE cards_catalog ADD COLUMN series_name TEXT NOT NULL DEFAULT ''`);
   safeAddColumn(`ALTER TABLE pack_configs ADD COLUMN pull_tier TEXT NOT NULL DEFAULT 'basic'`);

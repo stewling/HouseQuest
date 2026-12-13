@@ -204,6 +204,125 @@ function openThemeModal() {
 
     <div class="theme-section-label">Pokémon Themes</div>
     <div class="theme-grid">${pkmThemes.map(renderCard).join('')}</div>
+
+    <div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+      <div class="muted-xs">Want to customize the Booster Pack foil artwork too?</div>
+      <button type="button" class="btn btn-gold btn-xs" onclick="openPackStyleModal()">🎴 Booster Pack Styles (${PACK_STYLES.length})</button>
+    </div>
+  `, { wide: true });
+}
+
+const PACK_STYLES = [
+  {
+    id: 'classic',
+    icon: '✨',
+    name: 'Classic Mylar Foil',
+    brand: 'POKÉMON • HQ',
+    sub: 'MYSTERY BOOSTER',
+    desc: 'Authentic crinkled metallic Mylar with fluted crimps & medallion.',
+  },
+  {
+    id: 'holo-prism',
+    icon: '🌈',
+    name: 'Holographic Prism',
+    brand: 'PRISM • HOLO',
+    sub: 'RAINBOW FOIL PACK',
+    desc: 'Diagonal rainbow holo beams & diamond prism shimmer.',
+  },
+  {
+    id: 'vintage-wotc',
+    icon: '📼',
+    name: 'Vintage 1999 WOTC',
+    brand: '1999 • CLASSIC',
+    sub: '11 ADDITIONAL CARDS',
+    desc: 'Retro gold-framed booster window, stripes & brushed brass crimps.',
+  },
+  {
+    id: 'crown-luxury',
+    icon: '👑',
+    name: 'Crown Luxury Matte',
+    brand: 'CROWN • VAULT',
+    sub: 'EDITION PRESTIGE',
+    desc: 'Matte obsidian-tinted satin foil with double gold pinstripe border.',
+  },
+  {
+    id: 'cyber-pokeball',
+    icon: '⚡',
+    name: 'Pokéball Cyber Holo',
+    brand: 'POKÉ • CYBER',
+    sub: 'ENERGY FOIL SERIES',
+    desc: 'Oversized geometric Pokéball watermark & luminous neon rim.',
+  },
+  {
+    id: 'jp-highclass',
+    icon: '🇯🇵',
+    name: 'Japanese High-Class',
+    brand: 'HIGH CLASS PACK',
+    sub: 'SHINY STAR FOIL',
+    desc: 'Vertical metallic pin-foil bars, star sparkles & silver crimps.',
+  },
+];
+
+function getCurrentPackStyleId() {
+  const cur = state.packStyle || localStorage.getItem('hq_pack_style') || 'classic';
+  return PACK_STYLES.some(s => s.id === cur) ? cur : 'classic';
+}
+
+function getPackStyleMeta(styleId) {
+  return PACK_STYLES.find(s => s.id === styleId) || PACK_STYLES[0];
+}
+
+function applyPackStyle(styleId) {
+  const valid = PACK_STYLES.some(s => s.id === styleId) ? styleId : 'classic';
+  state.packStyle = valid;
+  try { localStorage.setItem('hq_pack_style', valid); } catch {}
+}
+
+async function selectPackStyle(styleId) {
+  applyPackStyle(styleId);
+  const meta = getPackStyleMeta(styleId);
+  if (activeUser()) {
+    activeUser().pack_style = styleId;
+    try {
+      await api('/api/users/pack-style', {
+        method: 'POST',
+        body: JSON.stringify({ pack_style: styleId }),
+      });
+    } catch {}
+  }
+  if (state.tab === 'packs') renderCurrentTab();
+  openPackStyleModal();
+  toast(`Booster Pack style set to ${meta.icon} ${meta.name}!`, 'gold');
+}
+
+function openPackStyleModal() {
+  const curId = getCurrentPackStyleId();
+  const samplePack = (state.data?.packs || []).find(p => p.id === state.selectedPackId) ||
+    (state.data?.packs || [])[0] || {
+      name: 'Champion Gold',
+      price_pence: 10000,
+      icon: '👑',
+      gradient: 'linear-gradient(135deg, #78350f 0%, #d97706 50%, #fde047 100%)',
+    };
+
+  openModal(`
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:4px;">
+      <h2 style="font-family:'Space Grotesk',sans-serif;">🎴 Booster Pack Foil Styles</h2>
+      <button class="btn btn-xs" onclick="closeModal()">✕ Close</button>
+    </div>
+    <p class="muted-xs">Applies consistently across the Pack Arena carousel, 20-Pack Mystery Ring, and Foil Tear-Open stage!</p>
+
+    <div class="pack-style-grid">
+      ${PACK_STYLES.map(st => `
+        <button type="button" class="pack-style-card ${curId === st.id ? 'active' : ''}" onclick="selectPackStyle('${st.id}')">
+          <div class="pack-style-preview-wrap">
+            ${renderBoosterPackVisual(samplePack, { compact: true, styleOverride: st.id })}
+          </div>
+          <div style="font-weight:800;font-size:0.86rem;">${st.icon} ${esc(st.name)}${curId === st.id ? ' ✓' : ''}</div>
+          <div class="muted-xs" style="line-height:1.35;">${esc(st.desc)}</div>
+        </button>
+      `).join('')}
+    </div>
   `, { wide: true });
 }
 
@@ -389,7 +508,7 @@ function renderAuthScreen() {
           <div class="form-row">
             <div class="form-group">
               <label>Avatar Emoji</label>
-              <input name="avatar" value="🦊" maxlength="4" required />
+              ${renderEmojiPickerField('avatar', '🦊', 'avatars')}
             </div>
             <div class="form-group">
               <label>Accent Color</label>
@@ -508,6 +627,11 @@ async function refreshAll(preserveScroll = true) {
     } else {
       applyTheme(getCurrentThemeId());
     }
+    if (data.active_user?.pack_style) {
+      applyPackStyle(data.active_user.pack_style);
+    } else {
+      applyPackStyle(getCurrentPackStyleId());
+    }
     document.getElementById('auth-screen').classList.add('hidden');
     document.getElementById('app').classList.remove('hidden');
   } catch (err) {
@@ -562,6 +686,281 @@ function formatLongDate(isoDate) {
 function isoDateOffset(daysOffset = 0) {
   const d = new Date(Date.now() + daysOffset * 86400000);
   return d.toISOString().slice(0, 10);
+}
+
+// ============================================================================
+// REUSABLE EMOJI PICKER POPUP & INTERACTIVE MINI CALENDAR DATE PICKER
+// ============================================================================
+const EMOJI_CATEGORIES = [
+  {
+    id: 'rewards',
+    label: '🎁 Rewards',
+    emojis: [
+      '🎁', '🍕', '🛋️', '🎬', '😴', '☕', '🎮', '🍔',
+      '🍰', '🍣', '🍦', '🍺', '🍷', '🛍️', '💆', '🎟️',
+      '🎵', '📚', '🧁', '🍫', '🍿', '🛀', '💐', '💎',
+    ],
+  },
+  {
+    id: 'rooms',
+    label: '🏠 Home',
+    emojis: [
+      '🏠', '🍳', '🛋️', '🚿', '🛏️', '🧺', '🧹', '🧽',
+      '🌿', '🪴', '💻', '🚗', '🐾', '🍽️', '🗑️', '🪣',
+      '🪟', '🛠️', '📦', '🧸', '🚪', '🧴', '🧼', '🕯️',
+    ],
+  },
+  {
+    id: 'holidays',
+    label: '✈️ Travel',
+    emojis: [
+      '✈️', '🏖️', '🏕️', '🏔️', '🚗', '🎄', '🚢', '🗺️',
+      '🌴', '🎿', '🎡', '🏡', '🚂', '⛱️', '🧳', '🌅',
+      '🏝️', '⛵', '🎢', '🗼', '🗽', '🌞', '🌊', '🌅',
+    ],
+  },
+  {
+    id: 'avatars',
+    label: '🐾 Avatars',
+    emojis: [
+      '⚡', '🦊', '🦉', '🐱', '🐶', '🐼', '🦁', '🐉',
+      '🦄', '🐸', '🐧', '🐙', '🦋', '🐝', '🐢', '🦖',
+      '👾', '🤖', '🧙', '🦸', '👑', '🔥', '🌙', '👻',
+    ],
+  },
+  {
+    id: 'badges',
+    label: '🏆 Badges',
+    emojis: [
+      '🏆', '⭐', '🌟', '🏅', '🎖️', '👑', '💎', '🔥',
+      '⚡', '💧', '🍀', '🎯', '🚀', '🛡️', '🎴', '🃏',
+      '💰', '🪙', '🎉', '✨', '🤝', '🚨', '📋', '🔗',
+    ],
+  },
+];
+
+let _pickerSeq = 0;
+
+function closeAllPickers(exceptId = '') {
+  document.querySelectorAll('.picker-popover').forEach(el => {
+    if (el.id !== exceptId) el.classList.add('hidden');
+  });
+  document.querySelectorAll('.picker-trigger.open').forEach(btn => {
+    if (btn.dataset.popoverId !== exceptId) btn.classList.remove('open');
+  });
+}
+
+function renderEmojiPickerField(name, currentValue = '🎁', defaultCategory = 'rewards') {
+  const uid = `ep_${++_pickerSeq}`;
+  const val = currentValue || '🎁';
+  const cat = EMOJI_CATEGORIES.find(c => c.id === defaultCategory) || EMOJI_CATEGORIES[0];
+  return `
+    <div class="picker-field" data-picker-root="${uid}">
+      <input type="hidden" id="${uid}_input" name="${esc(name)}" value="${esc(val)}" />
+      <button type="button" class="picker-trigger" id="${uid}_btn" data-popover-id="${uid}_pop"
+              onclick="toggleEmojiPicker('${uid}', '${cat.id}')">
+        <span class="picker-trigger-left">
+          <span id="${uid}_preview" style="font-size:1.25rem;line-height:1;">${esc(val)}</span>
+          <span class="muted-xs">Pick Emoji</span>
+        </span>
+        <span class="picker-caret">▾</span>
+      </button>
+      <div class="picker-popover hidden" id="${uid}_pop" data-active-cat="${cat.id}"></div>
+    </div>`;
+}
+
+function renderEmojiPopoverContent(uid, catId) {
+  const pop = document.getElementById(`${uid}_pop`);
+  const inp = document.getElementById(`${uid}_input`);
+  if (!pop || !inp) return;
+  const curVal = inp.value;
+  const cat = EMOJI_CATEGORIES.find(c => c.id === catId) || EMOJI_CATEGORIES[0];
+  pop.dataset.activeCat = cat.id;
+
+  pop.innerHTML = `
+    <div class="emoji-cat-tabs">
+      ${EMOJI_CATEGORIES.map(
+        c => `<button type="button" class="emoji-cat-tab ${c.id === cat.id ? 'active' : ''}"
+                      onclick="renderEmojiPopoverContent('${uid}', '${c.id}')">${c.label}</button>`
+      ).join('')}
+    </div>
+    <div class="emoji-grid">
+      ${cat.emojis
+        .map(
+          em => `<button type="button" class="emoji-opt-btn ${curVal === em ? 'selected' : ''}"
+                         onclick="pickEmojiOption('${uid}', '${em}')">${em}</button>`
+        )
+        .join('')}
+    </div>`;
+}
+
+function toggleEmojiPicker(uid, defaultCat = 'rewards') {
+  const pop = document.getElementById(`${uid}_pop`);
+  const btn = document.getElementById(`${uid}_btn`);
+  if (!pop || !btn) return;
+  const wasHidden = pop.classList.contains('hidden');
+  closeAllPickers(wasHidden ? `${uid}_pop` : '');
+  if (wasHidden) {
+    renderEmojiPopoverContent(uid, pop.dataset.activeCat || defaultCat);
+    pop.classList.remove('hidden');
+    btn.classList.add('open');
+  } else {
+    pop.classList.add('hidden');
+    btn.classList.remove('open');
+  }
+}
+
+function pickEmojiOption(uid, emoji) {
+  const inp = document.getElementById(`${uid}_input`);
+  const prev = document.getElementById(`${uid}_preview`);
+  if (inp) inp.value = emoji;
+  if (prev) prev.textContent = emoji;
+  closeAllPickers();
+}
+
+// === INTERACTIVE MINI CALENDAR DATE PICKER ===
+function renderDatePickerField({
+  name,
+  id = '',
+  value = '',
+  min = '',
+  required = false,
+  placeholder = 'Pick a date...',
+  onChange = '',
+} = {}) {
+  const uid = id || `dp_${++_pickerSeq}`;
+  const displayLabel = value ? formatFriendlyDate(value) : placeholder;
+  const viewMonth = (value || min || isoDateOffset(0)).slice(0, 7);
+  return `
+    <div class="picker-field" id="${uid}_wrap" data-picker-root="${uid}">
+      <input type="hidden" id="${uid}" name="${esc(name)}" value="${esc(value)}"
+             data-min="${esc(min)}" data-required="${required ? '1' : '0'}"
+             data-placeholder="${esc(placeholder)}" data-onchange="${esc(onChange)}" />
+      <button type="button" class="picker-trigger" id="${uid}_btn" data-popover-id="${uid}_pop"
+              onclick="toggleDatePicker('${uid}')">
+        <span class="picker-trigger-left">
+          <span>📅</span>
+          <span id="${uid}_label" class="${value ? '' : 'muted'}">${esc(displayLabel)}</span>
+        </span>
+        <span class="picker-caret">▾</span>
+      </button>
+      <div class="picker-popover hidden" id="${uid}_pop" data-view-month="${esc(viewMonth)}"></div>
+    </div>`;
+}
+
+function renderMiniCalendarContent(uid, monthKey) {
+  const pop = document.getElementById(`${uid}_pop`);
+  const inp = document.getElementById(uid);
+  if (!pop || !inp) return;
+
+  const today = isoDateOffset(0);
+  const selected = inp.value || '';
+  const minDate = inp.dataset.min || '';
+  const isReq = inp.dataset.required === '1';
+
+  const safeMonth = /^\d{4}-\d{2}$/.test(monthKey) ? monthKey : (selected || minDate || today).slice(0, 7);
+  pop.dataset.viewMonth = safeMonth;
+
+  const [y, m] = safeMonth.split('-').map(Number);
+  const firstDay = new Date(Date.UTC(y, m - 1, 1));
+  const nextMonth = new Date(Date.UTC(y, m, 1));
+  const daysInMonth = Math.round((nextMonth.getTime() - firstDay.getTime()) / 86400000);
+  const startOffset = (firstDay.getUTCDay() + 6) % 7; // Mon = 0
+  const label = firstDay.toLocaleString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+
+  const wds = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
+  let cells = '';
+  for (let i = 0; i < startOffset; i++) cells += `<div></div>`;
+  for (let day = 1; day <= daysInMonth; day++) {
+    const ds = `${safeMonth}-${String(day).padStart(2, '0')}`;
+    const isDisabled = Boolean(minDate && ds < minDate);
+    const isToday = ds === today;
+    const isSelected = ds === selected;
+    cells += `
+      <button type="button"
+              class="mini-cal-day ${isToday ? 'is-today' : ''} ${isSelected ? 'is-selected' : ''}"
+              ${isDisabled ? 'disabled' : `onclick="pickMiniCalDate('${uid}', '${ds}')"`}>
+        ${day}
+      </button>`;
+  }
+
+  const canPickToday = !minDate || today >= minDate;
+  pop.innerHTML = `
+    <div class="mini-cal-head">
+      <button type="button" class="btn btn-xs" onclick="shiftMiniCalMonth('${uid}', -1)">‹</button>
+      <span class="mini-cal-title">${esc(label)}</span>
+      <button type="button" class="btn btn-xs" onclick="shiftMiniCalMonth('${uid}', 1)">›</button>
+    </div>
+    <div class="mini-cal-weekdays">
+      ${wds.map(w => `<div class="mini-cal-wd">${w}</div>`).join('')}
+    </div>
+    <div class="mini-cal-grid">${cells}</div>
+    <div class="mini-cal-footer">
+      ${canPickToday ? `<button type="button" class="btn btn-xs" onclick="pickMiniCalDate('${uid}', '${today}')">Today</button>` : '<span></span>'}
+      ${!isReq ? `<button type="button" class="btn btn-xs" onclick="pickMiniCalDate('${uid}', '')">Clear</button>` : `<button type="button" class="btn btn-xs" onclick="closeAllPickers()">Close</button>`}
+    </div>`;
+}
+
+function toggleDatePicker(uid, forceOpen = false) {
+  const pop = document.getElementById(`${uid}_pop`);
+  const btn = document.getElementById(`${uid}_btn`);
+  const inp = document.getElementById(uid);
+  if (!pop || !btn || !inp) return;
+  const shouldOpen = forceOpen || pop.classList.contains('hidden');
+  closeAllPickers(shouldOpen ? `${uid}_pop` : '');
+  if (shouldOpen) {
+    const targetMonth = (inp.value || inp.dataset.min || isoDateOffset(0)).slice(0, 7);
+    renderMiniCalendarContent(uid, targetMonth);
+    pop.classList.remove('hidden');
+    btn.classList.add('open');
+  } else {
+    pop.classList.add('hidden');
+    btn.classList.remove('open');
+  }
+}
+
+function shiftMiniCalMonth(uid, delta) {
+  const pop = document.getElementById(`${uid}_pop`);
+  if (!pop) return;
+  const [y, m] = (pop.dataset.viewMonth || isoDateOffset(0).slice(0, 7)).split('-').map(Number);
+  const d = new Date(Date.UTC(y, (m - 1) + delta, 1));
+  const nextKey = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+  renderMiniCalendarContent(uid, nextKey);
+}
+
+function setDatePickerValue(uid, isoDate) {
+  const inp = document.getElementById(uid);
+  const lbl = document.getElementById(`${uid}_label`);
+  if (!inp) return;
+  inp.value = isoDate || '';
+  if (lbl) {
+    if (isoDate) {
+      lbl.textContent = formatFriendlyDate(isoDate);
+      lbl.classList.remove('muted');
+    } else {
+      lbl.textContent = inp.dataset.placeholder || 'Pick a date...';
+      lbl.classList.add('muted');
+    }
+  }
+}
+
+function setDatePickerMin(uid, minIso) {
+  const inp = document.getElementById(uid);
+  if (!inp) return;
+  inp.dataset.min = minIso || '';
+  if (minIso && inp.value && inp.value < minIso) {
+    setDatePickerValue(uid, minIso);
+  }
+}
+
+function pickMiniCalDate(uid, isoDate) {
+  setDatePickerValue(uid, isoDate);
+  closeAllPickers();
+  const inp = document.getElementById(uid);
+  const cb = inp?.dataset?.onchange;
+  if (cb && typeof window[cb] === 'function') {
+    window[cb](isoDate);
+  }
 }
 
 async function fetchVault() {
@@ -1414,15 +1813,7 @@ function openHolidayModal(prefillStart = '') {
         </div>
         <div class="form-group">
           <label>Icon</label>
-          <select name="icon">
-            <option value="✈️">✈️ Flight / Holiday</option>
-            <option value="🏖️">🏖️ Beach Trip</option>
-            <option value="🏕️">🏕️ Camping</option>
-            <option value="🏔️">🏔️ Mountains / Ski</option>
-            <option value="🚗">🚗 Road Trip</option>
-            <option value="🎄">🎄 Family Visit</option>
-            <option value="🚢">🚢 Cruise</option>
-          </select>
+          ${renderEmojiPickerField('icon', '✈️', 'holidays')}
         </div>
       </div>
       <div class="form-group">
@@ -1435,11 +1826,11 @@ function openHolidayModal(prefillStart = '') {
       <div class="form-row">
         <div class="form-group">
           <label>Departure Date (Inclusive) *</label>
-          <input id="holiday-start-input" name="start_date" type="date" value="${esc(startDef)}" required onchange="syncHolidayEndMin()" />
+          ${renderDatePickerField({ name: 'start_date', id: 'holiday-start-input', value: startDef, required: true, onChange: 'syncHolidayEndMin' })}
         </div>
         <div class="form-group">
           <label>Return Date (Last Away Day) *</label>
-          <input id="holiday-end-input" name="end_date" type="date" min="${esc(startDef)}" value="${esc(endDef)}" required />
+          ${renderDatePickerField({ name: 'end_date', id: 'holiday-end-input', value: endDef, min: startDef, required: true })}
         </div>
       </div>
       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
@@ -1452,10 +1843,8 @@ function openHolidayModal(prefillStart = '') {
 
 function syncHolidayEndMin() {
   const s = document.getElementById('holiday-start-input');
-  const e = document.getElementById('holiday-end-input');
-  if (!s || !e) return;
-  e.min = s.value;
-  if (e.value < s.value) e.value = s.value;
+  if (!s || !s.value) return;
+  setDatePickerMin('holiday-end-input', s.value);
 }
 
 async function submitNewHoliday(e) {
@@ -1505,23 +1894,26 @@ async function deleteHoliday(id) {
 // ============================================================================
 // TAB 2: PACK ARENA (CROWNCARDS STYLE — CRINKLED FOIL BOOSTERS + DETAIL PAGE)
 // ============================================================================
-function renderBoosterPackVisual(pack, { showSelectedBadge = false, compact = false, idAttr = '' } = {}) {
+function renderBoosterPackVisual(pack, { showSelectedBadge = false, compact = false, idAttr = '', styleOverride = '' } = {}) {
+  const styleId = styleOverride || getCurrentPackStyleId();
+  const stMeta = getPackStyleMeta(styleId);
   return `
-    <div ${idAttr ? `id="${idAttr}"` : ''} class="booster-pack" style="background:${pack.gradient};">
+    <div ${idAttr ? `id="${idAttr}"` : ''} class="booster-pack pack-style-${esc(styleId)}" style="background:${pack.gradient};">
       <div class="booster-crimp"></div>
       <div class="booster-pillow"></div>
+      <div class="booster-style-layer"></div>
       <div class="booster-crinkle"></div>
       <div class="booster-glare"></div>
       <div class="booster-content">
         ${
           showSelectedBadge
             ? `<span class="carousel-pack-selected-badge" style="visibility:hidden;">✓ Selected</span>`
-            : `<span class="booster-brand-bar">POKÉMON • HQ</span>`
+            : `<span class="booster-brand-bar">${esc(stMeta.brand)}</span>`
         }
         <div class="booster-medallion">${pack.icon}</div>
         <div>
-          <div class="booster-pack-name" style="${compact ? 'font-size:0.84rem;' : ''}">${esc(pack.name)}</div>
-          <div class="booster-pack-sub" style="margin-top:3px;">${compact ? gbp(pack.price_pence) : 'MYSTERY BOOSTER'}</div>
+          <div class="booster-pack-name" style="${compact ? 'font-size:0.8rem;' : ''}">${esc(pack.name)}</div>
+          <div class="booster-pack-sub" style="margin-top:3px;">${compact ? gbp(pack.price_pence) : esc(stMeta.sub)}</div>
         </div>
         ${
           compact
@@ -1822,6 +2214,9 @@ function renderArenaControlsInner() {
       </button>
       <button id="toggle-odds-btn" class="btn btn-xs ${state.showOddsPanel ? 'btn-gold' : ''}" onclick="toggleOddsDrawer()">
         📊 ${state.showOddsPanel ? 'Hide Odds' : 'View Odds'}
+      </button>
+      <button class="btn btn-xs" onclick="openPackStyleModal()" title="Switch Booster Pack foil mockup style">
+        🎨 Pack Style
       </button>
       ${isAdmin() ? `<button class="btn btn-xs" onclick="switchTab('admin')">⚙️ Edit Packs</button>` : ''}
     </div>
@@ -2947,9 +3342,9 @@ function renderAdminOddsTab() {
         return `
           <div class="odds-editor-grid">
             <span class="band-pill band-bg-${b.id}">${b.label}</span>
-            <input type="number" step="0.1" min="0" max="100" name="w_${b.id}" value="${w}" oninput="recalcOddsTotal('${v.id}', this.form)" />
-            <input type="number" step="0.05" min="0.05" name="min_${b.id}" value="${m.minMult}" />
-            <input type="number" step="0.05" min="0.1" name="max_${b.id}" value="${m.maxMult}" />
+            <input type="number" step="any" min="0" max="100" name="w_${b.id}" value="${w}" oninput="recalcOddsTotal('${v.id}', this.form)" />
+            <input type="number" step="any" min="0.01" name="min_${b.id}" value="${m.minMult}" />
+            <input type="number" step="any" min="0.01" name="max_${b.id}" value="${m.maxMult}" />
           </div>`;
       }).join('');
 
@@ -3199,7 +3594,7 @@ function openEditMonthlyTemplateModal(id) {
         </div>
         <div class="form-group">
           <label>Icon Emoji</label>
-          <input name="icon" value="${esc(t.icon)}" maxlength="4" required />
+          ${renderEmojiPickerField('icon', t.icon, 'badges')}
         </div>
       </div>
       <div class="form-group">
@@ -3230,7 +3625,7 @@ function openEditMonthlyTemplateModal(id) {
       <div class="form-row">
         <div class="form-group">
           <label>Reward Coins Each (£)</label>
-          <input name="reward_gbp" type="number" step="0.10" min="0" value="${(t.reward_coins_pence / 100).toFixed(2)}" required />
+          <input name="reward_gbp" type="number" step="0.01" min="0" value="${(t.reward_coins_pence / 100).toFixed(2)}" required />
         </div>
         <div class="form-group">
           <label>Free 80p Packs Each</label>
@@ -3325,7 +3720,7 @@ function openEditAchievementModal(id) {
         </div>
         <div class="form-group">
           <label>Badge Emoji</label>
-          <input name="icon" value="${esc(a.icon)}" maxlength="4" required />
+          ${renderEmojiPickerField('icon', a.icon, 'badges')}
         </div>
       </div>
       <div class="form-group">
@@ -3352,7 +3747,7 @@ function openEditAchievementModal(id) {
         </div>
         <div class="form-group">
           <label>Coin Bonus (£ GBP)</label>
-          <input name="reward_gbp" type="number" step="0.05" min="0" value="${(a.reward_pence / 100).toFixed(2)}" required />
+          <input name="reward_gbp" type="number" step="0.01" min="0" value="${(a.reward_pence / 100).toFixed(2)}" required />
         </div>
       </div>
       <div class="form-group">
@@ -4259,6 +4654,8 @@ function enterTearStage() {
   if (!c || c.selectedIndices.length !== c.count || c.luckySpinning) return;
   stopCarouselAnimations();
   const { pack, count } = c;
+  const styleId = getCurrentPackStyleId();
+  const stMeta = getPackStyleMeta(styleId);
 
   state.modalLocked = true; // prevent accidental dismiss mid-tear
 
@@ -4272,26 +4669,36 @@ function enterTearStage() {
         ${count > 1 ? `${count}x ` : ''}${esc(pack.name)}
       </h2>
       <div id="tear-instruction" class="muted-xs" style="margin-top:4px;">
-        Swipe across or click the top foil strip to tear open!
+        Swipe across or click the top serrated foil crimp to tear open!
       </div>
 
       <div id="rarity-burst-ring" class="rarity-burst-ring"></div>
 
-      <div class="tear-pack-wrapper">
-        <div id="tear-top-strip" class="tear-top-strip" style="background:${pack.gradient};">
-          <div class="booster-crinkle" style="opacity:0.35;"></div>
-          <span style="position:relative;z-index:3;">✂️ TEAR OPEN ➔</span>
-          <div id="tear-progress-bar" class="tear-progress-bar"></div>
-        </div>
-        <div id="tear-pack-body" class="tear-pack-body" style="background:${pack.gradient};">
+      <div class="tear-pack-wrapper is-booster-tear pack-style-${esc(styleId)}">
+        <div id="tear-top-strip" class="tear-top-strip is-booster-top" style="background:${pack.gradient};">
+          <div class="booster-crimp"></div>
           <div class="booster-pillow"></div>
+          <div class="booster-style-layer"></div>
           <div class="booster-crinkle"></div>
           <div class="booster-glare"></div>
-          <div class="booster-medallion" style="position:relative;z-index:5;width:82px;height:82px;font-size:2.9rem;">${pack.icon}</div>
-          <div style="position:relative;z-index:5;font-family:'Space Grotesk',sans-serif;font-weight:800;font-size:1.15rem;text-shadow:0 2px 10px rgba(0,0,0,0.85);">
-            ${esc(pack.name)}
+          <div class="tear-strip-label">✂️ TEAR OPEN ➔</div>
+          <div id="tear-progress-bar" class="tear-progress-bar"></div>
+        </div>
+        <div id="tear-pack-body" class="tear-pack-body is-booster-body" style="background:${pack.gradient};">
+          <div class="booster-pillow"></div>
+          <div class="booster-style-layer"></div>
+          <div class="booster-crinkle"></div>
+          <div class="booster-glare"></div>
+          <div class="booster-content" style="padding:14px 12px 12px;">
+            <span class="booster-brand-bar">${esc(stMeta.brand)}</span>
+            <div class="booster-medallion" style="width:80px;height:80px;font-size:2.8rem;">${pack.icon}</div>
+            <div>
+              <div class="booster-pack-name" style="font-size:1.15rem;">${esc(pack.name)}</div>
+              <div class="booster-pack-sub" style="margin-top:3px;">${esc(stMeta.sub)}</div>
+            </div>
+            <span class="pack-price-badge" style="font-size:0.88rem;padding:4px 12px;">${gbp(pack.price_pence)}</span>
           </div>
-          <div style="position:relative;z-index:5;" class="pack-price-badge">${gbp(pack.price_pence)}</div>
+          <div class="booster-crimp is-bottom"></div>
         </div>
       </div>
 
@@ -4771,7 +5178,9 @@ function openRedeemModal(rewardId) {
           <button type="button" class="redeem-when-btn" data-when="custom" onclick="setRedeemWhenMode('custom', '')">Pick Date</button>
           <button type="button" class="redeem-when-btn" data-when="later" onclick="setRedeemWhenMode('later', '')">Save Later</button>
         </div>
-        <input id="redeem-date-input" name="scheduled_date" type="date" min="${today}" value="${today}" required />
+        <div id="redeem-date-picker-container">
+          ${renderDatePickerField({ name: 'scheduled_date', id: 'redeem-date-input', value: today, min: today, required: true })}
+        </div>
         <div id="redeem-later-hint" class="muted-xs hidden" style="margin-top:5px;">
           📦 Saved in your Reward Passes — you can choose the date whenever you're ready to activate it!
         </div>
@@ -4790,23 +5199,26 @@ function openRedeemModal(rewardId) {
 
 function setRedeemWhenMode(mode, presetDate) {
   const modeInput = document.getElementById('redeem-mode-input');
-  const dateInput = document.getElementById('redeem-date-input');
+  const pickerBox = document.getElementById('redeem-date-picker-container');
   const laterHint = document.getElementById('redeem-later-hint');
   if (modeInput) modeInput.value = mode;
   document.querySelectorAll('.redeem-when-btn').forEach(b => {
     b.classList.toggle('active', b.dataset.when === mode);
   });
-  if (!dateInput) return;
+  if (!pickerBox) return;
   if (mode === 'later') {
-    dateInput.classList.add('hidden');
-    dateInput.required = false;
+    pickerBox.classList.add('hidden');
+    closeAllPickers();
     if (laterHint) laterHint.classList.remove('hidden');
   } else {
-    dateInput.classList.remove('hidden');
-    dateInput.required = true;
+    pickerBox.classList.remove('hidden');
     if (laterHint) laterHint.classList.add('hidden');
-    if (presetDate) dateInput.value = presetDate;
-    else if (mode === 'custom') dateInput.focus();
+    if (presetDate) {
+      setDatePickerValue('redeem-date-input', presetDate);
+      closeAllPickers();
+    } else if (mode === 'custom') {
+      toggleDatePicker('redeem-date-input', true);
+    }
   }
 }
 
@@ -4859,7 +5271,7 @@ function openScheduleRedemptionModal(redemptionId) {
     <form onsubmit="submitScheduleRedemption(event, ${redemptionId})">
       <div class="form-group">
         <label>Date to Use Reward</label>
-        <input name="scheduled_date" type="date" min="${today}" value="${esc(currentVal)}" required />
+        ${renderDatePickerField({ name: 'scheduled_date', id: 'reschedule-date-input', value: currentVal, min: today, required: true })}
       </div>
       <div style="display:flex;justify-content:flex-end;gap:8px;">
         <button type="button" class="btn" onclick="closeModal()">Cancel</button>
@@ -4910,7 +5322,7 @@ function openAddShopRewardModal() {
         </div>
         <div class="form-group">
           <label>Emoji Icon</label>
-          <input name="icon" value="🍕" maxlength="4" required />
+          ${renderEmojiPickerField('icon', '🍕', 'rewards')}
         </div>
       </div>
       <div class="form-group">
@@ -4919,7 +5331,7 @@ function openAddShopRewardModal() {
       </div>
       <div class="form-group">
         <label>Cost (£ GBP)</label>
-        <input name="cost_gbp" type="number" step="0.50" min="0.10" value="15.00" required />
+        <input name="cost_gbp" type="number" step="0.01" min="0.01" value="5.00" required />
       </div>
       <div class="form-group">
         <label style="display:flex;align-items:center;gap:8px;cursor:pointer;color:var(--text);">
@@ -4970,7 +5382,7 @@ function openEditShopRewardModal(id) {
         </div>
         <div class="form-group">
           <label>Emoji Icon</label>
-          <input name="icon" value="${esc(rw.icon)}" maxlength="4" required />
+          ${renderEmojiPickerField('icon', rw.icon, 'rewards')}
         </div>
       </div>
       <div class="form-group">
@@ -4980,7 +5392,7 @@ function openEditShopRewardModal(id) {
       <div class="form-row">
         <div class="form-group">
           <label>Cost (£ GBP)</label>
-          <input name="cost_gbp" type="number" step="0.50" min="0.10" value="${(rw.cost_pence / 100).toFixed(2)}" required />
+          <input name="cost_gbp" type="number" step="0.01" min="0.01" value="${(rw.cost_pence / 100).toFixed(2)}" required />
         </div>
         <div class="form-group">
           <label>Active in Shop</label>
@@ -5100,7 +5512,7 @@ function openEditPackModal(packId) {
         </div>
         <div class="form-group">
           <label>Price (£ GBP)</label>
-          <input name="price_gbp" type="number" step="0.10" min="0.10" value="${(p.price_pence / 100).toFixed(2)}" required />
+          <input name="price_gbp" type="number" step="0.01" min="0.01" value="${(p.price_pence / 100).toFixed(2)}" required />
         </div>
       </div>
       <div class="form-group">
@@ -5110,7 +5522,7 @@ function openEditPackModal(packId) {
       <div class="form-row">
         <div class="form-group">
           <label>Emoji Icon</label>
-          <input name="icon" value="${esc(p.icon)}" maxlength="4" />
+          ${renderEmojiPickerField('icon', p.icon, 'badges')}
         </div>
         <div class="form-group">
           <label>Featured Tagline</label>
@@ -5263,7 +5675,7 @@ function openCreatePackModal() {
         </div>
         <div class="form-group">
           <label>Price (£ GBP)</label>
-          <input name="price_gbp" type="number" step="0.10" min="0.10" value="15.00" required />
+          <input name="price_gbp" type="number" step="0.01" min="0.01" value="15.00" required />
         </div>
       </div>
       <div class="form-group">
@@ -5273,7 +5685,7 @@ function openCreatePackModal() {
       <div class="form-row">
         <div class="form-group">
           <label>Emoji Icon</label>
-          <input name="icon" value="🌟" maxlength="4" />
+          ${renderEmojiPickerField('icon', '🌟', 'badges')}
         </div>
         <div class="form-group">
           <label>Accent Color</label>
@@ -5654,7 +6066,7 @@ function openEditChoreModal(choreId) {
       <div class="form-row">
         <div class="form-group">
           <label>Reward (£ GBP)</label>
-          <input name="reward_gbp" type="number" step="0.05" min="0.10" value="${(chore.reward_pence / 100).toFixed(2)}" required />
+          <input name="reward_gbp" type="number" step="0.01" min="0.01" value="${(chore.reward_pence / 100).toFixed(2)}" required />
         </div>
         <div class="form-group">
           <label>XP Reward</label>
@@ -5736,7 +6148,7 @@ function openAddChoreModal(defaultRoomId = null) {
       <div class="form-row">
         <div class="form-group">
           <label>Reward (£ GBP)</label>
-          <input name="reward_gbp" type="number" step="0.10" min="0.10" value="1.20" required />
+          <input name="reward_gbp" type="number" step="0.01" min="0.01" value="1.20" required />
         </div>
         <div class="form-group">
           <label>XP Reward</label>
@@ -5807,13 +6219,13 @@ function openAddTodoModal() {
         </div>
         <div class="form-group">
           <label>Due Date (optional — shows on Calendar)</label>
-          <input name="due_date" type="date" />
+          ${renderDatePickerField({ name: 'due_date', id: 'todo-due-date-input', value: '', placeholder: 'Optional due date...' })}
         </div>
       </div>
       <div class="form-row">
         <div class="form-group">
           <label>Reward (£ GBP)</label>
-          <input name="reward_gbp" type="number" step="0.10" min="0.10" value="1.50" required />
+          <input name="reward_gbp" type="number" step="0.01" min="0.01" value="1.50" required />
         </div>
         <div class="form-group">
           <label>XP Reward</label>
@@ -5862,7 +6274,7 @@ function openAddRoomModal() {
         </div>
         <div class="form-group">
           <label>Emoji Icon</label>
-          <input name="icon" value="🌿" maxlength="4" required />
+          ${renderEmojiPickerField('icon', '🌿', 'rooms')}
         </div>
       </div>
       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
@@ -5920,11 +6332,11 @@ function openAddUserModal() {
       <div class="form-row">
         <div class="form-group">
           <label>Avatar Emoji</label>
-          <input name="avatar" value="🦊" maxlength="4" required />
+          ${renderEmojiPickerField('avatar', '🦊', 'avatars')}
         </div>
         <div class="form-group">
           <label>Starting Coins (£ GBP)</label>
-          <input name="coins_gbp" type="number" step="0.20" min="0" value="2.40" />
+          <input name="coins_gbp" type="number" step="0.01" min="0" value="2.40" />
         </div>
       </div>
       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
@@ -5981,11 +6393,11 @@ function openEditUserModal(userId) {
       <div class="form-row">
         <div class="form-group">
           <label>Avatar Emoji</label>
-          <input name="avatar" value="${esc(usr.avatar)}" maxlength="4" required />
+          ${renderEmojiPickerField('avatar', usr.avatar, 'avatars')}
         </div>
         <div class="form-group">
           <label>Coin Balance (£ GBP)</label>
-          <input name="coins_gbp" type="number" step="0.10" min="0" value="${(usr.coins_pence / 100).toFixed(2)}" required />
+          <input name="coins_gbp" type="number" step="0.01" min="0" value="${(usr.coins_pence / 100).toFixed(2)}" required />
         </div>
       </div>
       <div class="form-group">
