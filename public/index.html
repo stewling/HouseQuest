@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=41" />
+  <link rel="stylesheet" href="/styles.css?v=42" />
   <script>
     (function(){
       try {
@@ -64,7 +64,7 @@
           <span class="theme-trigger-label">Theme</span>
         </button>
 
-        <button id="account-pill" class="account-pill" onclick="openAccountModal()" title="Account & Password Settings">
+        <button id="account-pill" class="account-pill" onclick="openAccountModal()" title="Profile, Theme, Pack Style &amp; Password Settings">
           <span id="account-avatar">⚡</span>
           <span id="account-name">Account</span>
           <span id="account-role-tag" class="role-tag hidden">ADMIN</span>
@@ -137,7 +137,7 @@
 
         <div class="drawer-mobile-footer">
           <button class="btn btn-sm" style="width:100%;" onclick="closeMobileNav(); openThemeModal()">🎨 Themes</button>
-          <button class="btn btn-sm" style="width:100%;" onclick="closeMobileNav(); openAccountModal()">🔐 Account &amp; Password</button>
+          <button class="btn btn-sm" style="width:100%;" onclick="closeMobileNav(); openAccountModal()">👤 Profile &amp; Preferences</button>
           <button class="btn btn-danger btn-sm" style="width:100%;" onclick="logout()">Sign Out</button>
         </div>
       </nav>
@@ -158,6 +158,6 @@
   <!-- Toast Container -->
   <div id="toast-root" class="toast-root"></div>
 
-  <script src="/app.js?v=41"></script>
+  <script src="/app.js?v=42"></script>
 </body>
 </html>

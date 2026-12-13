@@ -6239,30 +6239,117 @@ function closeModal() {
 
 function openAccountModal() {
   const u = activeUser();
+  if (!u) return;
+  const curTheme = getCurrentThemeId();
+  const curPackStyle = getCurrentPackStyleId();
+  const generalThemes = THEMES.filter(t => t.group === 'general');
+  const pkmThemes = THEMES.filter(t => t.group === 'pokemon');
+
   openModal(`
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-      <h2 style="font-family:'Space Grotesk',sans-serif;">${esc(u.avatar)} Account: ${esc(u.name)} (@${esc(u.username)})</h2>
+      <h2 style="font-family:'Space Grotesk',sans-serif;">${esc(u.avatar)} ${esc(u.name)} <span class="muted-xs" style="font-weight:600;">(@${esc(u.username)})</span></h2>
       <button class="btn btn-xs" onclick="closeModal()">✕</button>
     </div>
 
-    <form onsubmit="submitChangePassword(event)" style="margin-bottom:16px;">
-      <h3 style="font-size:0.95rem;margin-bottom:10px;">🔐 Change Your Password</h3>
-      <div class="form-group">
-        <label>Current Password</label>
-        <input name="current_password" type="password" required />
+    <form onsubmit="submitMyProfile(event)" style="margin-bottom:16px;">
+      <h3 style="font-size:0.95rem;margin-bottom:10px;">👤 Profile &amp; Defaults</h3>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Display Name</label>
+          <input name="name" value="${esc(u.name)}" maxlength="32" required />
+        </div>
+        <div class="form-group">
+          <label>Account Emoji</label>
+          ${renderEmojiPickerField('avatar', u.avatar || '⚡', 'avatars')}
+        </div>
       </div>
-      <div class="form-group">
-        <label>New Password (min 4 chars)</label>
-        <input name="new_password" type="password" minlength="4" required />
+
+      <div class="form-row">
+        <div class="form-group">
+          <label style="display:flex;justify-content:space-between;align-items:center;">
+            <span>Default App Theme</span>
+            <button type="button" class="btn btn-xs" style="padding:2px 6px;font-size:0.68rem;" onclick="openThemeModal()">Swatches</button>
+          </label>
+          <select name="theme" onchange="applyTheme(this.value)">
+            <optgroup label="General Themes">
+              ${generalThemes.map(t => `<option value="${t.id}" ${curTheme === t.id ? 'selected' : ''}>${t.icon} ${esc(t.name)} (${t.mode})</option>`).join('')}
+            </optgroup>
+            <optgroup label="Pokémon Themes">
+              ${pkmThemes.map(t => `<option value="${t.id}" ${curTheme === t.id ? 'selected' : ''}>${t.icon} ${esc(t.name)} (${t.mode})</option>`).join('')}
+            </optgroup>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label style="display:flex;justify-content:space-between;align-items:center;">
+            <span>Default Pack Theme</span>
+            <button type="button" class="btn btn-xs" style="padding:2px 6px;font-size:0.68rem;" onclick="openPackStyleModal()">Preview</button>
+          </label>
+          <select name="pack_style">
+            ${PACK_STYLES.map(st => `<option value="${st.id}" ${curPackStyle === st.id ? 'selected' : ''}>${st.icon} ${esc(st.name)}${st.id === 'classic' ? ' (Default)' : ''}</option>`).join('')}
+          </select>
+        </div>
       </div>
-      <button type="submit" class="btn btn-gold btn-sm">Update Password</button>
+
+      <button type="submit" class="btn btn-primary btn-sm">💾 Save Profile &amp; Preferences</button>
     </form>
+
+    <details style="border-top:1px solid var(--border);padding-top:12px;margin-bottom:14px;" ${u.must_change_password ? 'open' : ''}>
+      <summary style="cursor:pointer;font-weight:800;font-size:0.92rem;list-style:none;display:flex;align-items:center;justify-content:space-between;">
+        <span>🔐 Change Password</span>
+        <span class="muted-xs">Click to expand</span>
+      </summary>
+      <form onsubmit="submitChangePassword(event)" style="margin-top:12px;">
+        <div class="form-row">
+          <div class="form-group">
+            <label>Current Password</label>
+            <input name="current_password" type="password" required />
+          </div>
+          <div class="form-group">
+            <label>New Password (min 4 chars)</label>
+            <input name="new_password" type="password" minlength="4" required />
+          </div>
+        </div>
+        <button type="submit" class="btn btn-gold btn-sm">Update Password</button>
+      </form>
+    </details>
 
     <div style="border-top:1px solid var(--border);padding-top:14px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;">
       <button class="btn btn-sm" onclick="logoutOtherDevices()">Sign Out Other Devices</button>
       <button class="btn btn-danger btn-sm" onclick="logout()">Sign Out Here</button>
     </div>
   `);
+}
+
+async function submitMyProfile(e) {
+  e.preventDefault();
+  const u = activeUser();
+  if (!u) return;
+  const fd = new FormData(e.target);
+  const name = String(fd.get('name') || '').trim();
+  const avatar = String(fd.get('avatar') || u.avatar || '⚡').trim();
+  const theme = String(fd.get('theme') || getCurrentThemeId());
+  const packStyle = String(fd.get('pack_style') || getCurrentPackStyleId());
+  if (!name) return toast('Display name is required', 'error');
+
+  try {
+    await api(`/api/users/${u.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        name,
+        avatar,
+        theme,
+        pack_style: packStyle,
+      }),
+    });
+    applyTheme(theme);
+    applyPackStyle(packStyle);
+    closeModal();
+    toast(`Profile updated! ${avatar} ${name}`, 'gold');
+    await refreshAll();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
 }
 
 async function submitChangePassword(e) {

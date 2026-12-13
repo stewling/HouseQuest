@@ -1352,9 +1352,20 @@ async function handleApi(req, res, urlObj) {
       if (!existing) return json(res, 404, { error: 'User not found' });
 
       const body = await readJsonBody(req);
-      const name = body.name ? String(body.name).trim().slice(0, 32) : existing.name;
-      const avatar = body.avatar ? String(body.avatar).slice(0, 8) : existing.avatar;
+      const name = body.name !== undefined ? String(body.name).trim().slice(0, 32) : existing.name;
+      if (!name) return json(res, 400, { error: 'Display name is required' });
+      const avatar = body.avatar !== undefined ? (String(body.avatar).trim().slice(0, 8) || existing.avatar || '⚡') : existing.avatar;
       const color = body.color ? String(body.color).slice(0, 20) : existing.color;
+      const allowedThemes = [
+        'vault-dark', 'daylight', 'nordic-mint', 'midnight-dracula',
+        'charizard-flame', 'pikachu-volt', 'umbreon-moon', 'gengar-phantom',
+      ];
+      const allowedPackStyles = [
+        'classic', 'holo-prism', 'vintage-wotc', 'crown-luxury',
+        'cyber-pokeball', 'jp-highclass', 'pop-arcade', 'tribal-flame',
+      ];
+      const theme = body.theme !== undefined && allowedThemes.includes(body.theme) ? body.theme : (existing.theme || 'vault-dark');
+      const packStyle = body.pack_style !== undefined && allowedPackStyles.includes(body.pack_style) ? body.pack_style : (existing.pack_style || 'classic');
       let role = existing.role;
       let coinsPence = existing.coins_pence;
       let canLogin = existing.can_login;
@@ -1376,8 +1387,8 @@ async function handleApi(req, res, urlObj) {
         }
       }
 
-      db.prepare('UPDATE users SET name = ?, avatar = ?, color = ?, role = ?, coins_pence = ?, can_login = ? WHERE id = ?')
-        .run(name, avatar, color, role, coinsPence, canLogin, id);
+      db.prepare('UPDATE users SET name = ?, avatar = ?, color = ?, theme = ?, pack_style = ?, role = ?, coins_pence = ?, can_login = ? WHERE id = ?')
+        .run(name, avatar, color, theme, packStyle, role, coinsPence, canLogin, id);
 
       if (isAdmin && body.new_password && String(body.new_password).length >= 4) {
         db.prepare('UPDATE users SET password_hash = ?, must_change_password = 0, token_version = token_version + 1 WHERE id = ?')
