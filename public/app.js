@@ -218,7 +218,6 @@ const PACK_STYLES = [
     icon: '⚡',
     name: 'Poké-Split Classic',
     brand: 'TCG • BOOSTER',
-    sub: '10 ADDITIONAL CARDS',
     desc: 'Crisp two-tone Pokéball color-block split with bold skewed nameplate.',
   },
   {
@@ -226,7 +225,6 @@ const PACK_STYLES = [
     icon: '🔷',
     name: 'Cyber-Hex Neon',
     brand: 'CYBER • HEX',
-    sub: 'NEON CIRCUIT SERIES',
     desc: 'Sharp honeycomb hex lattice, laser grid & glowing hexagonal emblem.',
   },
   {
@@ -234,7 +232,6 @@ const PACK_STYLES = [
     icon: '📼',
     name: '1999 Comic Halftone',
     brand: '1999 • BASE SET',
-    sub: '11 ADDITIONAL CARDS',
     desc: 'Retro Ben-Day comic dots, radial sunburst, 1ST ED. stamp & brass crimps.',
   },
   {
@@ -242,7 +239,6 @@ const PACK_STYLES = [
     icon: '👑',
     name: 'Art Deco Royal Vault',
     brand: 'CROWN • DECO',
-    sub: 'PRESTIGE EDITION',
     desc: 'Matte obsidian with Gatsby golden Art Deco fan lattice & diamond crest.',
   },
   {
@@ -250,7 +246,6 @@ const PACK_STYLES = [
     icon: '🌌',
     name: 'Starfield Starmap',
     brand: 'ASTRAL • MAP',
-    sub: 'CELESTIAL SERIES',
     desc: 'Clean midnight cosmos with orbital rings, constellations & lunar halo.',
   },
   {
@@ -258,7 +253,6 @@ const PACK_STYLES = [
     icon: '🇯🇵',
     name: 'Japanese Manga Pop',
     brand: 'S-CLASS • JP',
-    sub: 'HIGH CLASS PACK',
     desc: 'High-contrast manga speedlines, crisp white collector plate & chrome crimps.',
   },
   {
@@ -266,7 +260,6 @@ const PACK_STYLES = [
     icon: '🕹️',
     name: '8-Bit Pop Arcade',
     brand: 'LEVEL UP!',
-    sub: 'PIXEL EDITION',
     desc: 'Bold checkerboard pattern, chunky black comic borders & electric yellow crimps.',
   },
   {
@@ -274,7 +267,6 @@ const PACK_STYLES = [
     icon: '🔥',
     name: 'Tribal Elemental',
     brand: 'TOTEM • SEAL',
-    sub: 'ELEMENTAL SERIES',
     desc: 'Geometric chevron-diamond weave, compass totem ring & copper-gold crimps.',
   },
 ];
@@ -2051,7 +2043,6 @@ function renderBoosterPackVisual(pack, { showSelectedBadge = false, compact = fa
         <div class="booster-medallion" style="${compact ? 'width:48px;height:48px;font-size:1.65rem;' : ''}"><span>${pack.icon}</span></div>
         <div class="booster-title-plate">
           <div class="booster-pack-name" style="${compact ? 'font-size:0.74rem;' : 'font-size:0.94rem;'}">${esc(pack.name)}</div>
-          <div class="booster-pack-sub" style="margin-top:2px;font-size:${compact ? '0.52rem' : '0.56rem'};">${compact ? gbp(pack.price_pence) : esc(stMeta.sub)}</div>
         </div>
         ${
           compact
@@ -4805,9 +4796,8 @@ function enterTearStage() {
           <div class="booster-content" style="padding:12px 14px 10px;">
             <span class="booster-brand-bar">${esc(stMeta.brand)}</span>
             <div class="booster-medallion" style="width:76px;height:76px;font-size:2.6rem;"><span>${pack.icon}</span></div>
-            <div class="booster-title-plate" style="padding:6px 8px;">
+            <div class="booster-title-plate" style="padding:7px 8px;">
               <div class="booster-pack-name" style="font-size:1.12rem;">${esc(pack.name)}</div>
-              <div class="booster-pack-sub" style="margin-top:3px;">${esc(stMeta.sub)}</div>
             </div>
             <span class="pack-price-badge" style="font-size:0.88rem;padding:4px 12px;">${gbp(pack.price_pence)}</span>
           </div>
