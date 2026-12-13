@@ -1396,7 +1396,7 @@ async function handleApi(req, res, urlObj) {
       const description = String(body.description || '').trim().slice(0, 200);
       const rewardPence = Math.max(10, Math.min(50000, Math.round(Number(body.reward_pence) || 80)));
       const xpReward = Math.max(5, Math.min(2000, Math.round(Number(body.xp_reward) || Math.round(rewardPence * 0.4))));
-      const intervalHours = Math.max(1, Math.min(720, Math.round(Number(body.interval_hours) || 24)));
+      const intervalHours = Math.max(1, Math.min(8760, Math.round(Number(body.interval_hours) || 24)));
       const assignedTo = body.assigned_to ? Number(body.assigned_to) : null;
 
       const initialLastDone = new Date(Date.now() - intervalHours * 0.55 * 3600000).toISOString();
@@ -1430,7 +1430,7 @@ async function handleApi(req, res, urlObj) {
         ? Math.max(5, Math.min(2000, Math.round(Number(body.xp_reward) || 30)))
         : existing.xp_reward;
       const intervalHours = body.interval_hours !== undefined
-        ? Math.max(1, Math.min(720, Math.round(Number(body.interval_hours) || 24)))
+        ? Math.max(1, Math.min(8760, Math.round(Number(body.interval_hours) || 24)))
         : existing.interval_hours;
       const assignedTo = body.assigned_to !== undefined
         ? (body.assigned_to ? Number(body.assigned_to) : null)

@@ -1317,7 +1317,7 @@ function renderQuestsView() {
                     <span class="xp-chip mono">+${ch.xp_reward} XP</span>
                     ${h.paused ? `<span class="holiday-pill">✈️ Paused (Holiday)</span>` : ''}
                     ${!h.paused && h.rescue_bonus ? `<span class="rescue-chip">🛡️ +15% Rescue Bonus!</span>` : ''}
-                    <span class="muted-xs">Every ${ch.interval_hours}h</span>
+                    <span class="muted-xs">${formatIntervalLabel(ch.interval_hours)}</span>
                     ${ch.assigned_to_name ? `<span class="muted-xs">• 👤 ${esc(ch.assigned_to_name)}</span>` : ''}
                     ${ch.completed_by_name ? `<span class="muted-xs">• Last: ${esc(ch.completed_by_name)}</span>` : ''}
                   </div>
@@ -1657,7 +1657,7 @@ function renderCalendarView() {
                   <div>
                     <div style="font-weight:800;">${esc(c.room_icon)} ${esc(c.title)} ${badge}</div>
                     <div class="muted-xs" style="margin-top:2px;">
-                      ${esc(c.room_name)} • Every ${c.interval_hours >= 24 ? `${Math.round(c.interval_hours / 24)}d` : `${c.interval_hours}h`} • <span class="mono">${gbp(c.reward_pence)}</span>
+                      ${esc(c.room_name)} • ${formatIntervalLabel(c.interval_hours)} • <span class="mono">${gbp(c.reward_pence)}</span>
                     </div>
                   </div>
                   ${
@@ -6163,14 +6163,17 @@ function openEditChoreModal(choreId) {
       </div>
       <div class="form-group">
         <label>Decay Interval (Hours until 0% HP)</label>
-        <input id="edit-chore-interval" name="interval_hours" type="number" min="1" max="720" value="${chore.interval_hours}" required />
+        <input id="edit-chore-interval" name="interval_hours" type="number" min="1" max="8760" value="${chore.interval_hours}" required />
         <div class="interval-presets">
           <button type="button" class="btn btn-xs" onclick="setEditChoreInterval(24)">Daily (24h)</button>
           <button type="button" class="btn btn-xs" onclick="setEditChoreInterval(48)">2 Days (48h)</button>
           <button type="button" class="btn btn-xs" onclick="setEditChoreInterval(72)">3 Days (72h)</button>
           <button type="button" class="btn btn-xs" onclick="setEditChoreInterval(96)">4 Days (96h)</button>
-          <button type="button" class="btn btn-xs" onclick="setEditChoreInterval(168)">Weekly (168h)</button>
-          <button type="button" class="btn btn-xs" onclick="setEditChoreInterval(336)">2 Weeks (336h)</button>
+          <button type="button" class="btn btn-xs" onclick="setEditChoreInterval(168)">Weekly (7d)</button>
+          <button type="button" class="btn btn-xs" onclick="setEditChoreInterval(336)">2 Weeks (14d)</button>
+          <button type="button" class="btn btn-xs" onclick="setEditChoreInterval(720)">Monthly (30d)</button>
+          <button type="button" class="btn btn-xs" onclick="setEditChoreInterval(2160)">3 Months (90d)</button>
+          <button type="button" class="btn btn-xs" onclick="setEditChoreInterval(4320)">6 Months (180d)</button>
         </div>
       </div>
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:16px;flex-wrap:wrap;">
@@ -6182,6 +6185,18 @@ function openEditChoreModal(choreId) {
       </div>
     </form>
   `);
+}
+
+function formatIntervalLabel(hours) {
+  const h = Number(hours) || 24;
+  if (h === 24) return 'Daily';
+  if (h === 168) return 'Weekly';
+  if (h === 336) return 'Every 2 Weeks';
+  if (h === 720) return 'Monthly (30d)';
+  if (h === 2160) return 'Every 3 Months';
+  if (h === 4320) return 'Every 6 Months';
+  if (h % 24 === 0) return `Every ${h / 24} Days`;
+  return `Every ${h}h`;
 }
 
 function setEditChoreInterval(hours) {
@@ -6249,8 +6264,11 @@ function openAddChoreModal(defaultRoomId = null) {
           <option value="24">Daily (24 hours)</option>
           <option value="48">Every 2 Days (48 hours)</option>
           <option value="72" selected>Every 3 Days (72 hours)</option>
-          <option value="168">Weekly (168 hours)</option>
-          <option value="336">Bi-Weekly (336 hours)</option>
+          <option value="168">Weekly (7 days)</option>
+          <option value="336">Bi-Weekly (14 days)</option>
+          <option value="720">Monthly (30 days)</option>
+          <option value="2160">Every 3 Months (90 days)</option>
+          <option value="4320">Every 6 Months (180 days)</option>
         </select>
       </div>
       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
