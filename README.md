@@ -47,7 +47,7 @@ Complete decaying room chores, recurring quests, and breakable Monthly Co-Op Hou
 ### 🎴 CrownCards-Style Pack Arena & 6 Selectable Crinkled Foil Booster Styles
 - **10 Pack Tiers (£0.80 → £1,000.00)**: *Poké Penny Rip (£0.80)*, *Starter Booster (£2)*, *Trainer Select (£5)*, *Gym Leader Rip (£12)*, *Elite Four Slab Pack (£25)*, *Master Ball Vault (£50)*, *Champion Gold Pack (£100)*, *Mythical Grail Box (£250)*, *Vintage WOTC Case (£500)*, and *Crown Sovereign Grail (£1,000)*.
 - **6 Selectable Booster Pack Foil Styles**: Switch pack styles anytime from Pack Arena (`🎨 Pack Style`) or the Theme Picker — saved per user and carried consistently through the Pack Arena, 20-Pack Mystery Ring, and Foil Tear-Open stage:
-  - ✨ **Classic Mylar Foil**, 🌈 **Holographic Prism**, 📼 **Vintage 1999 WOTC**, 👑 **Crown Luxury Matte**, ⚡ **Pokéball Cyber Holo**, and 🇯🇵 **Japanese High-Class**.
+  - ⚡ **Poké-Crest TCG**, 💎 **Tera Crystal Prism**, 📼 **Retro 1999 WOTC**, 👑 **Royal Vault Gold**, 🌌 **Cosmic Nebula**, and 🇯🇵 **Japanese High-Class**.
 - **Realistic Crinkled Mylar Booster Packs**: Full unclipped serrated zig-zag foil edges, vertical fluted factory crimp ridges, 3D pillowed wrapper shading, procedural metallic crinkle bump maps, and dynamic light glare.
 - **3D Spinning Pack Selector Carousel & Compact Top Strip**: Spin through all 10 booster packs in a 3D circular carousel or tap the single-row top price strip.
 - **CrownCards Volatility Selector (`Normal` / `High` / `Ultra`)**: True casino-style house edge (~75%–90% losing pulls, ~45%–55% cash-out EV) with tiered value-capped pools (`tier:basic` → `tier:grail`) so lower packs stay basic and chores always remain the core way to earn money.
