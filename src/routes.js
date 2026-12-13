@@ -1,5 +1,7 @@
 'use strict';
 
+const crypto = require('node:crypto');
+
 const {
   db,
   DEFAULT_PACKS,
@@ -432,6 +434,7 @@ function getBootstrapData(authUser) {
     household_name: getSetting('household_name', 'HouseQuest HQ'),
     registration_enabled: getSetting('registration_enabled', '1') !== '0',
     last_full_card_sync: getSetting('last_full_card_sync', ''),
+    ha_api_key: authUser.role === 'admin' ? getSetting('ha_api_key', '') : '',
     users,
     active_user: activeUser,
     rooms: roomsWithChores,
@@ -459,6 +462,389 @@ function getBootstrapData(authUser) {
     achievements,
     monthly_goals: monthlyGoals,
     activity,
+  };
+}
+
+function verifyHaApiKey(req) {
+  const configured = getSetting('ha_api_key', '').trim();
+  if (!configured) return false;
+  let candidate = String(req.headers['x-api-key'] || '').trim();
+  if (!candidate) {
+    const authHeader = String(req.headers.authorization || '').trim();
+    if (authHeader.toLowerCase().startsWith('bearer ')) {
+      candidate = authHeader.slice(7).trim();
+    }
+  }
+  if (!candidate) return false;
+  const a = Buffer.from(configured, 'utf8');
+  const b = Buffer.from(candidate, 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+function resolveHaUser(body, idField = 'user_id', usernameField = 'username', labelField = 'player') {
+  if (body[idField] !== undefined && body[idField] !== null && body[idField] !== '') {
+    const u = db.prepare('SELECT * FROM users WHERE id = ?').get(Number(body[idField]));
+    if (u) return u;
+  }
+  const uname = String(body[usernameField] || '').trim();
+  if (uname) {
+    const u = db.prepare('SELECT * FROM users WHERE LOWER(username) = LOWER(?)').get(uname);
+    if (u) return u;
+  }
+  const raw = String(body[labelField] || '').trim();
+  if (!raw || raw.toLowerCase() === 'none' || raw.toLowerCase().startsWith('none (')) return null;
+  const allUsers = db.prepare('SELECT * FROM users ORDER BY id ASC').all();
+  const low = raw.toLowerCase();
+  return (
+    allUsers.find(u =>
+      String(u.id) === raw ||
+      u.username.toLowerCase() === low ||
+      u.name.toLowerCase() === low ||
+      `${u.avatar} ${u.name}`.toLowerCase() === low ||
+      `${u.name} (@${u.username})`.toLowerCase() === low ||
+      `${u.avatar} ${u.name} (@${u.username})`.toLowerCase() === low
+    ) || null
+  );
+}
+
+function performChoreCompletion(actorUser, choreId, { splitWithId = null, note = '' } = {}) {
+  const userId = actorUser.id;
+  const completionNote = String(note || '').trim().slice(0, 240);
+
+  const chore = db.prepare('SELECT c.*, r.name AS room_name FROM chores c JOIN rooms r ON r.id = c.room_id WHERE c.id = ?').get(choreId);
+  if (!chore) return { status: 404, body: { error: 'Chore not found' } };
+
+  let splitUser = null;
+  if (splitWithId) {
+    if (splitWithId === userId) {
+      return { status: 400, body: { error: 'Choose another household member to split this chore with!' } };
+    }
+    splitUser = db.prepare('SELECT * FROM users WHERE id = ?').get(splitWithId);
+    if (!splitUser) return { status: 404, body: { error: 'Selected partner account not found' } };
+  }
+
+  const householdHolidays = getHouseholdHolidays(db);
+  const health = computeChoreHealth(chore, Date.now(), householdHolidays);
+  const today = todayIsoDate();
+  const protectedDates = getUserProtectedDates(db, userId);
+  const nextStreak = computeNextStreakOnActivity(actorUser, protectedDates, today);
+
+  const streakMult = getStreakMultiplier(nextStreak);
+  const rescueMult = health.rescue_bonus ? 1.15 : 1.0;
+  const freshnessScale = health.hp >= 92 ? 0.35 : 1.0;
+
+  const totalCoins = Math.max(5, Math.round(chore.reward_pence * rescueMult * streakMult * freshnessScale));
+  const totalXp = Math.max(5, Math.round(chore.xp_reward * rescueMult * streakMult * freshnessScale));
+
+  db.prepare(`
+    UPDATE chores
+    SET last_completed_at = ?, last_completed_by = ?
+    WHERE id = ?
+  `).run(new Date().toISOString(), userId, choreId);
+
+  if (splitUser) {
+    const myCoins = Math.ceil(totalCoins / 2);
+    const partnerCoins = Math.floor(totalCoins / 2);
+    const myXp = Math.ceil(totalXp / 2);
+    const partnerXp = Math.floor(totalXp / 2);
+
+    const progress = applyXpAndCoins(userId, myCoins, myXp, true);
+    applyXpAndCoins(splitUser.id, partnerCoins, partnerXp, true);
+
+    logActivity(
+      userId,
+      'chore',
+      `${actorUser.name} & ${splitUser.name} split "${chore.title}" (${chore.room_name}) 50/50 — ${formatGbp(myCoins)} / ${formatGbp(partnerCoins)}${health.rescue_bonus ? ' 🛡️ Rescue Bonus!' : ''}`,
+      myCoins,
+      {
+        chore_id: choreId,
+        xp: myXp,
+        rescue_bonus: health.rescue_bonus,
+        split_with_user_id: splitUser.id,
+        split_with_name: splitUser.name,
+        total_coins_pence: totalCoins,
+        ...(completionNote ? { note: completionNote } : {}),
+      }
+    );
+
+    logActivity(
+      splitUser.id,
+      'chore_split',
+      `${splitUser.name} received 50/50 split with ${actorUser.name} for "${chore.title}" (${chore.room_name}) (+${formatGbp(partnerCoins)})`,
+      partnerCoins,
+      {
+        chore_id: choreId,
+        xp: partnerXp,
+        split_with_user_id: userId,
+        split_with_name: actorUser.name,
+        ...(completionNote ? { note: completionNote } : {}),
+      }
+    );
+
+    const unlocked = checkAchievementsForUser(db, userId, logActivity);
+    checkAchievementsForUser(db, splitUser.id, logActivity);
+    evaluateMonthlyGoals(db, logActivity);
+    const refreshedUser = enrichUser(db.prepare('SELECT * FROM users WHERE id = ?').get(userId));
+
+    return {
+      status: 200,
+      body: {
+        chore_id: choreId,
+        split: true,
+        split_with: { id: splitUser.id, name: splitUser.name, avatar: splitUser.avatar },
+        coins_earned: myCoins,
+        partner_coins: partnerCoins,
+        total_coins: totalCoins,
+        xp_earned: myXp,
+        partner_xp: partnerXp,
+        rescue_bonus: health.rescue_bonus,
+        streak_mult: streakMult,
+        maintenance_only: health.hp >= 92,
+        unlocked_achievements: unlocked,
+        ...progress,
+        user: refreshedUser,
+      },
+    };
+  }
+
+  const progress = applyXpAndCoins(userId, totalCoins, totalXp, true);
+
+  logActivity(
+    userId,
+    'chore',
+    `${actorUser.name} completed "${chore.title}" (${chore.room_name}) for ${formatGbp(totalCoins)}${health.rescue_bonus ? ' 🛡️ Rescue Bonus!' : ''}`,
+    totalCoins,
+    { chore_id: choreId, xp: totalXp, rescue_bonus: health.rescue_bonus, ...(completionNote ? { note: completionNote } : {}) }
+  );
+
+  const unlocked = checkAchievementsForUser(db, userId, logActivity);
+  evaluateMonthlyGoals(db, logActivity);
+  const refreshedUser = enrichUser(db.prepare('SELECT * FROM users WHERE id = ?').get(userId));
+
+  return {
+    status: 200,
+    body: {
+      chore_id: choreId,
+      split: false,
+      coins_earned: totalCoins,
+      xp_earned: totalXp,
+      rescue_bonus: health.rescue_bonus,
+      streak_mult: streakMult,
+      maintenance_only: health.hp >= 92,
+      unlocked_achievements: unlocked,
+      ...progress,
+      user: refreshedUser,
+    },
+  };
+}
+
+function performTodoCompletion(actorUser, todoId, { note = '' } = {}) {
+  const completionNote = String(note || '').trim().slice(0, 240);
+  const todo = db.prepare('SELECT * FROM todos WHERE id = ?').get(todoId);
+  if (!todo) return { status: 404, body: { error: 'Quest not found' } };
+  if (todo.completed_at) return { status: 400, body: { error: 'Quest already completed' } };
+
+  const today = todayIsoDate();
+  const protectedDates = getUserProtectedDates(db, actorUser.id);
+  const nextStreak = computeNextStreakOnActivity(actorUser, protectedDates, today);
+  const streakMult = getStreakMultiplier(nextStreak);
+
+  const coinsEarned = Math.round(todo.reward_pence * streakMult);
+  const xpEarned = Math.round(todo.xp_reward * streakMult);
+
+  db.prepare('UPDATE todos SET completed_at = ?, completed_by = ? WHERE id = ?')
+    .run(new Date().toISOString(), actorUser.id, todoId);
+
+  const progress = applyXpAndCoins(actorUser.id, coinsEarned, xpEarned, true);
+
+  logActivity(
+    actorUser.id,
+    'todo',
+    `${actorUser.name} finished quest "${todo.title}" (+${formatGbp(coinsEarned)})`,
+    coinsEarned,
+    { todo_id: todoId, category: todo.category, ...(completionNote ? { note: completionNote } : {}) }
+  );
+
+  const unlocked = checkAchievementsForUser(db, actorUser.id, logActivity);
+  evaluateMonthlyGoals(db, logActivity);
+
+  return {
+    status: 200,
+    body: {
+      todo_id: todoId,
+      coins_earned: coinsEarned,
+      xp_earned: xpEarned,
+      streak_mult: streakMult,
+      unlocked_achievements: unlocked,
+      ...progress,
+      user: enrichUser(db.prepare('SELECT * FROM users WHERE id = ?').get(actorUser.id)),
+    },
+  };
+}
+
+function buildHaStatePayload() {
+  refreshRecurringTodos();
+  const packs = getPacksFromDb(db, false);
+  const milestones = getMilestonesFromDb(db);
+  const rawUsers = db.prepare('SELECT * FROM users ORDER BY (role = \'admin\') DESC, id ASC').all();
+  const users = rawUsers.map(u => {
+    const e = enrichUser(u, packs, milestones);
+    return {
+      id: e.id,
+      username: e.username,
+      name: e.name,
+      avatar: e.avatar,
+      label: `${e.avatar} ${e.name}`,
+      role: e.role,
+      coins_pence: e.coins_pence,
+      coins_gbp: Number((e.coins_pence / 100).toFixed(2)),
+      level: e.level,
+      xp: e.xp,
+      streak_days: e.streak_days,
+      effective_streak: e.effective_streak,
+      streak_multiplier: e.streak_multiplier,
+      vault_count: e.vault_stats?.card_count || 0,
+      vault_value_pence: e.vault_stats?.total_value_pence || 0,
+      vault_value_gbp: Number(((e.vault_stats?.total_value_pence || 0) / 100).toFixed(2)),
+      can_spin_today: e.can_spin_today,
+      can_claim_free_pack_today: e.can_claim_free_pack_today,
+    };
+  });
+
+  const nowMs = Date.now();
+  const todayStr = todayIsoDate();
+  const householdHolidays = getHouseholdHolidays(db);
+  const activeHolidays = db.prepare(`
+    SELECT h.*, u.name AS user_name, u.avatar AS user_avatar
+    FROM holidays h
+    LEFT JOIN users u ON u.id = h.user_id
+    WHERE h.start_date <= ? AND h.end_date >= ?
+    ORDER BY h.scope ASC, h.start_date ASC
+  `).all(todayStr, todayStr);
+  const holidayActive = activeHolidays.some(h => h.scope === 'household');
+
+  const rooms = db.prepare('SELECT * FROM rooms ORDER BY sort_order ASC, id ASC').all();
+  const choresRaw = db.prepare(`
+    SELECT c.*, u.name AS completed_by_name, a.name AS assigned_to_name
+    FROM chores c
+    LEFT JOIN users u ON u.id = c.last_completed_by
+    LEFT JOIN users a ON a.id = c.assigned_to
+    WHERE c.is_active = 1
+    ORDER BY c.id ASC
+  `).all();
+
+  let hpSum = 0;
+  let totalChores = 0;
+  let criticalChores = 0;
+
+  const roomsOut = rooms.map(r => {
+    const rChores = choresRaw
+      .filter(c => c.room_id === r.id)
+      .map(c => {
+        const h = computeChoreHealth(c, nowMs, householdHolidays);
+        hpSum += h.hp;
+        totalChores += 1;
+        if (h.hp <= 25) criticalChores += 1;
+        return {
+          id: c.id,
+          room_id: r.id,
+          room_name: r.name,
+          room_icon: r.icon,
+          title: c.title,
+          description: c.description || '',
+          reward_pence: c.reward_pence,
+          reward_gbp: Number((c.reward_pence / 100).toFixed(2)),
+          xp_reward: c.xp_reward,
+          interval_hours: c.interval_hours,
+          hp: h.hp,
+          status: h.hp <= 25 ? 'critical' : h.hp <= 60 ? 'warning' : 'healthy',
+          rescue_bonus: h.rescue_bonus,
+          paused: h.paused,
+          last_completed_at: c.last_completed_at,
+          last_completed_by_name: c.completed_by_name || null,
+          assigned_to_name: c.assigned_to_name || null,
+        };
+      });
+    const avgHp = rChores.length ? Math.round(rChores.reduce((s, c) => s + c.hp, 0) / rChores.length) : 100;
+    return {
+      id: r.id,
+      name: r.name,
+      icon: r.icon,
+      avg_hp: avgHp,
+      chores: rChores,
+    };
+  });
+
+  const todos = db.prepare(`
+    SELECT t.*, u.name AS completed_by_name, a.name AS assigned_to_name
+    FROM todos t
+    LEFT JOIN users u ON u.id = t.completed_by
+    LEFT JOIN users a ON a.id = t.assigned_to
+    ORDER BY (t.completed_at IS NOT NULL) ASC, t.id DESC
+  `).all().map(t => ({
+    id: t.id,
+    title: t.title,
+    notes: t.notes || '',
+    category: t.category,
+    reward_pence: t.reward_pence,
+    reward_gbp: Number((t.reward_pence / 100).toFixed(2)),
+    xp_reward: t.xp_reward,
+    due_date: t.due_date || null,
+    completed_at: t.completed_at || null,
+    completed_by_name: t.completed_by_name || null,
+    assigned_to_name: t.assigned_to_name || null,
+  }));
+
+  const monthlyGoals = evaluateMonthlyGoals(db, logActivity);
+  const recentActivity = db.prepare(`
+    SELECT a.id, a.type, a.summary, a.delta_pence, a.meta_json, a.created_at,
+           u.name AS user_name, u.avatar AS user_avatar
+    FROM activity_log a
+    LEFT JOIN users u ON u.id = a.user_id
+    ORDER BY a.id DESC
+    LIMIT 15
+  `).all().map(row => ({
+    id: row.id,
+    type: row.type,
+    summary: row.summary,
+    note: extractActivityNote(row.meta_json),
+    delta_pence: row.delta_pence,
+    user_name: row.user_name || '',
+    user_avatar: row.user_avatar || '⚡',
+    created_at: row.created_at,
+  }));
+
+  return {
+    household_name: getSetting('household_name', 'HouseQuest HQ'),
+    server_time: new Date().toISOString(),
+    summary: {
+      avg_house_hp: totalChores ? Math.round(hpSum / totalChores) : 100,
+      critical_chores: criticalChores,
+      total_chores: totalChores,
+      pending_todos: todos.filter(t => !t.completed_at).length,
+      holiday_active: holidayActive,
+    },
+    users,
+    rooms: roomsOut,
+    todos,
+    monthly_goals: {
+      month_key: monthlyGoals.month_key,
+      month_label: monthlyGoals.month_label,
+      goals: (monthlyGoals.goals || []).map(g => ({
+        id: g.id,
+        icon: g.icon,
+        title: g.title,
+        status: g.status,
+        progress: g.progress,
+        target: g.target,
+        progress_pct: g.progress_pct,
+        at_risk_warning: g.at_risk_warning || '',
+        broken_reason: g.broken_reason || '',
+      })),
+    },
+    active_holidays: activeHolidays,
+    recent_activity: recentActivity,
   };
 }
 
@@ -569,6 +955,82 @@ async function handleApi(req, res, urlObj) {
 
     if (method === 'POST' && pathname === '/api/auth/logout') {
       return json(res, 200, { ok: true }, { 'Set-Cookie': clearSessionCookie() });
+    }
+
+    // ========================================================================
+    // HOME ASSISTANT INTEGRATION API (X-API-Key / Bearer Token Auth)
+    // Lets Home Assistant read household state & complete chores/quests as
+    // any selected household member without logging in or switching accounts.
+    // ========================================================================
+    if (pathname.startsWith('/api/ha/')) {
+      if (!verifyHaApiKey(req)) {
+        return json(res, 401, { error: 'Invalid or missing HouseQuest Home Assistant API key' });
+      }
+
+      if (method === 'GET' && pathname === '/api/ha/state') {
+        return json(res, 200, buildHaStatePayload());
+      }
+
+      const haChoreMatch = pathname.match(/^\/api\/ha\/chores\/(\d+)\/complete$/);
+      if (haChoreMatch && method === 'POST') {
+        const choreId = Number(haChoreMatch[1]);
+        const body = await readJsonBody(req);
+        const actor = resolveHaUser(body, 'user_id', 'username', 'player');
+        if (!actor) {
+          return json(res, 400, { error: 'Specify which household member completed the chore (user_id, username, or player)' });
+        }
+        const splitPartner = resolveHaUser(body, 'split_with_user_id', 'split_with_username', 'split_with');
+        const splitWithId = splitPartner && splitPartner.id !== actor.id ? splitPartner.id : null;
+        const result = performChoreCompletion(actor, choreId, { splitWithId, note: body.note || '' });
+        return json(res, result.status, result.body);
+      }
+
+      const haTodoMatch = pathname.match(/^\/api\/ha\/todos\/(\d+)\/complete$/);
+      if (haTodoMatch && method === 'POST') {
+        const todoId = Number(haTodoMatch[1]);
+        const body = await readJsonBody(req);
+        const actor = resolveHaUser(body, 'user_id', 'username', 'player');
+        if (!actor) {
+          return json(res, 400, { error: 'Specify which household member completed the quest (user_id, username, or player)' });
+        }
+        const result = performTodoCompletion(actor, todoId, { note: body.note || '' });
+        return json(res, result.status, result.body);
+      }
+
+      if (method === 'POST' && pathname === '/api/ha/holidays') {
+        const body = await readJsonBody(req);
+        const todayStr = todayIsoDate();
+        const startDate = /^\d{4}-\d{2}-\d{2}$/.test(String(body.start_date || '')) ? String(body.start_date) : todayStr;
+        const defaultEnd = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+        const endDate = /^\d{4}-\d{2}-\d{2}$/.test(String(body.end_date || '')) ? String(body.end_date) : defaultEnd;
+        if (endDate < startDate) return json(res, 400, { error: 'End date must be on or after start date' });
+        const title = String(body.title || 'Home Assistant Holiday Mode').trim().slice(0, 60);
+        const icon = String(body.icon || '✈️').trim().slice(0, 8) || '✈️';
+        const scope = body.scope === 'user' ? 'user' : 'household';
+        const actor = resolveHaUser(body, 'user_id', 'username', 'player') || db.prepare('SELECT * FROM users ORDER BY (role = \'admin\') DESC, id ASC LIMIT 1').get();
+        const targetUserId = scope === 'user' ? (actor?.id || null) : null;
+        const info = db.prepare(`
+          INSERT INTO holidays (user_id, scope, title, icon, start_date, end_date, created_by)
+          VALUES (?, ?, ?, ?, ?, ?, ?)
+        `).run(targetUserId, scope, title, icon, startDate, endDate, actor?.id || null);
+        return json(res, 201, { ok: true, id: Number(info.lastInsertRowid) });
+      }
+
+      if (method === 'POST' && pathname === '/api/ha/holidays/end-active') {
+        const todayStr = todayIsoDate();
+        const yesterdayStr = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+        const active = db.prepare(`SELECT * FROM holidays WHERE scope = 'household' AND start_date <= ? AND end_date >= ?`).all(todayStr, todayStr);
+        for (const h of active) {
+          if (h.start_date >= todayStr) {
+            db.prepare('DELETE FROM holidays WHERE id = ?').run(h.id);
+          } else {
+            db.prepare('UPDATE holidays SET end_date = ? WHERE id = ?').run(yesterdayStr, h.id);
+          }
+        }
+        return json(res, 200, { ok: true, ended: active.length });
+      }
+
+      return json(res, 404, { error: 'Unknown Home Assistant endpoint' });
     }
 
     // ========================================================================
@@ -1316,6 +1778,20 @@ async function handleApi(req, res, urlObj) {
       return json(res, 200, { ok: true });
     }
 
+    // === HOME ASSISTANT API KEY MANAGEMENT (Admin) ===
+    if (method === 'POST' && pathname === '/api/admin/ha-key/generate') {
+      if (!isAdmin) return json(res, 403, { error: 'Admin only' });
+      const newKey = `hq_${crypto.randomBytes(32).toString('hex')}`;
+      db.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('ha_api_key', ?)`).run(newKey);
+      return json(res, 200, { ok: true, ha_api_key: newKey });
+    }
+
+    if (method === 'DELETE' && pathname === '/api/admin/ha-key') {
+      if (!isAdmin) return json(res, 403, { error: 'Admin only' });
+      db.prepare(`DELETE FROM settings WHERE key = 'ha_api_key'`).run();
+      return json(res, 200, { ok: true });
+    }
+
     // === USERS MANAGEMENT (Admin) ===
     if (method === 'POST' && pathname === '/api/users') {
       if (!isAdmin) return json(res, 403, { error: 'Admin only' });
@@ -1512,130 +1988,10 @@ async function handleApi(req, res, urlObj) {
     const choreCompleteMatch = pathname.match(/^\/api\/chores\/(\d+)\/complete$/);
     if (choreCompleteMatch && method === 'POST') {
       const choreId = Number(choreCompleteMatch[1]);
-      const userId = authUser.id;
       const body = await readJsonBody(req);
       const splitWithId = body.split_with_user_id ? Number(body.split_with_user_id) : null;
-      const completionNote = String(body.note || '').trim().slice(0, 240);
-
-      const chore = db.prepare('SELECT c.*, r.name AS room_name FROM chores c JOIN rooms r ON r.id = c.room_id WHERE c.id = ?').get(choreId);
-      if (!chore) return json(res, 404, { error: 'Chore not found' });
-
-      let splitUser = null;
-      if (splitWithId) {
-        if (splitWithId === userId) {
-          return json(res, 400, { error: 'Choose another household member to split this chore with!' });
-        }
-        splitUser = db.prepare('SELECT * FROM users WHERE id = ?').get(splitWithId);
-        if (!splitUser) return json(res, 404, { error: 'Selected partner account not found' });
-      }
-
-      const householdHolidays = getHouseholdHolidays(db);
-      const health = computeChoreHealth(chore, Date.now(), householdHolidays);
-      const today = todayIsoDate();
-      const protectedDates = getUserProtectedDates(db, userId);
-      const nextStreak = computeNextStreakOnActivity(authUser, protectedDates, today);
-
-      const streakMult = getStreakMultiplier(nextStreak);
-      const rescueMult = health.rescue_bonus ? 1.15 : 1.0;
-      const freshnessScale = health.hp >= 92 ? 0.35 : 1.0;
-
-      const totalCoins = Math.max(5, Math.round(chore.reward_pence * rescueMult * streakMult * freshnessScale));
-      const totalXp = Math.max(5, Math.round(chore.xp_reward * rescueMult * streakMult * freshnessScale));
-
-      db.prepare(`
-        UPDATE chores
-        SET last_completed_at = ?, last_completed_by = ?
-        WHERE id = ?
-      `).run(new Date().toISOString(), userId, choreId);
-
-      if (splitUser) {
-        const myCoins = Math.ceil(totalCoins / 2);
-        const partnerCoins = Math.floor(totalCoins / 2);
-        const myXp = Math.ceil(totalXp / 2);
-        const partnerXp = Math.floor(totalXp / 2);
-
-        const progress = applyXpAndCoins(userId, myCoins, myXp, true);
-        applyXpAndCoins(splitUser.id, partnerCoins, partnerXp, true);
-
-        logActivity(
-          userId,
-          'chore',
-          `${authUser.name} & ${splitUser.name} split "${chore.title}" (${chore.room_name}) 50/50 — ${formatGbp(myCoins)} / ${formatGbp(partnerCoins)}${health.rescue_bonus ? ' 🛡️ Rescue Bonus!' : ''}`,
-          myCoins,
-          {
-            chore_id: choreId,
-            xp: myXp,
-            rescue_bonus: health.rescue_bonus,
-            split_with_user_id: splitUser.id,
-            split_with_name: splitUser.name,
-            total_coins_pence: totalCoins,
-            ...(completionNote ? { note: completionNote } : {}),
-          }
-        );
-
-        logActivity(
-          splitUser.id,
-          'chore_split',
-          `${splitUser.name} received 50/50 split with ${authUser.name} for "${chore.title}" (${chore.room_name}) (+${formatGbp(partnerCoins)})`,
-          partnerCoins,
-          {
-            chore_id: choreId,
-            xp: partnerXp,
-            split_with_user_id: userId,
-            split_with_name: authUser.name,
-            ...(completionNote ? { note: completionNote } : {}),
-          }
-        );
-
-        const unlocked = checkAchievementsForUser(db, userId, logActivity);
-        checkAchievementsForUser(db, splitUser.id, logActivity);
-        evaluateMonthlyGoals(db, logActivity);
-        const refreshedUser = enrichUser(db.prepare('SELECT * FROM users WHERE id = ?').get(userId));
-
-        return json(res, 200, {
-          chore_id: choreId,
-          split: true,
-          split_with: { id: splitUser.id, name: splitUser.name, avatar: splitUser.avatar },
-          coins_earned: myCoins,
-          partner_coins: partnerCoins,
-          total_coins: totalCoins,
-          xp_earned: myXp,
-          partner_xp: partnerXp,
-          rescue_bonus: health.rescue_bonus,
-          streak_mult: streakMult,
-          maintenance_only: health.hp >= 92,
-          unlocked_achievements: unlocked,
-          ...progress,
-          user: refreshedUser,
-        });
-      }
-
-      const progress = applyXpAndCoins(userId, totalCoins, totalXp, true);
-
-      logActivity(
-        userId,
-        'chore',
-        `${authUser.name} completed "${chore.title}" (${chore.room_name}) for ${formatGbp(totalCoins)}${health.rescue_bonus ? ' 🛡️ Rescue Bonus!' : ''}`,
-        totalCoins,
-        { chore_id: choreId, xp: totalXp, rescue_bonus: health.rescue_bonus, ...(completionNote ? { note: completionNote } : {}) }
-      );
-
-      const unlocked = checkAchievementsForUser(db, userId, logActivity);
-      evaluateMonthlyGoals(db, logActivity);
-      const refreshedUser = enrichUser(db.prepare('SELECT * FROM users WHERE id = ?').get(userId));
-
-      return json(res, 200, {
-        chore_id: choreId,
-        split: false,
-        coins_earned: totalCoins,
-        xp_earned: totalXp,
-        rescue_bonus: health.rescue_bonus,
-        streak_mult: streakMult,
-        maintenance_only: health.hp >= 92,
-        unlocked_achievements: unlocked,
-        ...progress,
-        user: refreshedUser,
-      });
+      const result = performChoreCompletion(authUser, choreId, { splitWithId, note: body.note || '' });
+      return json(res, result.status, result.body);
     }
 
     // === TODOS / QUESTS ===
@@ -1705,44 +2061,8 @@ async function handleApi(req, res, urlObj) {
     if (todoCompleteMatch && method === 'POST') {
       const todoId = Number(todoCompleteMatch[1]);
       const body = await readJsonBody(req);
-      const completionNote = String(body.note || '').trim().slice(0, 240);
-      const todo = db.prepare('SELECT * FROM todos WHERE id = ?').get(todoId);
-      if (!todo) return json(res, 404, { error: 'Quest not found' });
-      if (todo.completed_at) return json(res, 400, { error: 'Quest already completed' });
-
-      const today = todayIsoDate();
-      const protectedDates = getUserProtectedDates(db, authUser.id);
-      const nextStreak = computeNextStreakOnActivity(authUser, protectedDates, today);
-      const streakMult = getStreakMultiplier(nextStreak);
-
-      const coinsEarned = Math.round(todo.reward_pence * streakMult);
-      const xpEarned = Math.round(todo.xp_reward * streakMult);
-
-      db.prepare('UPDATE todos SET completed_at = ?, completed_by = ? WHERE id = ?')
-        .run(new Date().toISOString(), authUser.id, todoId);
-
-      const progress = applyXpAndCoins(authUser.id, coinsEarned, xpEarned, true);
-
-      logActivity(
-        authUser.id,
-        'todo',
-        `${authUser.name} finished quest "${todo.title}" (+${formatGbp(coinsEarned)})`,
-        coinsEarned,
-        { todo_id: todoId, category: todo.category, ...(completionNote ? { note: completionNote } : {}) }
-      );
-
-      const unlocked = checkAchievementsForUser(db, authUser.id, logActivity);
-      evaluateMonthlyGoals(db, logActivity);
-
-      return json(res, 200, {
-        todo_id: todoId,
-        coins_earned: coinsEarned,
-        xp_earned: xpEarned,
-        streak_mult: streakMult,
-        unlocked_achievements: unlocked,
-        ...progress,
-        user: enrichUser(db.prepare('SELECT * FROM users WHERE id = ?').get(authUser.id)),
-      });
+      const result = performTodoCompletion(authUser, todoId, { note: body.note || '' });
+      return json(res, result.status, result.body);
     }
 
     // ========================================================================

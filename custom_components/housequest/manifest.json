@@ -1,0 +1,11 @@
+{
+  "domain": "housequest",
+  "name": "HouseQuest",
+  "codeowners": ["@stewling"],
+  "config_flow": true,
+  "documentation": "https://github.com/stewling/HouseQuest",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/stewling/HouseQuest/issues",
+  "requirements": [],
+  "version": "1.0.0"
+}

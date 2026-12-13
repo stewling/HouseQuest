@@ -3514,13 +3514,14 @@ function renderAdminView() {
   else if (sub === 'packs') bodyHtml = renderAdminPacksTab();
   else if (sub === 'goals') bodyHtml = renderAdminGoalsTab();
   else if (sub === 'import') bodyHtml = renderAdminImportTab();
+  else if (sub === 'homeassistant') bodyHtml = renderAdminHomeAssistantTab();
   else bodyHtml = renderAdminAccountsTab();
 
   return `
     <div class="section-head">
       <div>
         <h1 class="section-title">⚙️ Admin Studio</h1>
-        <p class="section-sub">Configure pull rates, packs, monthly co-op goal pool, achievements, level milestones, TidyQuest imports &amp; accounts.</p>
+        <p class="section-sub">Configure pull rates, packs, monthly co-op goal pool, achievements, level milestones, Home Assistant integration, TidyQuest imports &amp; accounts.</p>
       </div>
     </div>
 
@@ -3528,6 +3529,7 @@ function renderAdminView() {
       <button class="btn ${sub === 'odds' ? 'btn-primary' : ''}" onclick="setAdminSubTab('odds')">🎲 Pull Rates &amp; Odds</button>
       <button class="btn ${sub === 'packs' ? 'btn-primary' : ''}" onclick="setAdminSubTab('packs')">🎴 Packs &amp; Pulls</button>
       <button class="btn ${sub === 'goals' ? 'btn-primary' : ''}" onclick="setAdminSubTab('goals')">🎯 Goals, Badges &amp; Milestones</button>
+      <button class="btn ${sub === 'homeassistant' ? 'btn-primary' : ''}" onclick="setAdminSubTab('homeassistant')">🏠 Home Assistant</button>
       <button class="btn ${sub === 'import' ? 'btn-primary' : ''}" onclick="setAdminSubTab('import')">📥 Import TidyQuest</button>
       <button class="btn ${sub === 'accounts' ? 'btn-primary' : ''}" onclick="setAdminSubTab('accounts')">👥 Accounts &amp; Sync</button>
     </div>
@@ -4162,6 +4164,134 @@ function renderAdminImportTab() {
       </div>
     </div>
   `;
+}
+
+function renderAdminHomeAssistantTab() {
+  const haKey = state.data?.ha_api_key || '';
+  const serverUrl = window.location.origin;
+  const sampleDashboardYaml = `type: vertical-stack
+cards:
+  - type: entities
+    title: ⚡ HouseQuest — Who Completed the Task?
+    entities:
+      - entity: select.housequest_active_player
+        name: Completed By
+      - entity: select.housequest_split_partner
+        name: Split 50/50 With (Optional)
+      - entity: text.housequest_completion_note
+        name: Completion Note (Optional)
+  - type: horizontal-stack
+    cards:
+      - type: gauge
+        entity: sensor.housequest_house_cleanliness
+        name: House Cleanliness
+        severity:
+          green: 65
+          yellow: 35
+          red: 0
+      - type: entity
+        entity: sensor.housequest_critical_tasks
+        name: Critical Tasks
+  - type: iframe
+    url: ${serverUrl}
+    aspect_ratio: 120%`;
+
+  return `
+    <div class="two-col">
+      <div class="card">
+        <h2 style="font-size:1.15rem;font-weight:800;margin-bottom:6px;">🏠 Home Assistant Custom Integration</h2>
+        <p class="muted-xs" style="line-height:1.5;margin-bottom:14px;">
+          Connect HouseQuest directly to Home Assistant to monitor room HP, player balances, critical chore alerts, and complete chores or quests as <strong>any household member</strong> from a single dashboard — no switching accounts or logging in!
+        </p>
+
+        <div class="form-group">
+          <label>HouseQuest Server URL (paste into Home Assistant)</label>
+          <div style="display:flex;gap:8px;">
+            <input id="ha-url-display" type="text" value="${esc(serverUrl)}" readonly class="mono" />
+            <button type="button" class="btn btn-sm" onclick="copyTextField('ha-url-display', 'Server URL copied!')">📋 Copy</button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label>Home Assistant Integration API Key</label>
+          ${
+            haKey
+              ? `<div style="display:flex;gap:8px;flex-wrap:wrap;">
+                   <input id="ha-key-display" type="text" value="${esc(haKey)}" readonly class="mono" style="flex:1;min-width:200px;" />
+                   <button type="button" class="btn btn-gold btn-sm" onclick="copyTextField('ha-key-display', 'API Key copied!')">📋 Copy Key</button>
+                 </div>
+                 <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
+                   <button type="button" class="btn btn-sm" onclick="generateHaApiKey(true)">🔄 Rotate Key</button>
+                   <button type="button" class="btn btn-danger btn-sm" onclick="revokeHaApiKey()">🗑️ Revoke Key</button>
+                 </div>`
+              : `<div class="muted-xs" style="margin-bottom:10px;">No API key generated yet. Generate a key to enable the Home Assistant plugin.</div>
+                 <button type="button" class="btn btn-primary" onclick="generateHaApiKey(false)">🔑 Generate Home Assistant API Key</button>`
+          }
+        </div>
+
+        <div style="border-top:1px solid var(--border);padding-top:12px;margin-top:14px;">
+          <strong style="font-size:0.88rem;">Quick Install in Home Assistant</strong>
+          <ol class="muted-xs" style="margin:8px 0 0 18px;line-height:1.65;">
+            <li>Install via <strong>HACS → Custom Repositories</strong> (add your HouseQuest GitHub repo as an <em>Integration</em>) OR copy <code>custom_components/housequest</code> into your HA <code>config/custom_components/</code> folder.</li>
+            <li>Restart Home Assistant.</li>
+            <li>Go to <strong>Settings → Devices &amp; Services → + Add Integration → HouseQuest</strong>.</li>
+            <li>Paste the <strong>Server URL</strong> and <strong>API Key</strong> above!</li>
+          </ol>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 style="font-size:1.15rem;font-weight:800;margin-bottom:6px;">📋 Sample Lovelace Dashboard Card</h2>
+        <p class="muted-xs" style="line-height:1.5;margin-bottom:10px;">
+          Pick who completed the task with <code>select.housequest_active_player</code>, optionally pick a 50/50 split partner &amp; note, and tap any chore button entity — or embed the full Pack Ripper app below it!
+        </p>
+        <textarea id="ha-yaml-sample" rows="16" readonly class="mono" style="font-size:0.76rem;line-height:1.45;width:100%;">${esc(sampleDashboardYaml)}</textarea>
+        <div style="display:flex;justify-content:flex-end;margin-top:8px;">
+          <button type="button" class="btn btn-sm" onclick="copyTextField('ha-yaml-sample', 'Dashboard YAML copied!')">📋 Copy Dashboard YAML</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+async function generateHaApiKey(isRotate) {
+  if (isRotate && !confirm('Rotate API key? Home Assistant will need the new key to reconnect.')) return;
+  try {
+    const res = await api('/api/admin/ha-key/generate', { method: 'POST', body: '{}' });
+    state.data.ha_api_key = res.ha_api_key;
+    toast(isRotate ? 'Home Assistant API key rotated!' : 'Home Assistant API key generated!', 'gold');
+    renderCurrentTab();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function revokeHaApiKey() {
+  if (!confirm('Revoke the Home Assistant API key? Home Assistant will stop syncing until you generate a new key.')) return;
+  try {
+    await api('/api/admin/ha-key', { method: 'DELETE' });
+    state.data.ha_api_key = '';
+    toast('Home Assistant API key revoked.');
+    renderCurrentTab();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+function copyTextField(elId, msg) {
+  const el = document.getElementById(elId);
+  if (!el) return;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(el.value).then(() => toast(msg || 'Copied!')).catch(() => {
+      el.select();
+      document.execCommand('copy');
+      toast(msg || 'Copied!');
+    });
+  } else {
+    el.select();
+    document.execCommand('copy');
+    toast(msg || 'Copied!');
+  }
 }
 
 function renderAdminAccountsTab() {

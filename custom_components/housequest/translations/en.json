@@ -1,0 +1,41 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to HouseQuest",
+        "description": "Generate an API key in HouseQuest under Admin Studio -> Home Assistant, then enter your server URL and key below.",
+        "data": {
+          "url": "HouseQuest Server URL",
+          "api_key": "Home Assistant API Key",
+          "scan_interval": "Refresh Interval (seconds)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not reach HouseQuest at that URL. Check the IP/port and make sure HouseQuest is running.",
+      "invalid_auth": "Invalid API Key. Generate or copy your key from HouseQuest Admin Studio -> Home Assistant.",
+      "unknown": "Unexpected error connecting to HouseQuest."
+    },
+    "abort": {
+      "already_configured": "This HouseQuest server is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "HouseQuest Settings",
+        "description": "Update your HouseQuest server URL, API Key, or polling interval.",
+        "data": {
+          "url": "HouseQuest Server URL",
+          "api_key": "Home Assistant API Key",
+          "scan_interval": "Refresh Interval (seconds)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not reach HouseQuest at that URL.",
+      "invalid_auth": "Invalid API Key.",
+      "unknown": "Unexpected error."
+    }
+  }
+}

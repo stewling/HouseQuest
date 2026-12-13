@@ -147,6 +147,21 @@ Switch themes anytime from the top bar (`🎨 Theme`), mobile side drawer, or lo
 
 ---
 
+### 🏠 Home Assistant Integration (HACS-Ready)
+Control your entire household from Home Assistant with the built-in **`custom_components/housequest`** integration — **no switching accounts or logging in**:
+- **Pick Who Completed the Task**: Use `select.housequest_active_player` (and optional `select.housequest_split_partner` for 50/50 splits + `text.housequest_completion_note`) right on your Home Assistant dashboard, then tap any chore or quest button to award coins, XP, streaks, and log completion notes directly to that person's HouseQuest account.
+- **Live Entities**:
+  - **Sensors**: House Cleanliness (`%`), Critical Tasks count, Pending Quests, Monthly Co-Op Goals, Latest Activity (with `note`), per-Room HP (`%`), and per-Player GBP Balance (with Level, XP, Streak & Vault Value attributes).
+  - **Binary Sensors**: `Holiday Mode` and `Critical Chores Alert` (great for push notifications or smart light reminders).
+  - **Buttons & Services**: One-tap button entity per chore & quest, plus `housequest.complete_chore`, `housequest.complete_quest`, `housequest.start_holiday`, and `housequest.end_holiday` services for automations, NFC tags, Zigbee buttons, or Assist voice commands.
+  - **Optional Embedded Pack Ripper**: Embed your HouseQuest URL directly in a Home Assistant Webpage card or Sidebar Panel.
+- **Quick Setup**:
+  1. In **HouseQuest → Admin Studio → 🏠 Home Assistant**, click **🔑 Generate Home Assistant API Key**.
+  2. In Home Assistant, install via **HACS → Custom Repositories** (add this repo as an *Integration*) or copy [`custom_components/housequest`](custom_components/housequest) into `config/custom_components/housequest`, then restart HA.
+  3. Go to **Settings → Devices & Services → + Add Integration → HouseQuest** and enter your Server URL & API Key.
+
+---
+
 ## 🚀 Quick Start
 
 ### Local (Zero External Dependencies)

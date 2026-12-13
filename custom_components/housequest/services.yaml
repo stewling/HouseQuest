@@ -1,0 +1,104 @@
+complete_chore:
+  name: Complete Chore
+  description: Complete a HouseQuest room chore as a chosen household member (or split 50/50 with a partner).
+  fields:
+    chore_id:
+      name: Chore ID
+      description: Numeric ID of the HouseQuest chore (visible in the chore button entity attributes).
+      required: true
+      example: 1
+      selector:
+        number:
+          min: 1
+          mode: box
+    player:
+      name: Player (Optional)
+      description: Username, display name, or label (e.g. "Alex") who completed the chore. Defaults to the Active Player selector.
+      required: false
+      example: "Alex"
+      selector:
+        text:
+    split_with:
+      name: Split 50/50 With (Optional)
+      description: Second player to split coins, XP & streak credit 50/50 with.
+      required: false
+      example: "Sam"
+      selector:
+        text:
+    note:
+      name: Completion Note (Optional)
+      description: Optional note logged in the HouseQuest Household Log.
+      required: false
+      example: "Emptied food caddy and wiped counters"
+      selector:
+        text:
+
+complete_quest:
+  name: Complete Quest / To-Do
+  description: Complete a HouseQuest One-Off To-Do or Recurring Quest as a chosen household member.
+  fields:
+    quest_id:
+      name: Quest ID
+      description: Numeric ID of the quest (visible in the quest button entity attributes).
+      required: true
+      example: 1
+      selector:
+        number:
+          min: 1
+          mode: box
+    player:
+      name: Player (Optional)
+      description: Username or display name of who completed the quest. Defaults to the Active Player selector.
+      required: false
+      example: "Sam"
+      selector:
+        text:
+    note:
+      name: Completion Note (Optional)
+      description: Optional note logged in the Household Log.
+      required: false
+      selector:
+        text:
+
+start_holiday:
+  name: Start Holiday / Away Mode
+  description: Pause chore HP decay, recurring quest resets, streaks, and Monthly Co-Op goals while away.
+  fields:
+    title:
+      name: Holiday Title
+      required: false
+      default: "Home Assistant Holiday Mode"
+      selector:
+        text:
+    start_date:
+      name: Start Date (YYYY-MM-DD)
+      required: false
+      selector:
+        text:
+    end_date:
+      name: End Date (YYYY-MM-DD)
+      required: false
+      selector:
+        text:
+    scope:
+      name: Scope
+      required: false
+      default: "household"
+      selector:
+        select:
+          options:
+            - household
+            - user
+    player:
+      name: Player (for Solo Trip scope)
+      required: false
+      selector:
+        text:
+
+end_holiday:
+  name: End Holiday Mode Early
+  description: End any active whole-household Holiday Mode immediately (Welcome Back).
+
+refresh:
+  name: Refresh Data
+  description: Immediately sync latest chores, HP, balances, and goals from HouseQuest.
