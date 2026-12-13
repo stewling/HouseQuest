@@ -1457,10 +1457,6 @@ function renderQuestsView() {
         <div class="stat-tile-label">Streak Multiplier</div>
         <div class="stat-tile-val" style="color:var(--text-gold)">${u.streak_multiplier}x <span class="muted-xs">(${u.effective_streak}d${u.streak_protected ? ' 🛡️' : ''})</span></div>
       </div>
-      <div class="stat-tile">
-        <div class="stat-tile-label">Pokémon Pool</div>
-        <div class="stat-tile-val mono" style="color:var(--text-purple)">${d.catalog_count.toLocaleString()} <span class="muted-xs">cards</span></div>
-      </div>
     </div>
 
     ${renderMonthlyGoalsSection(false, { compact: true })}
