@@ -12,7 +12,7 @@
 // ============================================================================
 
 const { getLevelFromXp } = require('./economy');
-const { getWebhookConfig, sendWebhookMessage, dispatchWebhookEvent } = require('./webhooks');
+const { getWebhookConfig, sendWebhookMessage, dispatchWebhookEvent, checkDueSoonAlerts } = require('./webhooks');
 
 const GRADE_RANK = {
   Raw: 0,
@@ -645,16 +645,33 @@ async function handleExtrasApi({
     if (['discord', 'ntfy', 'pushover', 'generic'].includes(body.type)) set('webhook_type', body.type);
     if (body.pushover_token !== undefined) set('webhook_pushover_token', String(body.pushover_token).trim().slice(0, 120));
     if (body.pushover_user !== undefined) set('webhook_pushover_user', String(body.pushover_user).trim().slice(0, 120));
+    if (body.due_soon_hp_threshold !== undefined) {
+      const thresh = Math.max(5, Math.min(60, Math.round(Number(body.due_soon_hp_threshold) || 25)));
+      set('webhook_due_soon_hp_threshold', String(thresh));
+    }
     if (body.events && typeof body.events === 'object') {
       const cleanEvents = {
         pact_risk: Boolean(body.events.pact_risk),
         reward_redeem: Boolean(body.events.reward_redeem),
         big_pull: Boolean(body.events.big_pull),
         trade_offer: Boolean(body.events.trade_offer),
+        task_completed: Boolean(body.events.task_completed),
+        task_due_soon: Boolean(body.events.task_due_soon),
       };
       set('webhook_events_json', JSON.stringify(cleanEvents));
     }
     return json(res, 200, { ok: true, config: getWebhookConfig(db) });
+  }
+
+  if (method === 'POST' && pathname === '/api/admin/webhooks/check-due') {
+    if (!isAdmin) return json(res, 403, { error: 'Admin only' });
+    const body = await readJsonBody(req);
+    try {
+      const result = await checkDueSoonAlerts(db, { force: Boolean(body.force) });
+      return json(res, 200, { ok: true, ...result });
+    } catch (err) {
+      return json(res, 400, { error: `Due-soon check failed: ${err.message}` });
+    }
   }
 
   if (method === 'POST' && pathname === '/api/admin/webhooks/test') {

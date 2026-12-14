@@ -820,15 +820,24 @@ function renderAdminAlertsBackupTab() {
     type: 'discord',
     pushover_token: '',
     pushover_user: '',
-    events: { pact_risk: true, reward_redeem: true, big_pull: true, trade_offer: true },
+    due_soon_hp_threshold: 25,
+    events: {
+      pact_risk: true,
+      reward_redeem: true,
+      big_pull: true,
+      trade_offer: true,
+      task_completed: true,
+      task_due_soon: true,
+    },
   };
+  const thresh = Number(wh.due_soon_hp_threshold || 25);
 
   return `
     <div class="two-col">
       <div class="card">
         <h2 style="font-size:1.15rem;font-weight:800;margin-bottom:6px;">🔔 Push / Webhook Notifications</h2>
         <p class="muted-xs" style="line-height:1.5;margin-bottom:14px;">
-          Send instant alerts to <strong>Discord</strong>, <strong>ntfy.sh</strong>, <strong>Pushover</strong>, or a <strong>Home Assistant Webhook</strong> when a Monthly Pact breaks, a Reward is redeemed, a Chase/GRAIL card is pulled, or a Trade is offered.
+          Send instant alerts to <strong>Discord</strong>, <strong>ntfy.sh</strong>, <strong>Pushover</strong>, or a <strong>Home Assistant Webhook</strong> when tasks are completed, chores/quests are due soon, Monthly Pacts break, Rewards are redeemed, Chase/GRAIL cards are pulled, or Trades are offered.
         </p>
         <form onsubmit="saveWebhookSettings(event)">
           <label style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:0.88rem;margin-bottom:12px;cursor:pointer;">
@@ -863,15 +872,30 @@ function renderAdminAlertsBackupTab() {
           <div class="form-group">
             <label>Notify On Events</label>
             <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:4px;font-size:0.84rem;">
+              <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" name="ev_task_completed" value="1" ${wh.events?.task_completed !== false ? 'checked' : ''} style="width:auto;" /> ✅ Task Completed</label>
+              <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" name="ev_task_due_soon" value="1" ${wh.events?.task_due_soon !== false ? 'checked' : ''} style="width:auto;" /> ⏰ Task Due Soon</label>
               <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" name="ev_pact_risk" value="1" ${wh.events?.pact_risk ? 'checked' : ''} style="width:auto;" /> ⚠️ Monthly Pact Broken</label>
               <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" name="ev_reward_redeem" value="1" ${wh.events?.reward_redeem ? 'checked' : ''} style="width:auto;" /> 🎁 Reward Redeemed</label>
               <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" name="ev_big_pull" value="1" ${wh.events?.big_pull ? 'checked' : ''} style="width:auto;" /> 🔥 Chase / GRAIL Pull</label>
               <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" name="ev_trade_offer" value="1" ${wh.events?.trade_offer ? 'checked' : ''} style="width:auto;" /> 🔄 Card Trade / Gift</label>
             </div>
           </div>
+          <div class="form-group">
+            <label>Due Soon Chore Alert Threshold</label>
+            <select name="due_soon_hp_threshold">
+              <option value="50" ${thresh === 50 ? 'selected' : ''}>≤ 50% HP (Early Warning)</option>
+              <option value="25" ${thresh === 25 ? 'selected' : ''}>≤ 25% HP (Critical — Recommended)</option>
+              <option value="15" ${thresh === 15 ? 'selected' : ''}>≤ 15% HP (Urgent)</option>
+              <option value="10" ${thresh === 10 ? 'selected' : ''}>≤ 10% HP (Last Call)</option>
+            </select>
+            <div class="muted-xs" style="margin-top:4px;line-height:1.45;">
+              Checked automatically every 10 minutes (plus quests due today or tomorrow). Deduplicated so each task only pings once per cycle (or daily if still overdue), and automatically paused during Whole-Household Holiday Mode.
+            </div>
+          </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
             <button type="submit" class="btn btn-primary btn-sm">💾 Save Webhook Settings</button>
             <button type="button" class="btn btn-gold btn-sm" onclick="sendTestWebhook()">🔔 Send Test Alert</button>
+            <button type="button" class="btn btn-sm" onclick="runDueSoonWebhookCheck()">⏰ Check Due Soon Now</button>
           </div>
         </form>
       </div>
@@ -914,7 +938,10 @@ async function saveWebhookSettings(e) {
         url: fd.get('url'),
         pushover_token: fd.get('pushover_token'),
         pushover_user: fd.get('pushover_user'),
+        due_soon_hp_threshold: Number(fd.get('due_soon_hp_threshold') || 25),
         events: {
+          task_completed: fd.get('ev_task_completed') === '1',
+          task_due_soon: fd.get('ev_task_due_soon') === '1',
           pact_risk: fd.get('ev_pact_risk') === '1',
           reward_redeem: fd.get('ev_reward_redeem') === '1',
           big_pull: fd.get('ev_big_pull') === '1',
@@ -933,6 +960,22 @@ async function sendTestWebhook() {
   try {
     await api('/api/admin/webhooks/test', { method: 'POST', body: '{}' });
     toast('🔔 Test notification sent cleanly!', 'gold');
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function runDueSoonWebhookCheck() {
+  try {
+    const res = await api('/api/admin/webhooks/check-due', {
+      method: 'POST',
+      body: JSON.stringify({ force: true }),
+    });
+    if (res.sent) {
+      toast(`⏰ Sent Due Soon alert for ${res.alerted_count} task(s)!`, 'gold');
+    } else {
+      toast(`⏰ ${res.reason || 'No tasks due soon right now.'}`, 'info');
+    }
   } catch (err) {
     toast(err.message, 'error');
   }

@@ -668,6 +668,25 @@ function performChoreCompletion(actorUser, choreId, { splitWithId = null, splitU
       checkAchievementsForUser(db, p.id, logActivity);
     }
     evaluateMonthlyGoals(db, logActivity);
+
+    dispatchWebhookEvent(db, 'task_completed', {
+      title: `✅ Chore Completed (${pctLabel} Split)`,
+      message: `**${namesJoined}** completed **${chore.title}** (${chore.room_name}) for **${formatGbp(totalCoins)}** (${shareSummary}, +${totalXp} XP)${health.rescue_bonus ? ' 🛡️ Rescue Bonus!' : ''}${completionNote ? `\n📝 "${completionNote}"` : ''}`,
+      color: 0x22c55e,
+      meta: {
+        kind: 'chore',
+        chore_id: choreId,
+        task_title: chore.title,
+        room: chore.room_name,
+        split: true,
+        completed_by: participants.map(p => p.name),
+        coins_pence: totalCoins,
+        xp: totalXp,
+        rescue_bonus: Boolean(health.rescue_bonus),
+        note: completionNote || null,
+      },
+    });
+
     const refreshedUser = enrichUser(db.prepare('SELECT * FROM users WHERE id = ?').get(primaryUser.id));
 
     return {
@@ -712,6 +731,25 @@ function performChoreCompletion(actorUser, choreId, { splitWithId = null, splitU
 
   const unlocked = checkAchievementsForUser(db, primaryUser.id, logActivity);
   evaluateMonthlyGoals(db, logActivity);
+
+  dispatchWebhookEvent(db, 'task_completed', {
+    title: `✅ Chore Completed: ${chore.title}`,
+    message: `${primaryUser.avatar || '⚡'} **${primaryUser.name}** completed **${chore.title}** (${chore.room_name}) for **${formatGbp(totalCoins)}** (+${totalXp} XP)${health.rescue_bonus ? ' 🛡️ Rescue Bonus!' : ''}${completionNote ? `\n📝 "${completionNote}"` : ''}`,
+    color: 0x22c55e,
+    meta: {
+      kind: 'chore',
+      chore_id: choreId,
+      task_title: chore.title,
+      room: chore.room_name,
+      split: false,
+      completed_by: [primaryUser.name],
+      coins_pence: totalCoins,
+      xp: totalXp,
+      rescue_bonus: Boolean(health.rescue_bonus),
+      note: completionNote || null,
+    },
+  });
+
   const refreshedUser = enrichUser(db.prepare('SELECT * FROM users WHERE id = ?').get(primaryUser.id));
 
   return {
@@ -764,6 +802,23 @@ function performTodoCompletion(actorUser, todoId, { note = '' } = {}) {
 
   const unlocked = checkAchievementsForUser(db, actorUser.id, logActivity);
   evaluateMonthlyGoals(db, logActivity);
+
+  dispatchWebhookEvent(db, 'task_completed', {
+    title: `✅ Quest Completed: ${todo.title}`,
+    message: `${actorUser.avatar || '⚡'} **${actorUser.name}** finished quest **${todo.title}** (+${formatGbp(coinsEarned)}, +${xpEarned} XP)${completionNote ? `\n📝 "${completionNote}"` : ''}`,
+    color: 0x22c55e,
+    meta: {
+      kind: 'todo',
+      todo_id: todoId,
+      task_title: todo.title,
+      category: todo.category,
+      split: false,
+      completed_by: [actorUser.name],
+      coins_pence: coinsEarned,
+      xp: xpEarned,
+      note: completionNote || null,
+    },
+  });
 
   return {
     status: 200,
