@@ -4259,7 +4259,7 @@ function renderAdminView() {
       <button class="btn ${sub === 'packs' ? 'btn-primary' : ''}" onclick="setAdminSubTab('packs')">🎴 Packs &amp; Pulls</button>
       <button class="btn ${sub === 'goals' ? 'btn-primary' : ''}" onclick="setAdminSubTab('goals')">🎯 Goals, Badges &amp; Milestones</button>
       <button class="btn ${sub === 'homeassistant' ? 'btn-primary' : ''}" onclick="setAdminSubTab('homeassistant')">🏠 Home Assistant</button>
-      <button class="btn ${sub === 'alerts' ? 'btn-primary' : ''}" onclick="setAdminSubTab('alerts')">🔔 Alerts &amp; Backups</button>
+      <button class="btn ${sub === 'alerts' ? 'btn-primary' : ''}" onclick="setAdminSubTab('alerts')">🔔 Alerts, Reset &amp; Backups</button>
       <button class="btn ${sub === 'import' ? 'btn-primary' : ''}" onclick="setAdminSubTab('import')">📥 Import TidyQuest</button>
       <button class="btn ${sub === 'accounts' ? 'btn-primary' : ''}" onclick="setAdminSubTab('accounts')">👥 Accounts &amp; Sync</button>
     </div>

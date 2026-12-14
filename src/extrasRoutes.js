@@ -11,7 +11,7 @@
 // - One-Click Full HouseQuest JSON Backup & Restore
 // ============================================================================
 
-const { getLevelFromXp } = require('./economy');
+const { getLevelFromXp, getHouseholdHolidays } = require('./economy');
 const { getWebhookConfig, sendWebhookMessage, dispatchWebhookEvent, checkDueSoonAlerts } = require('./webhooks');
 
 const GRADE_RANK = {
@@ -762,6 +762,100 @@ async function handleExtrasApi({
     }
     db.exec('PRAGMA foreign_keys = ON;');
     return json(res, 200, { ok: true, restored: restoredCounts });
+  }
+
+  // ==========================================================================
+  // 8. HOUSE CLEANLINESS RESET (SET ALL TO 100% CLEAN OR 0% DIRTY — Admin)
+  // ==========================================================================
+  if (method === 'POST' && pathname === '/api/admin/house/reset-hp') {
+    if (!isAdmin) return json(res, 403, { error: 'Admin only' });
+    const body = await readJsonBody(req);
+    const mode = body.mode === 'clean' ? 'clean' : body.mode === 'dirty' ? 'dirty' : null;
+    if (!mode) return json(res, 400, { error: 'mode must be "clean" (100%) or "dirty" (0%)' });
+
+    const roomId = body.room_id ? Number(body.room_id) : null;
+    const includeTodos = Boolean(body.include_todos);
+    let roomObj = null;
+    if (roomId) {
+      roomObj = db.prepare('SELECT * FROM rooms WHERE id = ?').get(roomId);
+      if (!roomObj) return json(res, 404, { error: 'Selected room not found' });
+    }
+
+    const chores = roomId
+      ? db.prepare('SELECT * FROM chores WHERE room_id = ?').all(roomId)
+      : db.prepare('SELECT * FROM chores').all();
+
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+
+    // Calculate total household holiday duration so "dirty" (0%) stays 0% even with past/active holiday ranges
+    let totalHolidayMs = 0;
+    for (const h of getHouseholdHolidays(db)) {
+      const s = Date.parse(`${String(h.start_date).slice(0, 10)}T00:00:00Z`);
+      const e = Date.parse(`${String(h.end_date).slice(0, 10)}T23:59:59Z`);
+      if (!Number.isNaN(s) && !Number.isNaN(e) && e >= s) {
+        totalHolidayMs += (e - s + 1000);
+      }
+    }
+
+    const updChore = db.prepare('UPDATE chores SET last_completed_at = ?, last_completed_by = ? WHERE id = ?');
+    let choresUpdated = 0;
+    let todosUpdated = 0;
+
+    db.exec('BEGIN');
+    try {
+      for (const ch of chores) {
+        if (mode === 'clean') {
+          updChore.run(nowIso, authUser.id, ch.id);
+        } else {
+          const intervalHrs = Math.max(1, Number(ch.interval_hours) || 24);
+          const dirtyMs = nowMs - (intervalHrs + 24) * 3600000 - totalHolidayMs;
+          updChore.run(new Date(dirtyMs).toISOString(), ch.last_completed_by || null, ch.id);
+        }
+        choresUpdated += 1;
+      }
+
+      if (includeTodos && !roomId) {
+        if (mode === 'clean') {
+          const info = db.prepare('UPDATE todos SET completed_at = ?, completed_by = ? WHERE completed_at IS NULL').run(nowIso, authUser.id);
+          todosUpdated = Number(info.changes || 0);
+        } else {
+          const info = db.prepare('UPDATE todos SET completed_at = NULL, completed_by = NULL WHERE completed_at IS NOT NULL').run();
+          todosUpdated = Number(info.changes || 0);
+        }
+      }
+
+      // Reset due-soon deduplication state so alerts reflect the fresh house state
+      db.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('webhook_due_sent_json', '{}')`).run();
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      return json(res, 500, { error: `Reset failed: ${err.message}` });
+    }
+
+    const scopeLabel = roomObj ? `${roomObj.icon || '🏠'} ${roomObj.name}` : 'Whole House';
+    const pct = mode === 'clean' ? 100 : 0;
+    const summary = mode === 'clean'
+      ? `✨ ${authUser.name} reset ${scopeLabel} to 100% HP — Start Clean (${choresUpdated} chore${choresUpdated === 1 ? '' : 's'}${todosUpdated ? `, ${todosUpdated} quest(s) marked done` : ''})`
+      : `🧹 ${authUser.name} reset ${scopeLabel} to 0% HP — Start Dirty (${choresUpdated} chore${choresUpdated === 1 ? '' : 's'}${todosUpdated ? `, ${todosUpdated} quest(s) reopened` : ''})`;
+
+    logActivity(authUser.id, 'admin', summary, 0, {
+      action: 'house_reset_hp',
+      mode,
+      target_hp: pct,
+      room_id: roomId,
+      chores_updated: choresUpdated,
+      todos_updated: todosUpdated,
+    });
+
+    return json(res, 200, {
+      ok: true,
+      mode,
+      target_hp: pct,
+      scope_label: scopeLabel,
+      chores_updated: choresUpdated,
+      todos_updated: todosUpdated,
+    });
   }
 
   return false;

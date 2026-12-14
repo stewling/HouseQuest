@@ -832,7 +832,40 @@ function renderAdminAlertsBackupTab() {
   };
   const thresh = Number(wh.due_soon_hp_threshold || 25);
 
+  const rooms = state.data?.rooms || [];
+
   return `
+    <div class="card" style="margin-bottom:16px;">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
+        <div>
+          <h2 style="font-size:1.15rem;font-weight:800;margin-bottom:4px;">🧹 House Cleanliness Reset (Start Clean 100% / Start Dirty 0%)</h2>
+          <p class="muted-xs" style="line-height:1.5;max-width:740px;">
+            Instantly set every chore across the whole house (or a single room) to <strong>100% HP (All Clean)</strong> or <strong>0% HP (All Dirty)</strong> — ideal for a fresh setup, post-spring-clean start, or resetting the board. Does not award coins/XP or delete any history.
+          </p>
+        </div>
+      </div>
+
+      <div style="display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px;">
+        <div class="form-group" style="margin-bottom:0;min-width:220px;flex:1;max-width:300px;">
+          <label>Reset Scope</label>
+          <select id="hq-reset-scope">
+            <option value="">🏠 Whole House (All Rooms)</option>
+            ${rooms.map(r => `<option value="${r.id}">${esc(r.icon || '🏠')} ${esc(r.name)} (${r.chores?.length || 0} chores)</option>`).join('')}
+          </select>
+        </div>
+
+        <label style="display:flex;align-items:center;gap:7px;font-size:0.84rem;font-weight:600;cursor:pointer;padding:9px 0;">
+          <input id="hq-reset-todos" type="checkbox" style="width:auto;" />
+          Also reset To-Dos &amp; Recurring Quests (Whole House)
+        </label>
+
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-success btn-sm" onclick="runHouseCleanlinessReset('clean')">✨ Set All to 100% (Clean)</button>
+          <button type="button" class="btn btn-danger btn-sm" onclick="runHouseCleanlinessReset('dirty')">🏚️ Set All to 0% (Dirty)</button>
+        </div>
+      </div>
+    </div>
+
     <div class="two-col">
       <div class="card">
         <h2 style="font-size:1.15rem;font-weight:800;margin-bottom:6px;">🔔 Push / Webhook Notifications</h2>
@@ -976,6 +1009,36 @@ async function runDueSoonWebhookCheck() {
     } else {
       toast(`⏰ ${res.reason || 'No tasks due soon right now.'}`, 'info');
     }
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function runHouseCleanlinessReset(mode) {
+  const scopeEl = document.getElementById('hq-reset-scope');
+  const todosEl = document.getElementById('hq-reset-todos');
+  const roomId = scopeEl?.value ? Number(scopeEl.value) : null;
+  const scopeName = scopeEl?.options?.[scopeEl.selectedIndex]?.text || 'Whole House';
+  const includeTodos = !roomId && Boolean(todosEl?.checked);
+
+  const isClean = mode === 'clean';
+  const msg = isClean
+    ? `Set ${scopeName} to 100% HP (All Clean)?\n\nEvery chore in this scope will reset to 100% fresh${includeTodos ? ', and active To-Dos/Quests will be marked done' : ''} without awarding coins/XP.`
+    : `Set ${scopeName} to 0% HP (All Dirty)?\n\nEvery chore in this scope will drop to 0% critical${includeTodos ? ', and completed To-Dos/Quests will be reopened' : ''} so you can work your way up from dirty.`;
+
+  if (!confirm(msg)) return;
+  try {
+    const res = await api('/api/admin/house/reset-hp', {
+      method: 'POST',
+      body: JSON.stringify({ mode, room_id: roomId, include_todos: includeTodos }),
+    });
+    toast(
+      isClean
+        ? `✨ ${res.scope_label} reset to 100% Clean (${res.chores_updated} chores)!`
+        : `🏚️ ${res.scope_label} reset to 0% Dirty (${res.chores_updated} chores)!`,
+      isClean ? 'gold' : 'info'
+    );
+    await refreshAll();
   } catch (err) {
     toast(err.message, 'error');
   }
