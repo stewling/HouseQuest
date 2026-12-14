@@ -1,6 +1,8 @@
 services:
   housequest:
-    build: .
+    image: ghcr.io/stewling/housequest:latest
+    # Uncomment below (and comment out `image:`) to build locally from source instead:
+    # build: .
     container_name: housequest
     restart: unless-stopped
     ports:
@@ -11,3 +13,5 @@ services:
       - PORT=3000
       - DATA_DIR=/app/data
       - TZ=Europe/London
+    labels:
+      - "com.centurylinklabs.watchtower.enable=true"

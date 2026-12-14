@@ -194,10 +194,36 @@ Open **http://localhost:3000** (or your LAN IP printed in the console from your 
 
 - **Default starter accounts** (fresh database): `admin` (Admin) and `player2` (Member), starter password `housequest` — you'll be prompted to change it right after signing in, or import your existing TidyQuest setup in **Admin Studio → Import TidyQuest**.
 
-### Docker Compose
+### Docker Compose (Pre-Built Multi-Arch Image — Auto-Updates Ready)
+
+Pre-built `linux/amd64` and `linux/arm64` images are automatically built and published to GitHub Container Registry (`ghcr.io/stewling/housequest:latest`) on every push to `main`:
+
+```yaml
+services:
+  housequest:
+    image: ghcr.io/stewling/housequest:latest
+    container_name: housequest
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./data:/app/data
+    environment:
+      - PORT=3000
+      - DATA_DIR=/app/data
+      - TZ=Europe/London
+    labels:
+      - "com.centurylinklabs.watchtower.enable=true"
+```
 
 ```bash
-docker compose up -d --build
+docker compose up -d
+```
+
+To update manually anytime (or let **Watchtower** / **Diun** / **Portainer** update automatically):
+
+```bash
+docker compose pull && docker compose up -d
 ```
 
 All household data, vaults, logs, and synced Pokémon cards persist in `./data/housequest.db`.
