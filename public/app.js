@@ -39,6 +39,12 @@ const state = {
   shoppingScope: 'shared', // 'shared' | 'private'
   shoppingCategoryFilter: 'all',
   shoppingData: { shared: [], private: [] },
+  questsViewOverride: null, // null (auto: Focus on desktop, Accordions on mobile) | 'focus' | 'accordion'
+  questsFocusFilter: 'urgent', // 'urgent' | 'all' | 'room:<id>' | 'quests'
+  questsCoopExpanded: false,
+  questsExpandedRooms: null, // Set of expanded room IDs in Smart Accordions
+  questsQuestsOpen: true,
+  questsManageMenuOpen: false,
   wheelSpinning: false,
   wheelAngle: 0,
   lastRipContext: null,
@@ -1323,21 +1329,121 @@ function renderCurrentTab() {
 }
 
 // ============================================================================
-// TAB 1: QUESTS & CHORES
+// TAB 1: QUESTS & CHORES (DESKTOP: FOCUS QUEUE | MOBILE: SMART ACCORDIONS)
 // ============================================================================
+function getActiveQuestsLayoutMode() {
+  if (state.questsViewOverride === 'focus' || state.questsViewOverride === 'accordion') {
+    return state.questsViewOverride;
+  }
+  return window.innerWidth <= 768 ? 'accordion' : 'focus';
+}
+
+function setQuestsLayoutMode(mode) {
+  state.questsViewOverride = mode;
+  state.questsManageMenuOpen = false;
+  renderCurrentTab();
+}
+
+function setQuestsFocusFilter(filterKey) {
+  state.questsFocusFilter = filterKey;
+  state.questsManageMenuOpen = false;
+  renderCurrentTab();
+}
+
+function toggleQuestsCoopDrawer() {
+  state.questsCoopExpanded = !state.questsCoopExpanded;
+  renderCurrentTab();
+}
+
+function toggleQuestsManageMenu(e) {
+  if (e) e.stopPropagation();
+  state.questsManageMenuOpen = !state.questsManageMenuOpen;
+  renderCurrentTab();
+}
+
+function ensureQuestsExpandedRooms(rooms) {
+  if (state.questsExpandedRooms instanceof Set) return state.questsExpandedRooms;
+  const set = new Set();
+  for (const r of rooms || []) {
+    const hasDue = (r.chores || []).some(c => (c.health?.hp ?? 100) <= 50);
+    if (hasDue) set.add(Number(r.id));
+  }
+  if (set.size === 0 && rooms && rooms.length) {
+    set.add(Number(rooms[0].id));
+  }
+  state.questsExpandedRooms = set;
+  return set;
+}
+
+function toggleRoomAccordion(roomId) {
+  const set = ensureQuestsExpandedRooms(state.data?.rooms || []);
+  const id = Number(roomId);
+  if (set.has(id)) set.delete(id);
+  else set.add(id);
+  renderCurrentTab();
+}
+
+function setAllRoomAccordions(expand) {
+  const rooms = state.data?.rooms || [];
+  if (expand) {
+    state.questsExpandedRooms = new Set(rooms.map(r => Number(r.id)));
+  } else {
+    state.questsExpandedRooms = new Set();
+  }
+  renderCurrentTab();
+}
+
+function toggleQuestsAccordionSection() {
+  state.questsQuestsOpen = !state.questsQuestsOpen;
+  renderCurrentTab();
+}
+
+// Re-render automatically if crossing the 768px desktop/mobile threshold on Quests tab
+let _lastQuestsMobileFlag = window.innerWidth <= 768;
+window.addEventListener('resize', () => {
+  const nowMobile = window.innerWidth <= 768;
+  if (nowMobile !== _lastQuestsMobileFlag) {
+    _lastQuestsMobileFlag = nowMobile;
+    if (state.tab === 'quests' && !state.questsViewOverride && state.data) {
+      renderCurrentTab();
+    }
+  }
+});
+
+document.addEventListener('click', () => {
+  if (state.questsManageMenuOpen) {
+    state.questsManageMenuOpen = false;
+    if (state.tab === 'quests') renderCurrentTab();
+  }
+});
+
 function renderQuestsView() {
   const d = state.data;
   const u = activeUser();
-  const totalChores = d.rooms.reduce((s, r) => s + r.chores.length, 0);
-  const criticalChores = d.rooms.reduce((s, r) => s + r.chores.filter(c => c.health.hp <= 25).length, 0);
-  const avgHouseHp = d.rooms.length
-    ? Math.round(d.rooms.reduce((s, r) => s + r.avg_hp, 0) / d.rooms.length)
+  const rooms = d.rooms || [];
+  const allChores = [];
+  for (const r of rooms) {
+    for (const ch of (r.chores || [])) {
+      allChores.push({ ...ch, _room: r });
+    }
+  }
+  const totalChores = allChores.length;
+  const criticalChores = allChores.filter(c => (c.health?.hp ?? 100) <= 25).length;
+  const dueSoonChores = allChores.filter(c => (c.health?.hp ?? 100) <= 50).sort((a, b) => (a.health?.hp ?? 100) - (b.health?.hp ?? 100));
+  const avgHouseHp = rooms.length
+    ? Math.round(rooms.reduce((s, r) => s + r.avg_hp, 0) / rooms.length)
     : 100;
 
   const sharedMode = isHouseholdAccount();
+  const playersList = realPlayers();
+  const hasOtherPlayers = sharedMode ? playersList.length >= 2 : playersList.some(usr => usr.id !== u.id);
+  const layoutMode = getActiveQuestsLayoutMode();
+
+  // Only show truly critical/blocking banners at top (Holiday, Day Off, Shared Mode, Password);
+  // Daily Wheel & Free Pack live cleanly inside the compact status strip!
   const activeHol = d.active_household_holiday || u.active_holiday;
   let banners = '';
-  if (sharedMode || activeHol || u.day_off_active_today || u.must_change_password || (!sharedMode && (u.can_spin_today || u.can_claim_free_pack_today))) {
+  if (sharedMode || activeHol || u.day_off_active_today || u.must_change_password) {
     banners = `<div class="banner-strip">`;
     if (sharedMode) {
       banners += `
@@ -1388,157 +1494,10 @@ function renderQuestsView() {
           <button class="btn btn-sm" onclick="openAccountModal()">Update Password</button>
         </div>`;
     }
-    if (!sharedMode && u.can_spin_today) {
-      banners += `
-        <div class="promo-banner">
-          <div>
-            <div style="font-weight:800;">🎡 Your Daily Prize Wheel is Ready!</div>
-            <div class="muted-xs">${esc(u.perks.spin_label)} — win free coins, XP, or bonus Pokémon packs!</div>
-          </div>
-          <button class="btn btn-gold btn-sm" onclick="switchTab('rewards')">Spin Now</button>
-        </div>`;
-    }
-    if (!sharedMode && u.can_claim_free_pack_today) {
-      banners += `
-        <div class="promo-banner" style="border-color:rgba(168,85,247,0.5);background:linear-gradient(135deg,rgba(124,58,237,0.2),rgba(236,72,153,0.16));">
-          <div>
-            <div style="font-weight:800;">🎁 Free Daily Pack Ready: ${esc(u.perks.free_pack_name)}</div>
-            <div class="muted-xs">Level ${u.level} perk — rip it free in the rewards hub!</div>
-          </div>
-          <button class="btn btn-primary btn-sm" onclick="switchTab('rewards')">Claim &amp; Rip</button>
-        </div>`;
-    }
     banners += `</div>`;
   }
 
-  const playersList = realPlayers();
-  const hasOtherPlayers = sharedMode ? playersList.length >= 2 : playersList.some(usr => usr.id !== u.id);
-  const roomsHtml = d.rooms
-    .map(room => {
-      const roomStatus = room.avg_hp <= 25 ? 'critical' : room.avg_hp <= 60 ? 'warning' : 'healthy';
-      const hpClass = `hp-${roomStatus}`;
-      const roomHpWidth = room.avg_hp > 0 ? Math.max(4, Math.min(100, room.avg_hp)) : 0;
-      const choresHtml = room.chores.length
-        ? room.chores
-            .map(ch => {
-              const h = ch.health;
-              const statusClass = h.hp <= 25 ? 'critical' : h.hp <= 60 ? 'warning' : 'healthy';
-              return `
-                <div class="chore-item status-${statusClass}">
-                  <div class="chore-top">
-                    <div style="min-width:0;">
-                      <div class="chore-name">${esc(ch.title)}</div>
-                      ${ch.description ? `<div class="chore-desc">${esc(ch.description)}</div>` : ''}
-                    </div>
-                    <div style="display:flex;gap:5px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end;">
-                      <button class="btn btn-green btn-sm" onclick="completeChore(${ch.id})">✓ Done</button>
-                      ${
-                        hasOtherPlayers
-                          ? `<button class="btn btn-xs" title="${sharedMode ? 'Auto-split chore evenly across the household' : 'Split chore with household partner(s)'}" onclick="openSplitChoreModal(${ch.id})">${sharedMode ? '🤝 Split All' : '🤝 Split'}</button>`
-                          : ''
-                      }
-                      ${
-                        isAdmin()
-                          ? `<button class="btn btn-xs" title="Edit chore" onclick="openEditChoreModal(${ch.id})">✏️</button>`
-                          : ''
-                      }
-                    </div>
-                  </div>
-                  <div class="chore-meta">
-                    <span class="reward-chip mono">+${gbp(ch.reward_pence)}</span>
-                    <span class="xp-chip mono">+${ch.xp_reward} XP</span>
-                    ${h.paused ? `<span class="holiday-pill">✈️ Paused (Holiday)</span>` : ''}
-                    ${!h.paused && h.rescue_bonus ? `<span class="rescue-chip">🛡️ +15% Rescue Bonus!</span>` : ''}
-                    <span class="muted-xs">${formatIntervalLabel(ch.interval_hours)}</span>
-                    ${ch.assigned_to_name ? `<span class="muted-xs">• 👤 ${esc(ch.assigned_to_name)}</span>` : ''}
-                    ${ch.completed_by_name ? `<span class="muted-xs">• Last: ${esc(ch.completed_by_name)}</span>` : ''}
-                  </div>
-                  <div class="hp-bar-wrap">
-                    <div class="hp-bar-labels">
-                      <span>Room Task HP</span>
-                      <span class="mono">${h.hp}%</span>
-                    </div>
-                    <div class="hp-bar-track">
-                      <div class="hp-bar-fill fill-${statusClass}" style="width:${h.hp}%"></div>
-                    </div>
-                  </div>
-                </div>`;
-            })
-            .join('')
-        : `<div class="muted-xs" style="padding:12px;text-align:center;">No chores in this room yet.</div>`;
-
-      return `
-        <section class="room-card room-${roomStatus}">
-          <div class="room-header">
-            <div class="room-header-top">
-              <div class="room-title-wrap">
-                <div class="room-icon">${esc(room.icon)}</div>
-                <div>
-                  <div class="room-name">${esc(room.name)}</div>
-                  <div class="muted-xs">${room.chores.length} task${room.chores.length === 1 ? '' : 's'}</div>
-                </div>
-              </div>
-              <div style="display:flex;align-items:center;gap:6px;">
-                <span class="room-hp-pill ${hpClass} mono">${room.avg_hp}% HP</span>
-                ${
-                  isAdmin()
-                    ? `<button class="btn btn-xs" title="Edit room name or emoji" onclick="openEditRoomModal(${room.id})">✏️</button>
-                       <button class="btn btn-xs" title="Add chore to ${esc(room.name)}" onclick="openAddChoreModal(${room.id})">+</button>`
-                    : ''
-                }
-              </div>
-            </div>
-            <div class="room-hp-bar" title="Room Health: ${room.avg_hp}% HP">
-              <div class="hp-bar-track">
-                <div class="hp-bar-fill fill-${roomStatus}" style="width:${roomHpWidth}%"></div>
-              </div>
-            </div>
-          </div>
-          <div class="chore-list">${choresHtml}</div>
-        </section>`;
-    })
-    .join('');
-
-  const todosHtml = d.todos.length
-    ? d.todos
-        .map(td => {
-          const isDone = Boolean(td.completed_at);
-          return `
-            <div class="todo-card ${isDone ? 'done' : ''}">
-              <div>
-                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
-                  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                    <span class="tag-pill tag-${td.category}">${esc(formatQuestCategoryLabel(td.category))}</span>
-                    ${td.due_date ? `<span class="muted-xs">📅 ${esc(td.due_date)}</span>` : ''}
-                  </div>
-                  ${
-                    isAdmin()
-                      ? `<div style="display:flex;gap:4px;">
-                           <button class="btn btn-xs" onclick="openEditTodoModal(${td.id})" title="Edit quest">✏️</button>
-                           <button class="btn btn-xs" onclick="deleteTodo(${td.id})" title="Delete quest">✕</button>
-                         </div>`
-                      : ''
-                  }
-                </div>
-                <div style="font-weight:700;font-size:0.95rem;${isDone ? 'text-decoration:line-through;' : ''}">${esc(td.title)}</div>
-                ${td.notes ? `<div class="chore-desc" style="margin-top:4px;">${esc(td.notes)}</div>` : ''}
-              </div>
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px;">
-                <div style="display:flex;gap:6px;">
-                  <span class="reward-chip mono">+${gbp(td.reward_pence)}</span>
-                  <span class="xp-chip mono">+${td.xp_reward} XP</span>
-                </div>
-                ${
-                  isDone
-                    ? `<span class="muted-xs">✓ Done by ${esc(td.completed_by_name || 'Member')}</span>`
-                    : `<button class="btn btn-primary btn-sm" onclick="completeTodo(${td.id})">Complete</button>`
-                }
-              </div>
-            </div>`;
-        })
-        .join('')
-    : `<div class="card muted" style="text-align:center;">No quests or to-dos yet. Add one to earn bonus coins!</div>`;
-
+  // Status bar metrics (keeping the user's colored HP & Critical bars, made sleek & single-strip!)
   const cleanStatus = avgHouseHp <= 35 ? 'critical' : avgHouseHp <= 65 ? 'warning' : 'healthy';
   const cleanColor = cleanStatus === 'critical' ? 'var(--text-red)' : cleanStatus === 'warning' ? 'var(--text-gold)' : 'var(--text-green)';
   const cleanBarWidth = avgHouseHp > 0 ? Math.max(6, Math.min(100, avgHouseHp)) : 0;
@@ -1548,71 +1507,393 @@ function renderQuestsView() {
   const critColor = critStatus === 'critical' ? 'var(--text-red)' : critStatus === 'warning' ? 'var(--text-gold)' : 'var(--text-green)';
   const critBarWidth = criticalChores === 0 ? 10 : Math.min(100, Math.max(18, criticalPct));
 
-  return `
-    ${banners}
+  // Monthly Co-Op Goals summary pill + collapsible drawer
+  const mg = d.monthly_goals;
+  const mgGoals = mg?.goals || [];
+  const mgClaimable = mgGoals.filter(g => g.can_claim).length;
+  const mgAtRisk = mgGoals.filter(g => g.status === 'active' && g.at_risk_warning).length;
+  const mgBroken = mgGoals.filter(g => g.status === 'failed').length;
+  const showCoopDrawer = state.questsCoopExpanded || mgClaimable > 0;
 
-    <div class="section-head">
-      <div>
-        <h1 class="section-title">House Quest Board</h1>
-        <p class="section-sub">Earn GBP coins &amp; XP for chores — spend them on Pokémon packs or real-life rewards!</p>
-      </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+  const coopPillLabel = mgClaimable > 0
+    ? `🎁 ${mgClaimable} Co-Op Reward Ready!`
+    : mgAtRisk > 0
+    ? `🤝 Co-Op Goals (${mgGoals.length}) • ⚠ ${mgAtRisk} at risk`
+    : mgBroken > 0
+    ? `🤝 Co-Op Goals (${mgGoals.length}) • ${mgBroken} broken`
+    : `🤝 Co-Op Goals (${mgGoals.length})`;
+
+  // Compact perk chips (replaces 2 giant banners!)
+  const perkChips = [];
+  if (!sharedMode && u.can_spin_today) {
+    perkChips.push(`<button class="btn btn-gold btn-xs" onclick="switchTab('rewards')" title="Spin your Daily Prize Wheel">🎡 Spin Ready</button>`);
+  }
+  if (!sharedMode && u.can_claim_free_pack_today) {
+    perkChips.push(`<button class="btn btn-primary btn-xs" onclick="switchTab('rewards')" title="Claim your daily free Pokémon pack">🎁 Free Pack</button>`);
+  }
+
+  // Manage / Add dropdown (replaces 4 separate buttons!)
+  const manageMenuHtml = isAdmin()
+    ? `
+      <div class="q-manage-wrap" onclick="event.stopPropagation()">
+        <button type="button" class="btn btn-primary btn-sm" onclick="toggleQuestsManageMenu(event)">+ Add / Manage ▾</button>
         ${
-          isAdmin()
-            ? `<button class="btn btn-primary" onclick="openAddChoreModal()">+ Add Chore</button>
-               <button class="btn" onclick="openAddTodoModal()">+ Add To-Do / Quest</button>
-               <button class="btn" onclick="openAddRoomModal()">+ Room</button>`
+          state.questsManageMenuOpen
+            ? `<div class="q-manage-menu">
+                 <button type="button" onclick="state.questsManageMenuOpen=false; openAddChoreModal()">🧹 + Add Chore</button>
+                 <button type="button" onclick="state.questsManageMenuOpen=false; openAddTodoModal()">📋 + Add To-Do / Quest</button>
+                 <button type="button" onclick="state.questsManageMenuOpen=false; openAddRoomModal()">🏠 + Add Room</button>
+                 <button type="button" onclick="state.questsManageMenuOpen=false; openHolidayModal()">✈️ Holiday / Away Mode</button>
+               </div>`
             : ''
         }
-        <button class="btn" onclick="openHolidayModal()">✈️ Holiday / Away</button>
-      </div>
-    </div>
+      </div>`
+    : `<button class="btn btn-sm" onclick="openHolidayModal()">✈️ Holiday</button>`;
 
-    <div class="stats-row">
-      <div class="stat-tile stat-tile-${cleanStatus}">
-        <div class="stat-tile-label">House Cleanliness</div>
-        <div class="stat-tile-val" style="color:${cleanColor}">${avgHouseHp}% HP</div>
-        <div class="stat-tile-bar">
-          <div class="hp-bar-track">
-            <div class="hp-bar-fill fill-${cleanStatus}" style="width:${cleanBarWidth}%"></div>
+  const statusStripHtml = `
+    <div class="q-status-strip">
+      <div class="q-status-top">
+        <div class="q-status-metrics">
+          <div class="q-mini-stat">
+            <div class="q-mini-stat-row">
+              <span class="muted-xs">🏠 Cleanliness</span>
+              <strong class="mono" style="color:${cleanColor};">${avgHouseHp}%</strong>
+            </div>
+            <div class="hp-bar-track" style="height:6px;width:110px;">
+              <div class="hp-bar-fill fill-${cleanStatus}" style="width:${cleanBarWidth}%"></div>
+            </div>
           </div>
+
+          <div class="q-mini-stat">
+            <div class="q-mini-stat-row">
+              <span class="muted-xs">🔴 Critical</span>
+              <strong class="mono" style="color:${critColor};">${criticalChores}/${totalChores}</strong>
+            </div>
+            <div class="hp-bar-track" style="height:6px;width:96px;">
+              <div class="hp-bar-fill fill-${critStatus}" style="width:${critBarWidth}%"></div>
+            </div>
+          </div>
+
+          ${
+            sharedMode
+              ? `<span class="q-stat-pill">👥 <strong>${playersList.length}</strong> players</span>`
+              : `<span class="q-stat-pill">🔥 <strong>${u.streak_multiplier}x</strong> <span class="muted-xs">(${u.effective_streak}d${u.streak_protected ? ' 🛡️' : ''})</span></span>`
+          }
+
+          ${
+            mgGoals.length
+              ? `<button type="button" class="btn btn-xs ${mgClaimable > 0 ? 'btn-gold' : ''}" onclick="toggleQuestsCoopDrawer()">
+                   ${coopPillLabel} ${showCoopDrawer ? '▴' : '▾'}
+                 </button>`
+              : ''
+          }
+        </div>
+
+        <div class="q-status-actions">
+          ${perkChips.join('')}
+          <div class="q-mode-toggle" title="Auto-switches to Focus Queue on desktop and Smart Accordions on mobile">
+            <button type="button" class="${layoutMode === 'focus' ? 'active' : ''}" onclick="setQuestsLayoutMode('focus')" title="Focus Queue View">🎯</button>
+            <button type="button" class="${layoutMode === 'accordion' ? 'active' : ''}" onclick="setQuestsLayoutMode('accordion')" title="Smart Room Accordions">🗂️</button>
+          </div>
+          ${manageMenuHtml}
         </div>
       </div>
-      <div class="stat-tile stat-tile-${critStatus}">
-        <div class="stat-tile-label">Critical Tasks (&le;25% HP)</div>
-        <div class="stat-tile-val" style="color:${critColor}">${criticalChores} <span class="muted-xs">/ ${totalChores}</span></div>
-        <div class="stat-tile-bar">
-          <div class="hp-bar-track">
-            <div class="hp-bar-fill fill-${critStatus}" style="width:${critBarWidth}%"></div>
+
+      ${showCoopDrawer && mgGoals.length ? `<div class="q-coop-drawer">${renderMonthlyGoalsSection(false, { compact: true })}</div>` : ''}
+    </div>
+  `;
+
+  // Reusable clean chore row renderer (airy, spacious, zero nested clutter!)
+  const renderCleanChoreRow = (ch, room, showRoomTag = false) => {
+    const h = ch.health || { hp: 100, paused: false, rescue_bonus: false };
+    const statusClass = h.hp <= 25 ? 'critical' : h.hp <= 60 ? 'warning' : 'healthy';
+    const hpColor = statusClass === 'critical' ? 'var(--text-red)' : statusClass === 'warning' ? 'var(--text-gold)' : 'var(--text-green)';
+    return `
+      <div class="q-task-row status-${statusClass}">
+        <div class="q-task-main">
+          <div class="q-task-kicker">
+            ${showRoomTag ? `<span class="q-room-chip">${esc(room.icon)} ${esc(room.name)}</span>` : ''}
+            <span class="muted-xs">${formatIntervalLabel(ch.interval_hours)}</span>
+            ${h.paused ? `<span class="holiday-pill">✈️ Paused</span>` : ''}
+            ${!h.paused && h.rescue_bonus ? `<span class="rescue-chip">🛡️ +15% Rescue</span>` : ''}
+            ${ch.assigned_to_name ? `<span class="muted-xs">• 👤 ${esc(ch.assigned_to_name)}</span>` : ''}
+            ${ch.completed_by_name ? `<span class="muted-xs">• Last: ${esc(ch.completed_by_name)}</span>` : ''}
+          </div>
+          <div class="q-task-title">${esc(ch.title)}</div>
+          ${ch.description ? `<div class="q-task-desc">${esc(ch.description)}</div>` : ''}
+          <div class="q-task-hp-row">
+            <div class="hp-bar-track" style="height:7px;flex:1;max-width:260px;">
+              <div class="hp-bar-fill fill-${statusClass}" style="width:${h.hp}%"></div>
+            </div>
+            <span class="mono" style="font-size:0.74rem;font-weight:800;color:${hpColor};">${h.hp}%</span>
           </div>
         </div>
-      </div>
-      ${
-        sharedMode
-          ? `<div class="stat-tile">
-               <div class="stat-tile-label">Household Members</div>
-               <div class="stat-tile-val" style="color:var(--text-blue)">${playersList.length} <span class="muted-xs">players</span></div>
-             </div>`
-          : `<div class="stat-tile">
-               <div class="stat-tile-label">Streak Multiplier</div>
-               <div class="stat-tile-val" style="color:var(--text-gold)">${u.streak_multiplier}x <span class="muted-xs">(${u.effective_streak}d${u.streak_protected ? ' 🛡️' : ''})</span></div>
-             </div>`
+        <div class="q-task-actions">
+          <div class="q-task-rewards">
+            <span class="reward-chip mono">+${gbp(ch.reward_pence)}</span>
+            <span class="xp-chip mono">+${ch.xp_reward} XP</span>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <button class="btn btn-green btn-sm" onclick="completeChore(${ch.id})">✓ Done</button>
+            ${
+              hasOtherPlayers
+                ? `<button class="btn btn-xs" title="${sharedMode ? 'Auto-split evenly across the household' : 'Split 50/50 with partner'}" onclick="openSplitChoreModal(${ch.id})">${sharedMode ? '🤝 Split All' : '🤝'}</button>`
+                : ''
+            }
+            ${
+              isAdmin()
+                ? `<button class="btn btn-xs" title="Edit chore" onclick="openEditChoreModal(${ch.id})">✏️</button>`
+                : ''
+            }
+          </div>
+        </div>
+      </div>`;
+  };
+
+  // Reusable clean To-Do / Recurring Quest row renderer
+  const pendingTodos = (d.todos || []).filter(t => !t.completed_at);
+  const completedTodos = (d.todos || []).filter(t => Boolean(t.completed_at));
+  const renderCleanTodoRow = (td) => {
+    const isDone = Boolean(td.completed_at);
+    return `
+      <div class="q-task-row ${isDone ? 'is-done' : ''}">
+        <div class="q-task-main">
+          <div class="q-task-kicker">
+            <span class="tag-pill tag-${td.category}">${esc(formatQuestCategoryLabel(td.category))}</span>
+            ${td.due_date ? `<span class="muted-xs">📅 ${esc(td.due_date)}</span>` : ''}
+          </div>
+          <div class="q-task-title" style="${isDone ? 'text-decoration:line-through;' : ''}">${esc(td.title)}</div>
+          ${td.notes ? `<div class="q-task-desc">${esc(td.notes)}</div>` : ''}
+        </div>
+        <div class="q-task-actions">
+          <div class="q-task-rewards">
+            <span class="reward-chip mono">+${gbp(td.reward_pence)}</span>
+            <span class="xp-chip mono">+${td.xp_reward} XP</span>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center;">
+            ${
+              isDone
+                ? `<span class="muted-xs">✓ ${esc(td.completed_by_name || 'Done')}</span>`
+                : `<button class="btn btn-primary btn-sm" onclick="completeTodo(${td.id})">Complete</button>`
+            }
+            ${
+              isAdmin()
+                ? `<button class="btn btn-xs" onclick="openEditTodoModal(${td.id})" title="Edit quest">✏️</button>
+                   <button class="btn btn-xs" onclick="deleteTodo(${td.id})" title="Delete quest">✕</button>`
+                : ''
+            }
+          </div>
+        </div>
+      </div>`;
+  };
+
+  let bodyContent = '';
+
+  if (layoutMode === 'focus') {
+    // ================= DESKTOP DEFAULT: 🎯 FOCUS QUEUE =================
+    const curFilter = state.questsFocusFilter || 'urgent';
+    const focusPills = [
+      { key: 'urgent', label: `🔥 Due Soon (${dueSoonChores.length})`, urgent: dueSoonChores.length > 0 },
+      { key: 'all', label: `🏠 All Chores (${totalChores})` },
+      ...rooms.map(r => ({
+        key: `room:${r.id}`,
+        label: `${r.icon} ${r.name} ${r.avg_hp}%`,
+        roomId: r.id,
+        status: r.avg_hp <= 25 ? 'critical' : r.avg_hp <= 60 ? 'warning' : 'healthy',
+      })),
+      { key: 'quests', label: `📋 Quests (${pendingTodos.length})` },
+    ];
+
+    let queueHtml = '';
+    if (curFilter === 'quests') {
+      const sortedTodos = [...pendingTodos, ...completedTodos];
+      queueHtml = sortedTodos.length
+        ? `<div class="q-focus-list">${sortedTodos.map(renderCleanTodoRow).join('')}</div>`
+        : `<div class="card muted" style="text-align:center;padding:34px;">No quests or to-dos right now!</div>`;
+    } else if (curFilter.startsWith('room:')) {
+      const rid = Number(curFilter.slice(5));
+      const room = rooms.find(r => Number(r.id) === rid);
+      if (room) {
+        const roomStatus = room.avg_hp <= 25 ? 'critical' : room.avg_hp <= 60 ? 'warning' : 'healthy';
+        const roomHead = `
+          <div class="q-focus-room-bar">
+            <div style="display:flex;align-items:center;gap:10px;">
+              <span style="font-size:1.45rem;">${esc(room.icon)}</span>
+              <div>
+                <div style="font-family:'Space Grotesk',sans-serif;font-weight:800;font-size:1.08rem;">${esc(room.name)}</div>
+                <div class="muted-xs">${room.chores.length} task${room.chores.length === 1 ? '' : 's'} • Room Health: <strong class="mono">${room.avg_hp}% HP</strong></div>
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <div class="hp-bar-track" style="height:8px;width:130px;">
+                <div class="hp-bar-fill fill-${roomStatus}" style="width:${Math.max(4, room.avg_hp)}%"></div>
+              </div>
+              ${
+                isAdmin()
+                  ? `<button class="btn btn-xs" onclick="openEditRoomModal(${room.id})">✏️ Edit Room</button>
+                     <button class="btn btn-xs" onclick="openAddChoreModal(${room.id})">+ Add Chore</button>`
+                  : ''
+              }
+            </div>
+          </div>`;
+        const sorted = [...(room.chores || [])].sort((a, b) => (a.health?.hp ?? 100) - (b.health?.hp ?? 100));
+        queueHtml = `
+          ${roomHead}
+          ${
+            sorted.length
+              ? `<div class="q-focus-list">${sorted.map(ch => renderCleanChoreRow(ch, room, false)).join('')}</div>`
+              : `<div class="card muted" style="text-align:center;padding:30px;">No chores in ${esc(room.name)} yet.</div>`
+          }`;
       }
-    </div>
+    } else if (curFilter === 'all') {
+      const sorted = [...allChores].sort((a, b) => (a.health?.hp ?? 100) - (b.health?.hp ?? 100));
+      queueHtml = sorted.length
+        ? `<div class="q-focus-list">${sorted.map(ch => renderCleanChoreRow(ch, ch._room, true)).join('')}</div>`
+        : `<div class="card muted" style="text-align:center;padding:34px;">No chores added yet.</div>`;
+    } else {
+      // 'urgent' — Due Soon (<= 50% HP) + Pending Quests quick teaser if spotless
+      if (dueSoonChores.length) {
+        queueHtml = `<div class="q-focus-list">${dueSoonChores.map(ch => renderCleanChoreRow(ch, ch._room, true)).join('')}</div>`;
+      } else {
+        queueHtml = `
+          <div class="card" style="text-align:center;padding:36px 20px;">
+            <div style="font-size:2.2rem;margin-bottom:6px;">✨</div>
+            <div style="font-family:'Space Grotesk',sans-serif;font-weight:800;font-size:1.12rem;">House is Sparkling Clean!</div>
+            <p class="muted-xs" style="margin:6px auto 14px;max-width:380px;">No chores are below 50% HP right now. Pick any room above to tidy early, or check your recurring quests.</p>
+            <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
+              <button class="btn btn-primary btn-sm" onclick="setQuestsFocusFilter('all')">🏠 View All Chores (${totalChores})</button>
+              ${pendingTodos.length ? `<button class="btn btn-sm" onclick="setQuestsFocusFilter('quests')">📋 View Pending Quests (${pendingTodos.length})</button>` : ''}
+            </div>
+          </div>`;
+      }
+    }
 
-    ${renderMonthlyGoalsSection(false, { compact: true })}
-
-    <div class="rooms-grid">${roomsHtml}</div>
-
-    <div class="section-head" style="margin-top:8px;">
-      <div>
-        <h2 class="section-title" style="font-size:1.25rem;">One-Off To-Dos &amp; Recurring Quests</h2>
-        <p class="section-sub">Recurring quests reset automatically on their schedule (Daily, Weekly, 2 Weeks, Monthly, Quarterly, 6 Months, or Yearly).</p>
+    bodyContent = `
+      <div class="q-focus-pills">
+        ${focusPills
+          .map(
+            p => `
+          <button type="button"
+                  class="q-pill ${curFilter === p.key ? 'active' : ''}"
+                  onclick="setQuestsFocusFilter('${esc(p.key)}')">
+            ${p.status ? `<span class="q-pill-dot is-${p.status}"></span>` : ''}
+            <span>${esc(p.label)}</span>
+          </button>`
+          )
+          .join('')}
       </div>
-      ${isAdmin() ? `<button class="btn btn-sm" onclick="openAddTodoModal()">+ New Quest</button>` : ''}
-    </div>
+      ${queueHtml}
+    `;
+  } else {
+    // ================= MOBILE DEFAULT: 🗂️ SMART ROOM ACCORDIONS =================
+    const expanded = ensureQuestsExpandedRooms(rooms);
+    const accordionsHtml = rooms
+      .map(room => {
+        const isOpen = expanded.has(Number(room.id));
+        const roomStatus = room.avg_hp <= 25 ? 'critical' : room.avg_hp <= 60 ? 'warning' : 'healthy';
+        const hpClass = `hp-${roomStatus}`;
+        const urgentCnt = (room.chores || []).filter(c => (c.health?.hp ?? 100) <= 25).length;
+        const dueCnt = (room.chores || []).filter(c => (c.health?.hp ?? 100) <= 50).length;
+        const sortedChores = [...(room.chores || [])].sort((a, b) => (a.health?.hp ?? 100) - (b.health?.hp ?? 100));
 
-    <div class="todos-grid">${todosHtml}</div>
+        return `
+          <section class="q-acc-card room-${roomStatus} ${isOpen ? 'is-open' : ''}">
+            <div class="q-acc-head" onclick="toggleRoomAccordion(${room.id})">
+              <div class="q-acc-left">
+                <div class="room-icon" style="width:36px;height:36px;font-size:1.2rem;">${esc(room.icon)}</div>
+                <div style="min-width:0;">
+                  <div class="q-acc-title">${esc(room.name)}</div>
+                  <div class="muted-xs">
+                    ${
+                      urgentCnt > 0
+                        ? `<span style="color:var(--text-red);font-weight:800;">🔴 ${urgentCnt} urgent</span> • ${room.chores.length} tasks`
+                        : dueCnt > 0
+                        ? `<span style="color:var(--text-gold);font-weight:700;">🟠 ${dueCnt} due soon</span> • ${room.chores.length} tasks`
+                        : `${room.chores.length} task${room.chores.length === 1 ? '' : 's'} • looking good`
+                    }
+                  </div>
+                </div>
+              </div>
+              <div class="q-acc-right">
+                <span class="room-hp-pill ${hpClass} mono">${room.avg_hp}%</span>
+                <span class="q-acc-caret">${isOpen ? '▴' : '▾'}</span>
+              </div>
+            </div>
+            <div class="q-acc-hp-strip">
+              <div class="hp-bar-track" style="height:5px;border-radius:0;">
+                <div class="hp-bar-fill fill-${roomStatus}" style="width:${Math.max(4, room.avg_hp)}%;border-radius:0;"></div>
+              </div>
+            </div>
+            ${
+              isOpen
+                ? `<div class="q-acc-body">
+                     ${
+                       isAdmin()
+                         ? `<div class="q-acc-admin-bar">
+                              <button class="btn btn-xs" onclick="event.stopPropagation(); openEditRoomModal(${room.id})">✏️ Edit Room</button>
+                              <button class="btn btn-xs" onclick="event.stopPropagation(); openAddChoreModal(${room.id})">+ Add Chore</button>
+                            </div>`
+                         : ''
+                     }
+                     ${
+                       sortedChores.length
+                         ? `<div class="q-acc-list">${sortedChores.map(ch => renderCleanChoreRow(ch, room, false)).join('')}</div>`
+                         : `<div class="muted-xs" style="padding:14px;text-align:center;">No chores in this room yet.</div>`
+                     }
+                   </div>`
+                : ''
+            }
+          </section>`;
+      })
+      .join('');
+
+    const questsOpen = Boolean(state.questsQuestsOpen);
+    const sortedTodos = [...pendingTodos, ...completedTodos];
+    const questsAccordionHtml = `
+      <section class="q-acc-card ${questsOpen ? 'is-open' : ''}" style="margin-top:12px;">
+        <div class="q-acc-head" onclick="toggleQuestsAccordionSection()">
+          <div class="q-acc-left">
+            <div class="room-icon" style="width:36px;height:36px;font-size:1.15rem;">📋</div>
+            <div>
+              <div class="q-acc-title">To-Dos &amp; Recurring Quests</div>
+              <div class="muted-xs">${pendingTodos.length} pending${completedTodos.length ? ` • ${completedTodos.length} done` : ''}</div>
+            </div>
+          </div>
+          <div class="q-acc-right">
+            <span class="q-acc-caret">${questsOpen ? '▴' : '▾'}</span>
+          </div>
+        </div>
+        ${
+          questsOpen
+            ? `<div class="q-acc-body">
+                 ${isAdmin() ? `<div class="q-acc-admin-bar"><button class="btn btn-xs" onclick="event.stopPropagation(); openAddTodoModal()">+ New Quest</button></div>` : ''}
+                 ${
+                   sortedTodos.length
+                     ? `<div class="q-acc-list">${sortedTodos.map(renderCleanTodoRow).join('')}</div>`
+                     : `<div class="muted-xs" style="padding:14px;text-align:center;">No quests or to-dos yet.</div>`
+                 }
+               </div>`
+            : ''
+        }
+      </section>`;
+
+    bodyContent = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+        <span class="muted-xs" style="font-weight:700;">Rooms with urgent chores expand automatically</span>
+        <div style="display:flex;gap:6px;">
+          <button class="btn btn-xs" onclick="setAllRoomAccordions(true)">Expand All</button>
+          <button class="btn btn-xs" onclick="setAllRoomAccordions(false)">Collapse All</button>
+        </div>
+      </div>
+      <div class="q-acc-stack">${accordionsHtml}</div>
+      ${questsAccordionHtml}
+    `;
+  }
+
+  return `
+    ${banners}
+    ${statusStripHtml}
+    ${bodyContent}
   `;
 }
 

@@ -21,8 +21,11 @@ Complete decaying room chores, recurring quests, and breakable Monthly Co-Op Hou
 
 ---
 
-### 🧹 Quests, Room HP Health Bars, Completion Notes & 4 Monthly Co-Op Goals
-- **Colored Cleanliness & Room HP Bars**: Top HUD stat tiles display colored progress bars for **House Cleanliness** (Green → Amber → Red) and **Critical Tasks** (low green bar when under control → full red bar when urgent), and every **Room Card** displays its own full-width colored Room HP bar alongside individual decaying chore bars. Rescuing critical chores (`≤25% HP`) awards a **+15% Rescue Bonus**, and daily streaks build up to a **1.25× multiplier**.
+### 🧹 Responsive Quests Board (Desktop Focus Queue + Mobile Smart Accordions), Room HP & 4 Monthly Co-Op Goals
+- **Calm, Decluttered Responsive Layout**:
+  - **🎯 Desktop Focus Queue (`> 768px`)**: Surfaces what actually needs doing right now (`🔥 Due Soon`) in spacious, single-column task rows with room filter pills (showing live green/amber/red HP dots), `🏠 All Chores`, and `📋 Quests` — plus a single compact Status Strip with inline colored **House Cleanliness** & **Critical Tasks** HP bars, collapsible **🤝 4 Monthly Co-Op Goals** drawer, Spin/Pack chips, and a compact **`+ Add / Manage ▾`** Admin menu.
+  - **🗂️ Mobile Smart Room Accordions (`≤ 768px`)**: Automatically switches on phones so rooms with urgent chores (`≤ 50% HP`) expand automatically while healthy rooms stay collapsed as neat 1-line HP summary headers (with `Expand All` / `Collapse All` and a manual `🎯 / 🗂️` switch anytime).
+- **Colored Cleanliness & Room HP Bars**: Inline colored progress bars track **House Cleanliness** (Green → Amber → Red), **Critical Tasks** (low green when under control → full red when urgent), Room HP, and individual decaying chore bars. Rescuing critical chores (`≤25% HP`) awards a **+15% Rescue Bonus**, and daily streaks build up to a **1.25× multiplier**.
 - **✓ Confirmation Modal & 📝 Completion Notes**: Clicking **Done** / **Complete** opens a confirmation modal (preventing accidental taps while scrolling) where you can add an optional **Completion Note** that appears right inside the **Complete Household Log** and **Calendar Day Agenda**.
 - **🤝 50/50 Chore Splitting**: Tackled a big chore together? Click **🤝 Split** on any chore (on the Quests board or Calendar) to pick your partner, add an optional note, and split the coins, XP, daily streak credit, and Monthly Co-Op teamwork credit **50/50** cleanly between both players.
 - **✏️ Admin Room, Chore & Quest Management**: Admins can add, edit, or delete Rooms (name & emoji), edit every Chore (room, description, GBP/XP reward, decay interval presets from **Daily up to Monthly, 3 Months, and 6 Months**, and assigned player), and edit any To-Do/Quest.
@@ -31,7 +34,7 @@ Complete decaying room chores, recurring quests, and breakable Monthly Co-Op Hou
   - **Breakable Pact Goals** (*Zero Neglect Pact*, *Rapid Rescue Squad*, *Unbroken House Chain*, *Chore-First Discipline*, *True Teamwork Pact*, *Spotless Kitchen Pact*) show live `⚠ RISK` warnings — if a rule is violated, the goal immediately locks as **✕ BROKEN** for the rest of the month with no reward!
   - Completing a goal unbroken lets **every household member** claim shared coins, XP, and bonus low-tier packs.
 
-![Quests Board, Colored Room HP Bars & 4 Monthly Co-Op Goals](docs/screenshots/02-quests.png)
+![Desktop Focus Queue Quests Board & Compact Status Strip](docs/screenshots/02-quests.png)
 ![Confirm Chore Completed with Optional Note](docs/screenshots/27-confirm-task-note.png)
 ![Split Chore 50/50 Modal](docs/screenshots/24-split-chore.png)
 
@@ -154,9 +157,11 @@ Switch themes anytime from the top bar (`🎨 Theme`), mobile side drawer, or lo
 - Zero horizontal overflow across every screen, compact 3D Pack Arena focused on the booster pack, and a slide-out side drawer (`☰`) displaying all sections, streak, Level/XP bar, and account actions.
 
 <p align="center">
-  <img src="docs/screenshots/14-mobile-pack-arena.png" alt="Mobile Pack Arena" width="320" />
+  <img src="docs/screenshots/28-mobile-quests-accordions.png" alt="Mobile Smart Room Accordions" width="270" />
   &nbsp;&nbsp;
-  <img src="docs/screenshots/15-mobile-drawer.png" alt="Mobile Side Drawer" width="320" />
+  <img src="docs/screenshots/14-mobile-pack-arena.png" alt="Mobile Pack Arena" width="270" />
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/15-mobile-drawer.png" alt="Mobile Side Drawer" width="270" />
 </p>
 
 ---
