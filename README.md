@@ -49,6 +49,13 @@ Complete decaying room chores, recurring quests, and breakable Monthly Co-Op Hou
 
 ---
 
+### 🛒 Shared & Private Shopping Lists
+- **🏠 Shared Household Shopping List**: Everyone in the household (including the Shared Household Kiosk login) can add items with optional quantity, category (*Produce*, *Dairy & Eggs*, *Bakery*, *Meat & Fish*, *Pantry*, *Frozen*, *Drinks*, *Household*, *Pets*, *Personal*), and notes, check items off while shopping, and clear checked items in 1 tap.
+- **🔒 Private Shopping List per User**: Every individual user gets their own private shopping list completely hidden from all other accounts (enforced server-side) — ideal for personal errands, surprise gifts, or personal items.
+- **Supermarket-Friendly Design**: Items group cleanly by category with category filter pills, large tap-friendly checkboxes, live navigation badge counts, and a separate **🧺 In Basket / Checked** section.
+
+---
+
 ### 🎴 CrownCards-Style Pack Arena & 8 Selectable Foil Booster Styles
 - **10 Pack Tiers (£0.80 → £1,000.00)**: *Poké Penny Rip (£0.80)*, *Starter Booster (£2)*, *Trainer Select (£5)*, *Gym Leader Rip (£12)*, *Elite Four Slab Pack (£25)*, *Master Ball Vault (£50)*, *Champion Gold Pack (£100)*, *Mythical Grail Box (£250)*, *Vintage WOTC Case (£500)*, and *Crown Sovereign Grail (£1,000)*.
 - **Default Pack + 7 Selectable Theme Packs**: **⚡ Poké-Split Classic** is the default booster style, with 7 extra theme packs selectable anytime from Pack Arena (`🎨 Theme Packs`) or the Theme Picker — saved per user and carried consistently through the Pack Arena, 20-Pack Mystery Ring, and Foil Tear-Open stage:

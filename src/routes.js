@@ -433,11 +433,23 @@ function getBootstrapData(authUser) {
     ORDER BY card_count DESC
   `).all();
 
+  const shoppingSharedCount = db.prepare(`
+    SELECT COUNT(*) AS cnt FROM shopping_items WHERE list_scope = 'shared' AND is_checked = 0
+  `).get().cnt;
+  const shoppingPrivateCount = authUser.role === 'household'
+    ? 0
+    : db.prepare(`
+        SELECT COUNT(*) AS cnt FROM shopping_items
+        WHERE list_scope = 'private' AND owner_user_id = ? AND is_checked = 0
+      `).get(authUser.id).cnt;
+
   return {
     household_name: getSetting('household_name', 'HouseQuest HQ'),
     registration_enabled: getSetting('registration_enabled', '1') !== '0',
     last_full_card_sync: getSetting('last_full_card_sync', ''),
     ha_api_key: authUser.role === 'admin' ? getSetting('ha_api_key', '') : '',
+    shopping_shared_count: shoppingSharedCount,
+    shopping_private_count: shoppingPrivateCount,
     users,
     active_user: activeUser,
     rooms: roomsWithChores,
@@ -868,6 +880,13 @@ function buildHaStatePayload() {
     created_at: row.created_at,
   }));
 
+  const shoppingShared = db.prepare(`
+    SELECT id, name, quantity, category, notes, is_checked
+    FROM shopping_items
+    WHERE list_scope = 'shared' AND is_checked = 0
+    ORDER BY category ASC, id DESC
+  `).all();
+
   return {
     household_name: getSetting('household_name', 'HouseQuest HQ'),
     server_time: new Date().toISOString(),
@@ -876,11 +895,13 @@ function buildHaStatePayload() {
       critical_chores: criticalChores,
       total_chores: totalChores,
       pending_todos: todos.filter(t => !t.completed_at).length,
+      shopping_shared_count: shoppingShared.length,
       holiday_active: holidayActive,
     },
     users,
     rooms: roomsOut,
     todos,
+    shopping_shared: shoppingShared,
     monthly_goals: {
       month_key: monthlyGoals.month_key,
       month_label: monthlyGoals.month_label,
@@ -1940,6 +1961,116 @@ async function handleApi(req, res, urlObj) {
       const count = db.prepare('SELECT COUNT(*) AS cnt FROM users').get().cnt;
       if (count <= 1) return json(res, 400, { error: 'Cannot delete the last household profile' });
       db.prepare('DELETE FROM users WHERE id = ?').run(id);
+      return json(res, 200, { ok: true });
+    }
+
+    // === SHOPPING LISTS (Shared Household + Personal Private per User) ===
+    if (method === 'GET' && pathname === '/api/shopping') {
+      const mapRow = r => ({
+        ...r,
+        is_checked: Boolean(r.is_checked),
+      });
+      const shared = db.prepare(`
+        SELECT s.*,
+               u_add.name AS added_by_name, u_add.avatar AS added_by_avatar,
+               u_chk.name AS checked_by_name, u_chk.avatar AS checked_by_avatar
+        FROM shopping_items s
+        LEFT JOIN users u_add ON u_add.id = s.added_by
+        LEFT JOIN users u_chk ON u_chk.id = s.checked_by
+        WHERE s.list_scope = 'shared'
+        ORDER BY s.is_checked ASC, s.category ASC, s.id DESC
+      `).all().map(mapRow);
+
+      const priv = authUser.role === 'household'
+        ? []
+        : db.prepare(`
+            SELECT s.*,
+                   u_add.name AS added_by_name, u_add.avatar AS added_by_avatar,
+                   u_chk.name AS checked_by_name, u_chk.avatar AS checked_by_avatar
+            FROM shopping_items s
+            LEFT JOIN users u_add ON u_add.id = s.added_by
+            LEFT JOIN users u_chk ON u_chk.id = s.checked_by
+            WHERE s.list_scope = 'private' AND s.owner_user_id = ?
+            ORDER BY s.is_checked ASC, s.category ASC, s.id DESC
+          `).all(authUser.id).map(mapRow);
+
+      return json(res, 200, { shared, private: priv });
+    }
+
+    if (method === 'POST' && pathname === '/api/shopping') {
+      const body = await readJsonBody(req);
+      const listScope = body.list_scope === 'private' ? 'private' : 'shared';
+      if (listScope === 'private' && authUser.role === 'household') {
+        return json(res, 403, { error: 'Sign into your personal account to add items to your Private Shopping List.' });
+      }
+      const name = String(body.name || '').trim().slice(0, 120);
+      if (!name) return json(res, 400, { error: 'Item name is required' });
+      const quantity = String(body.quantity || '').trim().slice(0, 40);
+      const category = String(body.category || 'Groceries').trim().slice(0, 40) || 'Groceries';
+      const notes = String(body.notes || '').trim().slice(0, 200);
+      const ownerUserId = listScope === 'private' ? authUser.id : null;
+
+      const info = db.prepare(`
+        INSERT INTO shopping_items (list_scope, owner_user_id, name, quantity, category, notes, added_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+      `).run(listScope, ownerUserId, name, quantity, category, notes, authUser.id);
+
+      return json(res, 201, { id: Number(info.lastInsertRowid), list_scope: listScope });
+    }
+
+    if (method === 'POST' && pathname === '/api/shopping/clear-checked') {
+      const body = await readJsonBody(req);
+      const listScope = body.list_scope === 'private' ? 'private' : 'shared';
+      if (listScope === 'private') {
+        if (authUser.role === 'household') return json(res, 403, { error: 'Private lists require a personal account' });
+        const info = db.prepare(`DELETE FROM shopping_items WHERE list_scope = 'private' AND owner_user_id = ? AND is_checked = 1`).run(authUser.id);
+        return json(res, 200, { ok: true, deleted: info.changes });
+      }
+      const info = db.prepare(`DELETE FROM shopping_items WHERE list_scope = 'shared' AND is_checked = 1`).run();
+      return json(res, 200, { ok: true, deleted: info.changes });
+    }
+
+    const shoppingMatch = pathname.match(/^\/api\/shopping\/(\d+)$/);
+    if (shoppingMatch && method === 'PATCH') {
+      const itemId = Number(shoppingMatch[1]);
+      const existing = db.prepare('SELECT * FROM shopping_items WHERE id = ?').get(itemId);
+      if (!existing) return json(res, 404, { error: 'Shopping item not found' });
+      if (existing.list_scope === 'private' && existing.owner_user_id !== authUser.id) {
+        return json(res, 403, { error: 'This item belongs to another user\'s private list' });
+      }
+
+      const body = await readJsonBody(req);
+      const name = body.name !== undefined ? String(body.name).trim().slice(0, 120) : existing.name;
+      if (!name) return json(res, 400, { error: 'Item name is required' });
+      const quantity = body.quantity !== undefined ? String(body.quantity).trim().slice(0, 40) : existing.quantity;
+      const category = body.category !== undefined ? (String(body.category).trim().slice(0, 40) || 'Groceries') : existing.category;
+      const notes = body.notes !== undefined ? String(body.notes).trim().slice(0, 200) : existing.notes;
+      let isChecked = existing.is_checked;
+      let checkedBy = existing.checked_by;
+      let checkedAt = existing.checked_at;
+      if (typeof body.is_checked === 'boolean') {
+        isChecked = body.is_checked ? 1 : 0;
+        checkedBy = body.is_checked ? authUser.id : null;
+        checkedAt = body.is_checked ? new Date().toISOString() : null;
+      }
+
+      db.prepare(`
+        UPDATE shopping_items
+        SET name = ?, quantity = ?, category = ?, notes = ?, is_checked = ?, checked_by = ?, checked_at = ?
+        WHERE id = ?
+      `).run(name, quantity, category, notes, isChecked, checkedBy, checkedAt, itemId);
+
+      return json(res, 200, { ok: true, id: itemId, is_checked: Boolean(isChecked) });
+    }
+
+    if (shoppingMatch && method === 'DELETE') {
+      const itemId = Number(shoppingMatch[1]);
+      const existing = db.prepare('SELECT * FROM shopping_items WHERE id = ?').get(itemId);
+      if (!existing) return json(res, 404, { error: 'Shopping item not found' });
+      if (existing.list_scope === 'private' && existing.owner_user_id !== authUser.id) {
+        return json(res, 403, { error: 'This item belongs to another user\'s private list' });
+      }
+      db.prepare('DELETE FROM shopping_items WHERE id = ?').run(itemId);
       return json(res, 200, { ok: true });
     }
 

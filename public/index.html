@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=44" />
+  <link rel="stylesheet" href="/styles.css?v=45" />
   <script>
     (function(){
       try {
@@ -107,6 +107,11 @@
           <span class="nav-icon">📅</span>
           <span class="nav-label">Calendar</span>
         </button>
+        <button class="nav-btn" data-tab="shopping" onclick="switchTab('shopping')">
+          <span class="nav-icon">🛒</span>
+          <span class="nav-label">Shopping</span>
+          <span id="nav-shopping-badge" class="nav-badge hidden">0</span>
+        </button>
         <button class="nav-btn" data-tab="packs" onclick="switchTab('packs')">
           <span class="nav-icon">🎴</span>
           <span class="nav-label">Pack Arena</span>
@@ -158,6 +163,6 @@
   <!-- Toast Container -->
   <div id="toast-root" class="toast-root"></div>
 
-  <script src="/app.js?v=44"></script>
+  <script src="/app.js?v=45"></script>
 </body>
 </html>

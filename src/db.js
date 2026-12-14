@@ -586,6 +586,21 @@ function initSchema() {
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
+    CREATE TABLE IF NOT EXISTS shopping_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      list_scope TEXT NOT NULL DEFAULT 'shared',
+      owner_user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      quantity TEXT NOT NULL DEFAULT '',
+      category TEXT NOT NULL DEFAULT 'Groceries',
+      notes TEXT NOT NULL DEFAULT '',
+      is_checked INTEGER NOT NULL DEFAULT 0,
+      checked_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      checked_at TEXT,
+      added_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
     CREATE TABLE IF NOT EXISTS settings (
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL
@@ -637,6 +652,7 @@ function initSchema() {
     CREATE INDEX IF NOT EXISTS idx_activity_user_type ON activity_log(user_id, type, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_monthly_goals_month ON monthly_goals(month_key, status);
     CREATE INDEX IF NOT EXISTS idx_holidays_dates ON holidays(start_date, end_date, scope);
+    CREATE INDEX IF NOT EXISTS idx_shopping_scope_owner ON shopping_items(list_scope, owner_user_id, is_checked);
   `);
 }
 

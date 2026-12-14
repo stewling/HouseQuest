@@ -36,6 +36,9 @@ const state = {
   calendarData: null,
   calendarSelectedDate: new Date().toISOString().slice(0, 10),
   calendarFilter: 'all', // 'all' | 'chores' | 'rewards' | 'completed'
+  shoppingScope: 'shared', // 'shared' | 'private'
+  shoppingCategoryFilter: 'all',
+  shoppingData: { shared: [], private: [] },
   wheelSpinning: false,
   wheelAngle: 0,
   lastRipContext: null,
@@ -792,6 +795,8 @@ async function refreshAll(preserveScroll = true) {
   renderHud();
   if (state.tab === 'calendar') {
     await fetchCalendar(state.calendarMonth);
+  } else if (state.tab === 'shopping') {
+    await fetchShopping();
   } else if (state.tab === 'vault') {
     await fetchVault();
   } else if (state.tab === 'household') {
@@ -1194,6 +1199,17 @@ function renderHud() {
   document.getElementById('hud-xp-text').textContent = `${u.xp} / ${nextReq} XP`;
   document.getElementById('hud-xp-fill').style.width = `${pct}%`;
 
+  const shopListBadge = document.getElementById('nav-shopping-badge');
+  if (shopListBadge) {
+    const sCnt = Number(d.shopping_shared_count || 0) + Number(d.shopping_private_count || 0);
+    if (sCnt > 0) {
+      shopListBadge.textContent = sCnt;
+      shopListBadge.classList.remove('hidden');
+    } else {
+      shopListBadge.classList.add('hidden');
+    }
+  }
+
   const vaultBadge = document.getElementById('nav-vault-badge');
   if (!shared && u.vault_stats.card_count > 0) {
     vaultBadge.textContent = u.vault_stats.card_count;
@@ -1252,6 +1268,7 @@ async function switchTab(tab) {
     b.classList.toggle('active', b.dataset.tab === tab);
   });
   if (tab === 'calendar') await fetchCalendar(state.calendarMonth);
+  if (tab === 'shopping') await fetchShopping();
   if (tab === 'packs') {
     const packs = state.data?.packs || [];
     if (!state.selectedPackId && packs.length) state.selectedPackId = packs[0].id;
@@ -1286,6 +1303,7 @@ function renderCurrentTab() {
   const shared = isHouseholdAccount();
   if (state.tab === 'quests') main.innerHTML = renderQuestsView();
   else if (state.tab === 'calendar') main.innerHTML = renderCalendarView();
+  else if (state.tab === 'shopping') main.innerHTML = renderShoppingView();
   else if (state.tab === 'packs') main.innerHTML = (shared ? renderSharedPersonalTabNotice('open Pokémon packs') : '') + renderPacksView();
   else if (state.tab === 'shop') main.innerHTML = (shared ? renderSharedPersonalTabNotice('redeem real-life rewards') : '') + renderShopView();
   else if (state.tab === 'vault') main.innerHTML = (shared ? renderSharedPersonalTabNotice('manage your personal Card Vault') : '') + renderVaultView();
@@ -2128,6 +2146,322 @@ async function deleteHoliday(id) {
   } catch (err) {
     toast(err.message, 'error');
   }
+}
+
+// ============================================================================
+// TAB 1C: SHOPPING LISTS (SHARED HOUSEHOLD + PERSONAL PRIVATE PER USER)
+// ============================================================================
+const SHOPPING_CATEGORIES = [
+  { id: 'Groceries', icon: '🛒', label: '🛒 Groceries' },
+  { id: 'Produce', icon: '🥦', label: '🥦 Fruit & Veg' },
+  { id: 'Dairy & Eggs', icon: '🥛', label: '🥛 Dairy & Eggs' },
+  { id: 'Bakery', icon: '🍞', label: '🍞 Bakery' },
+  { id: 'Meat & Fish', icon: '🥩', label: '🥩 Meat & Fish' },
+  { id: 'Pantry', icon: '🥫', label: '🥫 Pantry & Snacks' },
+  { id: 'Frozen', icon: '🧊', label: '🧊 Frozen' },
+  { id: 'Drinks', icon: '🥤', label: '🥤 Drinks' },
+  { id: 'Household', icon: '🧼', label: '🧼 Household & Cleaning' },
+  { id: 'Pets', icon: '🐾', label: '🐾 Pets' },
+  { id: 'Personal', icon: '🎁', label: '🎁 Personal / Other' },
+];
+
+function getShoppingCatIcon(cat) {
+  return (SHOPPING_CATEGORIES.find(c => c.id === cat) || SHOPPING_CATEGORIES[0]).icon;
+}
+
+async function fetchShopping() {
+  try {
+    const res = await api('/api/shopping');
+    state.shoppingData = { shared: res.shared || [], private: res.private || [] };
+    if (state.data) {
+      state.data.shopping_shared_count = state.shoppingData.shared.filter(i => !i.is_checked).length;
+      state.data.shopping_private_count = state.shoppingData.private.filter(i => !i.is_checked).length;
+      renderHud();
+    }
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+function setShoppingScope(scope) {
+  if (scope === 'private' && isHouseholdAccount()) {
+    toast('Sign into your personal account to use your Private Shopping List!', 'error');
+    return;
+  }
+  state.shoppingScope = scope === 'private' ? 'private' : 'shared';
+  state.shoppingCategoryFilter = 'all';
+  renderCurrentTab();
+}
+
+function setShoppingCatFilter(cat) {
+  state.shoppingCategoryFilter = cat;
+  renderCurrentTab();
+}
+
+async function submitQuickShoppingItem(e) {
+  e.preventDefault();
+  const form = e.target;
+  const fd = new FormData(form);
+  const name = String(fd.get('name') || '').trim();
+  if (!name) return;
+  const scope = state.shoppingScope === 'private' && !isHouseholdAccount() ? 'private' : 'shared';
+  try {
+    await api('/api/shopping', {
+      method: 'POST',
+      body: JSON.stringify({
+        list_scope: scope,
+        name,
+        quantity: String(fd.get('quantity') || '').trim(),
+        category: String(fd.get('category') || 'Groceries'),
+        notes: String(fd.get('notes') || '').trim(),
+      }),
+    });
+    await fetchShopping();
+    renderCurrentTab();
+    const inp = document.getElementById('shopping-quick-name');
+    if (inp) inp.focus();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function toggleShoppingItem(itemId, nextChecked) {
+  try {
+    await api(`/api/shopping/${itemId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ is_checked: Boolean(nextChecked) }),
+    });
+    await fetchShopping();
+    renderCurrentTab();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function deleteShoppingItem(itemId) {
+  try {
+    await api(`/api/shopping/${itemId}`, { method: 'DELETE' });
+    await fetchShopping();
+    renderCurrentTab();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function clearCheckedShoppingItems() {
+  const scope = state.shoppingScope === 'private' ? 'private' : 'shared';
+  const label = scope === 'private' ? 'your Private List' : 'the Shared Household List';
+  if (!confirm(`Clear all checked-off items from ${label}?`)) return;
+  try {
+    const res = await api('/api/shopping/clear-checked', {
+      method: 'POST',
+      body: JSON.stringify({ list_scope: scope }),
+    });
+    toast(`Cleared ${res.deleted || 0} checked item${res.deleted === 1 ? '' : 's'}!`);
+    await fetchShopping();
+    renderCurrentTab();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+function openEditShoppingItemModal(itemId) {
+  const all = [...(state.shoppingData?.shared || []), ...(state.shoppingData?.private || [])];
+  const item = all.find(i => Number(i.id) === Number(itemId));
+  if (!item) return;
+
+  openModal(`
+    <h2 style="font-family:'Space Grotesk',sans-serif;margin-bottom:14px;">✏️ Edit Shopping Item</h2>
+    <form onsubmit="submitEditShoppingItem(event, ${item.id})">
+      <div class="form-group">
+        <label>Item Name</label>
+        <input name="name" value="${esc(item.name)}" maxlength="120" required />
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Quantity (optional)</label>
+          <input name="quantity" value="${esc(item.quantity || '')}" maxlength="40" placeholder="e.g. 2 pints, 500g" />
+        </div>
+        <div class="form-group">
+          <label>Category</label>
+          <select name="category">
+            ${SHOPPING_CATEGORIES.map(c => `<option value="${esc(c.id)}" ${item.category === c.id ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}
+          </select>
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Notes (optional)</label>
+        <input name="notes" value="${esc(item.notes || '')}" maxlength="200" placeholder="e.g. Unsalted, organic, Tesco brand..." />
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:16px;">
+        <button type="button" class="btn btn-danger btn-sm" onclick="closeModal(); deleteShoppingItem(${item.id});">🗑️ Delete</button>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn" onclick="closeModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Changes</button>
+        </div>
+      </div>
+    </form>
+  `);
+}
+
+async function submitEditShoppingItem(e, itemId) {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  try {
+    await api(`/api/shopping/${itemId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        name: fd.get('name'),
+        quantity: fd.get('quantity'),
+        category: fd.get('category'),
+        notes: fd.get('notes'),
+      }),
+    });
+    closeModal();
+    toast('Item updated!');
+    await fetchShopping();
+    renderCurrentTab();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+function renderShoppingView() {
+  const sharedAccount = isHouseholdAccount();
+  if (sharedAccount && state.shoppingScope === 'private') state.shoppingScope = 'shared';
+  const scope = state.shoppingScope === 'private' ? 'private' : 'shared';
+
+  const sharedItems = state.shoppingData?.shared || [];
+  const privateItems = state.shoppingData?.private || [];
+  const sharedLeft = sharedItems.filter(i => !i.is_checked).length;
+  const privateLeft = privateItems.filter(i => !i.is_checked).length;
+
+  const activeItems = scope === 'private' ? privateItems : sharedItems;
+  const catFilter = state.shoppingCategoryFilter || 'all';
+  const filtered = catFilter === 'all' ? activeItems : activeItems.filter(i => i.category === catFilter);
+
+  const unchecked = filtered.filter(i => !i.is_checked);
+  const checked = filtered.filter(i => i.is_checked);
+
+  // Build category pills present in the active list
+  const catCounts = new Map();
+  for (const it of activeItems.filter(i => !i.is_checked)) {
+    catCounts.set(it.category, (catCounts.get(it.category) || 0) + 1);
+  }
+  const catPillsHtml = catCounts.size > 1
+    ? `<div class="shopping-cat-pills">
+         <button class="btn btn-xs ${catFilter === 'all' ? 'btn-primary' : ''}" onclick="setShoppingCatFilter('all')">All (${activeItems.filter(i => !i.is_checked).length})</button>
+         ${SHOPPING_CATEGORIES.filter(c => catCounts.has(c.id))
+           .map(c => `<button class="btn btn-xs ${catFilter === c.id ? 'btn-primary' : ''}" onclick="setShoppingCatFilter('${esc(c.id)}')">${c.icon} ${esc(c.id)} (${catCounts.get(c.id)})</button>`)
+           .join('')}
+       </div>`
+    : '';
+
+  // Group unchecked items cleanly by category
+  const byCat = new Map();
+  for (const it of unchecked) {
+    if (!byCat.has(it.category)) byCat.set(it.category, []);
+    byCat.get(it.category).push(it);
+  }
+
+  const renderItemRow = (it, isDone) => `
+    <div class="shopping-row ${isDone ? 'is-checked' : ''}">
+      <button type="button"
+              class="shopping-check-btn ${isDone ? 'checked' : ''}"
+              onclick="toggleShoppingItem(${it.id}, ${isDone ? 'false' : 'true'})"
+              aria-label="${isDone ? 'Uncheck' : 'Check off'} ${esc(it.name)}">
+        ${isDone ? '✓' : ''}
+      </button>
+      <div class="shopping-item-body" onclick="toggleShoppingItem(${it.id}, ${isDone ? 'false' : 'true'})">
+        <div class="shopping-item-top">
+          <span class="shopping-item-name">${esc(it.name)}</span>
+          ${it.quantity ? `<span class="shopping-qty-pill mono">${esc(it.quantity)}</span>` : ''}
+        </div>
+        ${it.notes ? `<div class="muted-xs" style="margin-top:2px;">📝 ${esc(it.notes)}</div>` : ''}
+        <div class="muted-xs" style="margin-top:2px;font-size:0.7rem;">
+          ${scope === 'shared' && it.added_by_name ? `Added by ${esc(it.added_by_avatar || '')} ${esc(it.added_by_name)}` : ''}
+          ${isDone && it.checked_by_name ? `${scope === 'shared' && it.added_by_name ? ' • ' : ''}Picked up by ${esc(it.checked_by_name)}` : ''}
+        </div>
+      </div>
+      <div style="display:flex;gap:4px;flex-shrink:0;">
+        <button type="button" class="btn btn-xs" title="Edit item" onclick="openEditShoppingItemModal(${it.id})">✏️</button>
+        <button type="button" class="btn btn-xs" title="Delete item" onclick="deleteShoppingItem(${it.id})">✕</button>
+      </div>
+    </div>`;
+
+  const uncheckedHtml = unchecked.length
+    ? [...byCat.entries()]
+        .map(([cat, list]) => `
+          <div class="shopping-group">
+            <div class="shopping-group-head">${getShoppingCatIcon(cat)} ${esc(cat)} <span class="muted-xs">(${list.length})</span></div>
+            <div class="shopping-group-list">${list.map(it => renderItemRow(it, false)).join('')}</div>
+          </div>`)
+        .join('')
+    : `<div class="card muted" style="text-align:center;padding:34px;">
+         ${scope === 'private' ? '🔒 Your private shopping list is empty.' : '🛒 The shared household shopping list is all clear!'}
+         <div class="muted-xs" style="margin-top:6px;">Add items above using the quick-add bar.</div>
+       </div>`;
+
+  const checkedHtml = checked.length
+    ? `
+      <div class="card" style="margin-top:18px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+          <h3 style="font-size:0.95rem;font-weight:800;">🧺 In Basket / Checked (${checked.length})</h3>
+          <button type="button" class="btn btn-danger btn-xs" onclick="clearCheckedShoppingItems()">🧹 Clear Checked</button>
+        </div>
+        <div class="shopping-group-list">${checked.map(it => renderItemRow(it, true)).join('')}</div>
+      </div>`
+    : '';
+
+  return `
+    <div class="section-head">
+      <div>
+        <h1 class="section-title">🛒 Shopping Lists</h1>
+        <p class="section-sub">Manage a shared household grocery list everyone can edit, plus your own private personal list.</p>
+      </div>
+    </div>
+
+    <div class="shopping-scope-bar">
+      <button type="button"
+              class="shopping-scope-tab ${scope === 'shared' ? 'active' : ''}"
+              onclick="setShoppingScope('shared')">
+        <span>🏠 Shared Household List</span>
+        <span class="shopping-count-badge mono">${sharedLeft}</span>
+      </button>
+      <button type="button"
+              class="shopping-scope-tab ${scope === 'private' ? 'active' : ''}"
+              onclick="setShoppingScope('private')"
+              ${sharedAccount ? 'title="Sign into your personal account for a private list"' : ''}>
+        <span>🔒 ${sharedAccount ? 'Private List (Personal Login)' : `${esc(activeUser()?.name || 'My')}'s Private List`}</span>
+        ${sharedAccount ? '' : `<span class="shopping-count-badge mono">${privateLeft}</span>`}
+      </button>
+    </div>
+
+    <div class="card shopping-add-card">
+      <div class="muted-xs" style="margin-bottom:8px;font-weight:700;">
+        ${
+          scope === 'private'
+            ? '🔒 Adding to your Private List — only visible when signed into your account.'
+            : '🏠 Adding to the Shared Household List — visible to everyone in the house.'
+        }
+      </div>
+      <form class="shopping-add-form" onsubmit="submitQuickShoppingItem(event)">
+        <input id="shopping-quick-name" name="name" placeholder="Add item (e.g. Semi-skimmed milk, dish soap...)" maxlength="120" required />
+        <input name="quantity" placeholder="Qty (e.g. 2x)" maxlength="40" class="shopping-qty-input" />
+        <select name="category" class="shopping-cat-select">
+          ${SHOPPING_CATEGORIES.map(c => `<option value="${esc(c.id)}">${esc(c.label)}</option>`).join('')}
+        </select>
+        <input name="notes" placeholder="Note (optional)" maxlength="200" class="shopping-note-input" />
+        <button type="submit" class="btn btn-primary">+ Add</button>
+      </form>
+    </div>
+
+    ${catPillsHtml}
+
+    <div class="shopping-board">${uncheckedHtml}</div>
+
+    ${checkedHtml}
+  `;
 }
 
 // ============================================================================
