@@ -796,9 +796,13 @@ async function refreshAll(preserveScroll = true) {
   if (state.tab === 'calendar') {
     await fetchCalendar(state.calendarMonth);
   } else if (state.tab === 'shopping') {
-    await fetchShopping();
+    await Promise.all([fetchShopping(), fetchShoppingStaples()]);
+  } else if (state.tab === 'meals') {
+    await fetchMeals(state.mealsWeekStart);
   } else if (state.tab === 'vault') {
-    await fetchVault();
+    if (state.vaultSubTab === 'pulldex') await fetchPulldex(state.pulldexSetId);
+    else if (state.vaultSubTab === 'trades') await fetchTrades();
+    else await fetchVault();
   } else if (state.tab === 'household') {
     await Promise.all([
       fetchHouseholdPlayerVault(state.householdVaultUserId),
@@ -1268,13 +1272,18 @@ async function switchTab(tab) {
     b.classList.toggle('active', b.dataset.tab === tab);
   });
   if (tab === 'calendar') await fetchCalendar(state.calendarMonth);
-  if (tab === 'shopping') await fetchShopping();
+  if (tab === 'shopping') await Promise.all([fetchShopping(), fetchShoppingStaples()]);
+  if (tab === 'meals') await fetchMeals(state.mealsWeekStart);
   if (tab === 'packs') {
     const packs = state.data?.packs || [];
     if (!state.selectedPackId && packs.length) state.selectedPackId = packs[0].id;
     if (state.selectedPackId) await fetchPackPreview(state.selectedPackId);
   }
-  if (tab === 'vault') await fetchVault();
+  if (tab === 'vault') {
+    if (state.vaultSubTab === 'pulldex') await fetchPulldex(state.pulldexSetId);
+    else if (state.vaultSubTab === 'trades') await fetchTrades();
+    else await fetchVault();
+  }
   if (tab === 'household') {
     await Promise.all([
       fetchHouseholdPlayerVault(state.householdVaultUserId),
@@ -1304,6 +1313,7 @@ function renderCurrentTab() {
   if (state.tab === 'quests') main.innerHTML = renderQuestsView();
   else if (state.tab === 'calendar') main.innerHTML = renderCalendarView();
   else if (state.tab === 'shopping') main.innerHTML = renderShoppingView();
+  else if (state.tab === 'meals') main.innerHTML = renderMealsView();
   else if (state.tab === 'packs') main.innerHTML = (shared ? renderSharedPersonalTabNotice('open Pokémon packs') : '') + renderPacksView();
   else if (state.tab === 'shop') main.innerHTML = (shared ? renderSharedPersonalTabNotice('redeem real-life rewards') : '') + renderShopView();
   else if (state.tab === 'vault') main.innerHTML = (shared ? renderSharedPersonalTabNotice('manage your personal Card Vault') : '') + renderVaultView();
@@ -2456,6 +2466,8 @@ function renderShoppingView() {
       </form>
     </div>
 
+    ${typeof renderShoppingStaplesSection === 'function' ? renderShoppingStaplesSection() : ''}
+
     ${catPillsHtml}
 
     <div class="shopping-board">${uncheckedHtml}</div>
@@ -3068,6 +3080,30 @@ function renderShopView() {
 // TAB 4: VAULT / BINDER
 // ============================================================================
 function renderVaultView() {
+  if (typeof renderVaultSubTabBar === 'function') {
+    if (state.vaultSubTab === 'pulldex') {
+      return `
+        <div class="section-head">
+          <div>
+            <h1 class="section-title">📖 Set Binder (Pulldex)</h1>
+            <p class="section-sub">Every unique Pokémon card you've ever pulled across 165 sets — tracked forever even if you sell cards back!</p>
+          </div>
+        </div>
+        ${renderVaultSubTabBar()}
+        ${renderPulldexSubView()}`;
+    }
+    if (state.vaultSubTab === 'trades' && !isHouseholdAccount()) {
+      return `
+        <div class="section-head">
+          <div>
+            <h1 class="section-title">🔄 Card Trades &amp; Gifts</h1>
+            <p class="section-sub">Propose card-for-card trades or gift spare pulls to household members.</p>
+          </div>
+        </div>
+        ${renderVaultSubTabBar()}
+        ${renderTradesSubView()}`;
+    }
+  }
   const u = activeUser();
   const f = state.vaultFilter;
 
@@ -3102,6 +3138,8 @@ function renderVaultView() {
         <button class="btn ${state.vaultScope === 'household' ? 'btn-primary' : ''}" onclick="setVaultScope('household')">Household Showcase</button>
       </div>
     </div>
+
+    ${typeof renderVaultSubTabBar === 'function' ? renderVaultSubTabBar() : ''}
 
     <div class="stats-row">
       <div class="stat-tile">
@@ -3680,6 +3718,11 @@ function renderHouseholdView() {
             <button class="btn btn-xs ${state.householdVaultUserId === usr.id ? 'btn-primary' : ''}" onclick="selectHouseholdPlayerVault(${usr.id}, true)">
               💎 View Vault (${usr.vault_stats.card_count})
             </button>
+            ${
+              !isHouseholdAccount() && usr.id !== me?.id
+                ? `<button class="btn btn-xs" onclick="openProposeTradeModal(${usr.id})" title="Propose a card trade or gift with ${esc(usr.name)}">🔄 Trade</button>`
+                : ''
+            }
           </div>
         </div>`;
     })
@@ -3704,7 +3747,10 @@ function renderHouseholdView() {
                   <span>${esc(a.summary)}</span>
                 </div>
                 ${a.note ? `<div class="activity-note">📝 ${esc(a.note)}</div>` : ''}
-                <div class="muted-xs" style="margin-top:2px;">${ts}</div>
+                <div class="muted-xs" style="margin-top:2px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <span>${ts}</span>
+                  ${isAdmin() && a.can_undo ? `<button type="button" class="btn btn-xs" style="padding:1px 7px;font-size:0.68rem;" onclick="undoActivityEntry(${a.id})" title="Undo this completion and reverse coins/XP">↩️ Undo</button>` : ''}
+                </div>
               </div>
             </div>`;
         })
@@ -3916,13 +3962,14 @@ function renderAdminView() {
   else if (sub === 'goals') bodyHtml = renderAdminGoalsTab();
   else if (sub === 'import') bodyHtml = renderAdminImportTab();
   else if (sub === 'homeassistant') bodyHtml = renderAdminHomeAssistantTab();
+  else if (sub === 'alerts') bodyHtml = renderAdminAlertsBackupTab();
   else bodyHtml = renderAdminAccountsTab();
 
   return `
     <div class="section-head">
       <div>
         <h1 class="section-title">⚙️ Admin Studio</h1>
-        <p class="section-sub">Configure pull rates, packs, monthly co-op goal pool, achievements, level milestones, Home Assistant integration, TidyQuest imports &amp; accounts.</p>
+        <p class="section-sub">Configure pull rates, packs, monthly co-op goal pool, achievements, level milestones, Home Assistant, webhook alerts, backups, TidyQuest imports &amp; accounts.</p>
       </div>
     </div>
 
@@ -3931,6 +3978,7 @@ function renderAdminView() {
       <button class="btn ${sub === 'packs' ? 'btn-primary' : ''}" onclick="setAdminSubTab('packs')">🎴 Packs &amp; Pulls</button>
       <button class="btn ${sub === 'goals' ? 'btn-primary' : ''}" onclick="setAdminSubTab('goals')">🎯 Goals, Badges &amp; Milestones</button>
       <button class="btn ${sub === 'homeassistant' ? 'btn-primary' : ''}" onclick="setAdminSubTab('homeassistant')">🏠 Home Assistant</button>
+      <button class="btn ${sub === 'alerts' ? 'btn-primary' : ''}" onclick="setAdminSubTab('alerts')">🔔 Alerts &amp; Backups</button>
       <button class="btn ${sub === 'import' ? 'btn-primary' : ''}" onclick="setAdminSubTab('import')">📥 Import TidyQuest</button>
       <button class="btn ${sub === 'accounts' ? 'btn-primary' : ''}" onclick="setAdminSubTab('accounts')">👥 Accounts &amp; Sync</button>
     </div>

@@ -2,6 +2,9 @@
 
 const crypto = require('node:crypto');
 
+const { getWebhookConfig, dispatchWebhookEvent } = require('./webhooks');
+const { recordPulldexEntry, handleExtrasApi } = require('./extrasRoutes');
+
 const {
   db,
   DEFAULT_PACKS,
@@ -278,14 +281,19 @@ function refreshRecurringTodos() {
   }
 }
 
-function extractActivityNote(metaJson) {
-  if (!metaJson) return '';
+function extractActivityMeta(metaJson) {
+  if (!metaJson) return {};
   try {
     const parsed = JSON.parse(metaJson);
-    return typeof parsed?.note === 'string' ? parsed.note : '';
+    return parsed && typeof parsed === 'object' ? parsed : {};
   } catch {
-    return '';
+    return {};
   }
+}
+
+function extractActivityNote(metaJson) {
+  const parsed = extractActivityMeta(metaJson);
+  return typeof parsed.note === 'string' ? parsed.note : '';
 }
 
 function getSetting(key, fallback = '') {
@@ -366,11 +374,16 @@ function getBootstrapData(authUser) {
     LEFT JOIN users u ON u.id = a.user_id
     ORDER BY a.id DESC
     LIMIT 80
-  `).all().map(row => ({
-    ...row,
-    note: extractActivityNote(row.meta_json),
-    user_badge_icon: row.user_badge ? (getBadgeById(db, row.user_badge)?.icon || '') : '',
-  }));
+  `).all().map(row => {
+    const meta = extractActivityMeta(row.meta_json);
+    return {
+      ...row,
+      note: typeof meta.note === 'string' ? meta.note : '',
+      can_undo: ['chore', 'todo'].includes(row.type) && !meta.undone,
+      is_undone: Boolean(meta.undone),
+      user_badge_icon: row.user_badge ? (getBadgeById(db, row.user_badge)?.icon || '') : '',
+    };
+  });
 
   const householdTotals = users
     .filter(u => u.role !== 'household')
@@ -443,11 +456,17 @@ function getBootstrapData(authUser) {
         WHERE list_scope = 'private' AND owner_user_id = ? AND is_checked = 0
       `).get(authUser.id).cnt;
 
+  const pendingTradesCount = authUser.role === 'household'
+    ? 0
+    : db.prepare(`SELECT COUNT(*) AS cnt FROM card_trades WHERE to_user_id = ? AND status = 'pending'`).get(authUser.id).cnt;
+
   return {
     household_name: getSetting('household_name', 'HouseQuest HQ'),
     registration_enabled: getSetting('registration_enabled', '1') !== '0',
     last_full_card_sync: getSetting('last_full_card_sync', ''),
     ha_api_key: authUser.role === 'admin' ? getSetting('ha_api_key', '') : '',
+    webhook_config: authUser.role === 'admin' ? getWebhookConfig(db) : null,
+    pending_trades_count: pendingTradesCount,
     shopping_shared_count: shoppingSharedCount,
     shopping_private_count: shoppingPrivateCount,
     users,
@@ -572,6 +591,9 @@ function performChoreCompletion(actorUser, choreId, { splitWithId = null, splitU
   const totalCoins = Math.max(5, Math.round(chore.reward_pence * rescueMult * streakMult * freshnessScale));
   const totalXp = Math.max(5, Math.round(chore.xp_reward * rescueMult * streakMult * freshnessScale));
 
+  const prevLastCompletedAt = chore.last_completed_at || null;
+  const prevLastCompletedBy = chore.last_completed_by || null;
+
   db.prepare(`
     UPDATE chores
     SET last_completed_at = ?, last_completed_by = ?
@@ -616,6 +638,9 @@ function performChoreCompletion(actorUser, choreId, { splitWithId = null, splitU
         split_with_user_id: participants[1].id,
         split_with_name: participants[1].name,
         split_user_ids: splitIds,
+        split_shares: shares.map(s => ({ user_id: s.user.id, coins: s.coins, xp: s.xp })),
+        prev_last_completed_at: prevLastCompletedAt,
+        prev_last_completed_by: prevLastCompletedBy,
         total_coins_pence: totalCoins,
         ...(completionNote ? { note: completionNote } : {}),
       }
@@ -675,7 +700,14 @@ function performChoreCompletion(actorUser, choreId, { splitWithId = null, splitU
     'chore',
     `${primaryUser.name} completed "${chore.title}" (${chore.room_name}) for ${formatGbp(totalCoins)}${health.rescue_bonus ? ' 🛡️ Rescue Bonus!' : ''}`,
     totalCoins,
-    { chore_id: choreId, xp: totalXp, rescue_bonus: health.rescue_bonus, ...(completionNote ? { note: completionNote } : {}) }
+    {
+      chore_id: choreId,
+      xp: totalXp,
+      rescue_bonus: health.rescue_bonus,
+      prev_last_completed_at: prevLastCompletedAt,
+      prev_last_completed_by: prevLastCompletedBy,
+      ...(completionNote ? { note: completionNote } : {}),
+    }
   );
 
   const unlocked = checkAchievementsForUser(db, primaryUser.id, logActivity);
@@ -727,7 +759,7 @@ function performTodoCompletion(actorUser, todoId, { note = '' } = {}) {
     'todo',
     `${actorUser.name} finished quest "${todo.title}" (+${formatGbp(coinsEarned)})`,
     coinsEarned,
-    { todo_id: todoId, category: todo.category, ...(completionNote ? { note: completionNote } : {}) }
+    { todo_id: todoId, category: todo.category, xp: xpEarned, ...(completionNote ? { note: completionNote } : {}) }
   );
 
   const unlocked = checkAchievementsForUser(db, actorUser.id, logActivity);
@@ -1108,6 +1140,46 @@ async function handleApi(req, res, urlObj) {
         return json(res, 200, { ok: true, ended: active.length });
       }
 
+      if (method === 'POST' && pathname === '/api/ha/shopping') {
+        const body = await readJsonBody(req);
+        const name = String(body.name || '').trim().slice(0, 120);
+        if (!name) return json(res, 400, { error: 'Item name is required' });
+        const quantity = String(body.quantity || '').trim().slice(0, 40);
+        const category = String(body.category || 'Groceries').trim().slice(0, 40) || 'Groceries';
+        const notes = String(body.notes || '').trim().slice(0, 200);
+        const actor = resolveHaUser(body, 'user_id', 'username', 'player');
+        const info = db.prepare(`
+          INSERT INTO shopping_items (list_scope, owner_user_id, name, quantity, category, notes, added_by)
+          VALUES ('shared', NULL, ?, ?, ?, ?, ?)
+        `).run(name, quantity, category, notes, actor?.id || null);
+        return json(res, 201, { ok: true, id: Number(info.lastInsertRowid) });
+      }
+
+      const haShopMatch = pathname.match(/^\/api\/ha\/shopping\/(\d+)$/);
+      if (haShopMatch && method === 'PATCH') {
+        const id = Number(haShopMatch[1]);
+        const existing = db.prepare(`SELECT * FROM shopping_items WHERE id = ? AND list_scope = 'shared'`).get(id);
+        if (!existing) return json(res, 404, { error: 'Shared shopping item not found' });
+        const body = await readJsonBody(req);
+        const name = body.name !== undefined ? String(body.name).trim().slice(0, 120) : existing.name;
+        const quantity = body.quantity !== undefined ? String(body.quantity).trim().slice(0, 40) : existing.quantity;
+        const notes = body.notes !== undefined ? String(body.notes).trim().slice(0, 200) : existing.notes;
+        let isChecked = existing.is_checked;
+        let checkedAt = existing.checked_at;
+        if (typeof body.is_checked === 'boolean') {
+          isChecked = body.is_checked ? 1 : 0;
+          checkedAt = body.is_checked ? new Date().toISOString() : null;
+        }
+        db.prepare(`UPDATE shopping_items SET name = ?, quantity = ?, notes = ?, is_checked = ?, checked_at = ? WHERE id = ?`)
+          .run(name || existing.name, quantity, notes, isChecked, checkedAt, id);
+        return json(res, 200, { ok: true, id, is_checked: Boolean(isChecked) });
+      }
+
+      if (haShopMatch && method === 'DELETE') {
+        db.prepare(`DELETE FROM shopping_items WHERE id = ? AND list_scope = 'shared'`).run(Number(haShopMatch[1]));
+        return json(res, 200, { ok: true });
+      }
+
       return json(res, 404, { error: 'Unknown Home Assistant endpoint' });
     }
 
@@ -1164,6 +1236,12 @@ async function handleApi(req, res, urlObj) {
       return json(res, 200, getBootstrapData(authUser));
     }
 
+    // === EXTRAS MODULE (Staples, Meals, Trades, Pulldex, Undo, Webhooks, Backups) ===
+    const extrasHandled = await handleExtrasApi({
+      req, res, method, pathname, urlObj, authUser, isAdmin, db, json, readJsonBody, logActivity, formatGbp, evaluateMonthlyGoals,
+    });
+    if (extrasHandled !== false) return extrasHandled;
+
     // === FULL FILTERABLE HOUSEHOLD ACTIVITY LOG ===
     if (method === 'GET' && pathname === '/api/activity') {
       const filterUserId = Number(urlObj.searchParams.get('userId')) || 0;
@@ -1197,11 +1275,16 @@ async function handleApi(req, res, urlObj) {
         ${sqlWhere}
         ORDER BY a.id DESC
         LIMIT ?
-      `).all(...params, limit).map(row => ({
-        ...row,
-        note: extractActivityNote(row.meta_json),
-        user_badge_icon: row.user_badge ? (getBadgeById(db, row.user_badge)?.icon || '') : '',
-      }));
+      `).all(...params, limit).map(row => {
+        const meta = extractActivityMeta(row.meta_json);
+        return {
+          ...row,
+          note: typeof meta.note === 'string' ? meta.note : '',
+          can_undo: ['chore', 'todo'].includes(row.type) && !meta.undone,
+          is_undone: Boolean(meta.undone),
+          user_badge_icon: row.user_badge ? (getBadgeById(db, row.user_badge)?.icon || '') : '',
+        };
+      });
 
       return json(res, 200, { activity: rows });
     }
@@ -1594,6 +1677,7 @@ async function handleApi(req, res, urlObj) {
             rolled.image_url, rolled.grade, rolled.band, rolled.market_value_pence, pack.id
           );
           const vaultId = Number(resInsert.lastInsertRowid);
+          recordPulldexEntry(db, authUser.id, rolled.catalog_id, rolled.grade, rolled.market_value_pence);
           pulls.push({
             vault_id: vaultId,
             ...rolled,
@@ -2327,6 +2411,12 @@ async function handleApi(req, res, urlObj) {
       const unlocked = checkAchievementsForUser(db, authUser.id, logActivity);
       evaluateMonthlyGoals(db, logActivity);
 
+      dispatchWebhookEvent(db, 'reward_redeem', {
+        title: `🎁 Reward Redeemed: ${reward.icon} ${reward.title}`,
+        message: `${authUser.name} redeemed ${reward.title} (${formatGbp(reward.cost_pence)})${whenLabel}.${note ? ` Note: "${note}"` : ''}`,
+        color: 0xec4899,
+      });
+
       return json(res, 201, {
         redemption_id: Number(info.lastInsertRowid),
         scheduled_date: scheduledDate,
@@ -2599,6 +2689,14 @@ async function handleApi(req, res, urlObj) {
           pack.id, pack.price_pence
         );
         const vaultId = Number(resInsert.lastInsertRowid);
+        recordPulldexEntry(db, user.id, rolled.catalog_id, rolled.grade, rolled.market_value_pence);
+        if (rolled.band === 'chase' || rolled.band === 'grail') {
+          dispatchWebhookEvent(db, 'big_pull', {
+            title: rolled.band === 'grail' ? `👑 GRAIL PULLED by ${user.name}!` : `🔥 CHASE CARD PULLED by ${user.name}!`,
+            message: `${user.name} pulled ${rolled.grade !== 'Raw' ? `[${rolled.grade}] ` : ''}${rolled.card_name} (${rolled.set_name}) worth ${formatGbp(rolled.market_value_pence)} from ${pack.name}!`,
+            color: rolled.band === 'grail' ? 0xec4899 : 0xf59e0b,
+          });
+        }
         const sellValuePence = Math.max(5, Math.round(rolled.market_value_pence * perks.sell_back_rate));
 
         pulls.push({
@@ -2674,6 +2772,14 @@ async function handleApi(req, res, urlObj) {
           rolled.image_url, rolled.grade, rolled.band, rolled.market_value_pence, pack.id
         );
         const vaultId = Number(resInsert.lastInsertRowid);
+        recordPulldexEntry(db, user.id, rolled.catalog_id, rolled.grade, rolled.market_value_pence);
+        if (rolled.band === 'chase' || rolled.band === 'grail') {
+          dispatchWebhookEvent(db, 'big_pull', {
+            title: rolled.band === 'grail' ? `👑 GRAIL PULLED by ${user.name}!` : `🔥 CHASE CARD PULLED by ${user.name}!`,
+            message: `${user.name} pulled ${rolled.card_name} (${formatGbp(rolled.market_value_pence)}) from Free ${pack.name}!`,
+            color: 0xf59e0b,
+          });
+        }
         const sellValuePence = Math.max(5, Math.round(rolled.market_value_pence * perks.sell_back_rate));
         totalVal += rolled.market_value_pence;
         pulls.push({
@@ -2762,6 +2868,7 @@ async function handleApi(req, res, urlObj) {
             rolled.image_url, rolled.grade, rolled.band, rolled.market_value_pence, pack.id
           );
           const vaultId = Number(resInsert.lastInsertRowid);
+          recordPulldexEntry(db, user.id, rolled.catalog_id, rolled.grade, rolled.market_value_pence);
           const sellValuePence = Math.max(5, Math.round(rolled.market_value_pence * perks.sell_back_rate));
           totalVal += rolled.market_value_pence;
           bonusPulls.push({

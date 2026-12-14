@@ -20,6 +20,7 @@ PLATFORMS: list[str] = [
     "select",
     "text",
     "button",
+    "todo",
 ]
 
 SERVICE_COMPLETE_CHORE = "complete_chore"

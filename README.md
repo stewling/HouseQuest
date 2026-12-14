@@ -49,10 +49,12 @@ Complete decaying room chores, recurring quests, and breakable Monthly Co-Op Hou
 
 ---
 
-### 🛒 Shared & Private Shopping Lists
+### 🛒 Shared & Private Shopping Lists, ⭐ Quick Staples & 🍽️ Weekly Meal Planner
 - **🏠 Shared Household Shopping List**: Everyone in the household (including the Shared Household Kiosk login) can add items with optional quantity, category (*Produce*, *Dairy & Eggs*, *Bakery*, *Meat & Fish*, *Pantry*, *Frozen*, *Drinks*, *Household*, *Pets*, *Personal*), and notes, check items off while shopping, and clear checked items in 1 tap.
+- **⭐ Quick Staples ("Usual Shop")**: Pin weekly essentials (*Milk, Eggs, Bread, Butter, Bananas, Coffee, Bin Bags, Toilet Roll*, plus your own custom staples) for 1-tap re-adding without duplicates.
 - **🔒 Private Shopping List per User**: Every individual user gets their own private shopping list completely hidden from all other accounts (enforced server-side) — ideal for personal errands, surprise gifts, or personal items.
-- **Supermarket-Friendly Design**: Items group cleanly by category with category filter pills, large tap-friendly checkboxes, live navigation badge counts, and a separate **🧺 In Basket / Checked** section.
+- **🍽️ Weekly Meal Planner → 1-Click Shopping List**: Plan Mon–Sun Dinners & Lunches from a saved **Household Favourite Meals** library (with ingredient lists) and hit **🛒 Send Week to Shopping List** (or add a single recipe's ingredients) to populate the Shared Household Shopping List automatically without duplicates.
+- **Home Assistant Native To-Do Sync**: Syncs the Shared Shopping List to `todo.housequest_shopping_list` in Home Assistant so voice assistants (*"Add milk to shopping list"*) add straight into HouseQuest.
 
 ---
 
@@ -94,9 +96,11 @@ Complete decaying room chores, recurring quests, and breakable Monthly Co-Op Hou
 
 ---
 
-### 💎 Personal Card Vault & Graded Slabs
+### 💎 Personal Card Vault, 📖 Set Binder (Pulldex) & 🔄 Card Trading / Gifting
 - Collect **Raw**, **PSA 9**, **PSA 10**, and **BGS 10 Black Label** slabs with holographic foil shimmer and a full-screen card inspector.
 - Filter by search, grade, or pull tier; **🔒 Lock** prized cards against accidental sale; bulk-sell Floor/Sub-Break pulls, duplicates, or cards under £2; and switch to **Household Showcase** to view the top pulls across the house.
+- **📖 Lifetime Set Binder (Pulldex)**: Permanently tracks every unique Pokémon card you've ever pulled across all 165 sets (even if you later sell it back to keep ripping!), showing set completion progress bars and interactive pulled vs. silhouette binder slots.
+- **🔄 Player-to-Player Card Trading & Gifting**: Propose card-for-card trades (with optional coin sweeteners) or send **🎁 Free Gifts** directly to another household member's Vault — atomic swaps with zero economy inflation.
 
 ![Card Vault](docs/screenshots/09-vault.png)
 
@@ -114,7 +118,7 @@ Complete decaying room chores, recurring quests, and breakable Monthly Co-Op Hou
 
 ### 🏆 Household Leaderboard, Lifetime Totals, Complete Log & Player Vaults
 - **Combined Household Banner & Lifetime Player Ledger**: Track every player's Chores Done, Packs Opened, Pack Spend (£), Total Card Value Pulled (£), Net Pack P&L, and Real-Life Rewards Bought.
-- **Complete Filterable Household Log with Completion Notes**: Logs every chore (including optional `📝` completion notes), quest, pack bought, card pulled, whether each card was **Sold** or **Vaulted**, spins, reward redemptions, badge unlocks, and monthly goal outcomes — filterable by Player and Category.
+- **Complete Filterable Household Log with Completion Notes & ↩️ Admin Undo**: Logs every chore (including optional `📝` completion notes), quest, pack bought, card pulled, whether each card was **Sold** or **Vaulted**, card trades, spins, reward redemptions, badge unlocks, and monthly goal outcomes — filterable by Player and Category, with an Admin-only **↩️ Undo** button on chore/quest completions that reverses coins/XP and restores previous task HP.
 - **Player Vault Showcase**: Preview every member's top 3 pulls on the leaderboard and browse any player's full Card Vault right on the Household page.
 
 ![Household Leaderboard, Totals, Log & Vault Showcase](docs/screenshots/12-household.png)
@@ -125,6 +129,7 @@ Complete decaying room chores, recurring quests, and breakable Monthly Co-Op Hou
 - **Pull Rates & Odds Editor**: Edit exact pull percentages and min/max value multipliers for `Normal`, `High`, and `Ultra` volatility modes live.
 - **Packs & Custom Pull Pools**: Create custom packs, change prices/slab boosts, filter pools to specific eras/sets/value tiers, or search all 22,137+ Pokémon cards to pin custom chase pulls.
 - **Editable Goals, Badges & Milestones**: Add, edit, enable/disable, or delete Monthly Co-Op Goal Pool templates, Weekly Goals, Lifetime Badges, and Level Progression Milestones (including daily pack counts & wheel tiers).
+- **🔔 Webhook Push Alerts & 💾 Full Backup / Restore**: Configure Discord, ntfy, Pushover, or Home Assistant webhooks (with live test button) for Monthly Pact breaks, Reward Redemptions, Chase/GRAIL pulls, and Card Trades — plus 1-click **Full HouseQuest JSON Backup & Restore**.
 - **TidyQuest Setup Importer**: Migrate directly from an existing [TidyQuest](https://github.com/TidyQuest/TidyQuest) deployment by uploading either `tidyquest-backup.json` (`Settings → Export Data`) or a raw `tidyquest.db` SQLite database file.
 - **Full Card Catalog Sync**: One-click sync across all English Pokémon TCG cards, sets, and eras directly from the public **[TCGdex API v2](https://tcgdex.dev/)** — no API key required.
 
@@ -144,7 +149,8 @@ Switch themes anytime from the top bar (`🎨 Theme`), mobile side drawer, or lo
 
 ---
 
-### 📱 Mobile-First Design & Slide-Out Side Drawer
+### 📱 Mobile-First Installable PWA & Slide-Out Side Drawer
+- **Installable PWA (`manifest.json` + App Icon + Service Worker)**: Tap **"Add to Home Screen"** on iOS/Android or Install in Chrome to run HouseQuest full-screen like a native app.
 - Zero horizontal overflow across every screen, compact 3D Pack Arena focused on the booster pack, and a slide-out side drawer (`☰`) displaying all sections, streak, Level/XP bar, and account actions.
 
 <p align="center">

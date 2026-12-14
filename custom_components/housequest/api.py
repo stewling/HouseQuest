@@ -130,3 +130,43 @@ class HouseQuestApiClient:
     async def async_end_holiday(self) -> dict[str, Any]:
         """End any active whole-household Holiday Mode early."""
         return await self._request("POST", "/api/ha/holidays/end-active", {})
+
+    async def async_add_shopping_item(
+        self,
+        name: str,
+        quantity: str = "",
+        category: str = "Groceries",
+        notes: str = "",
+        player: str | None = None,
+    ) -> dict[str, Any]:
+        """Add an item to the Shared Household Shopping List."""
+        payload: dict[str, Any] = {
+            "name": name,
+            "quantity": quantity,
+            "category": category,
+            "notes": notes,
+        }
+        if player:
+            payload["player"] = player
+        return await self._request("POST", "/api/ha/shopping", payload)
+
+    async def async_update_shopping_item(
+        self,
+        item_id: int,
+        name: str | None = None,
+        is_checked: bool | None = None,
+        notes: str | None = None,
+    ) -> dict[str, Any]:
+        """Update or check off an item on the Shared Household Shopping List."""
+        payload: dict[str, Any] = {}
+        if name is not None:
+            payload["name"] = name
+        if is_checked is not None:
+            payload["is_checked"] = is_checked
+        if notes is not None:
+            payload["notes"] = notes
+        return await self._request("PATCH", f"/api/ha/shopping/{item_id}", payload)
+
+    async def async_delete_shopping_item(self, item_id: int) -> dict[str, Any]:
+        """Delete an item from the Shared Household Shopping List."""
+        return await self._request("DELETE", f"/api/ha/shopping/{item_id}")

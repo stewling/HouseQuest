@@ -1,0 +1,965 @@
+'use strict';
+
+// ============================================================================
+// HouseQuest Extras UI Module:
+// - Shopping Staples ("Usual Shop" 1-tap presets)
+// - Weekly Meal Planner + Recipe Library -> 1-Click Shared Shopping List
+// - Vault Set Binder / Pulldex & Player-to-Player Card Trading / Gifting
+// - Admin Undo in Household Log
+// - Admin Webhook Alerts & One-Click Backup / Restore
+// ============================================================================
+
+state.shoppingStaples = [];
+state.mealsWeekStart = '';
+state.mealsData = null;
+state.vaultSubTab = 'cards'; // 'cards' | 'pulldex' | 'trades'
+state.pulldexData = null;
+state.pulldexSearch = '';
+state.pulldexSetId = '';
+state.tradesData = [];
+
+// ============================================================================
+// 1. SHOPPING STAPLES ("USUAL SHOP" 1-TAP PRESETS)
+// ============================================================================
+async function fetchShoppingStaples() {
+  try {
+    const res = await api('/api/shopping/staples');
+    state.shoppingStaples = res.staples || [];
+  } catch {}
+}
+
+function renderShoppingStaplesSection() {
+  const staples = state.shoppingStaples || [];
+  const scope = state.shoppingScope === 'private' && !isHouseholdAccount() ? 'private' : 'shared';
+  const chips = staples.length
+    ? staples
+        .map(
+          st => `
+        <div class="staple-chip">
+          <button type="button" class="staple-add-btn" onclick="addStapleToShopping(${st.id})" title="Add ${esc(st.name)} to ${scope === 'private' ? 'Private' : 'Shared'} list">
+            <span>${getShoppingCatIcon(st.category)}</span>
+            <span>${esc(st.name)}</span>
+            ${st.quantity ? `<span class="muted-xs mono">(${esc(st.quantity)})</span>` : ''}
+            <span style="color:var(--text-green);font-weight:900;">+</span>
+          </button>
+          <button type="button" class="staple-del-btn" onclick="deleteShoppingStaple(${st.id})" title="Remove staple">×</button>
+        </div>`
+        )
+        .join('')
+    : `<span class="muted-xs">No staples saved yet — pin your weekly essentials for 1-tap adding!</span>`;
+
+  return `
+    <div class="card" style="margin-bottom:16px;padding:12px 14px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+        <div style="font-weight:800;font-size:0.88rem;">⭐ Quick Staples <span class="muted-xs" style="font-weight:500;">(1-tap add to ${scope === 'private' ? 'Private' : 'Shared'} list)</span></div>
+        <button type="button" class="btn btn-xs" onclick="openAddStapleModal()">+ Add Staple</button>
+      </div>
+      <div class="staples-wrap">${chips}</div>
+    </div>`;
+}
+
+async function addStapleToShopping(stapleId) {
+  const scope = state.shoppingScope === 'private' && !isHouseholdAccount() ? 'private' : 'shared';
+  try {
+    const res = await api(`/api/shopping/staples/${stapleId}/add`, {
+      method: 'POST',
+      body: JSON.stringify({ list_scope: scope }),
+    });
+    if (res.already_on_list) {
+      toast(`${res.name} is already on the list!`);
+    } else {
+      toast(`Added ${res.name} to ${scope === 'private' ? 'Private' : 'Shared'} list!`);
+      await fetchShopping();
+      renderCurrentTab();
+    }
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+function openAddStapleModal() {
+  openModal(`
+    <h2 style="font-family:'Space Grotesk',sans-serif;margin-bottom:12px;">⭐ Add Weekly Shopping Staple</h2>
+    <form onsubmit="submitNewStaple(event)">
+      <div class="form-group">
+        <label>Item Name</label>
+        <input name="name" placeholder="e.g. Semi-skimmed Milk, Oat Milk, Dishwasher Tablets" maxlength="120" required />
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Default Quantity (optional)</label>
+          <input name="quantity" placeholder="e.g. 2 pints, 1 pack" maxlength="40" />
+        </div>
+        <div class="form-group">
+          <label>Category</label>
+          <select name="category">
+            ${SHOPPING_CATEGORIES.map(c => `<option value="${esc(c.id)}">${esc(c.label)}</option>`).join('')}
+          </select>
+        </div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+        <button type="button" class="btn" onclick="closeModal()">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save Staple</button>
+      </div>
+    </form>
+  `);
+}
+
+async function submitNewStaple(e) {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  try {
+    await api('/api/shopping/staples', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: fd.get('name'),
+        quantity: fd.get('quantity'),
+        category: fd.get('category'),
+      }),
+    });
+    closeModal();
+    toast('Staple saved!');
+    await fetchShoppingStaples();
+    renderCurrentTab();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function deleteShoppingStaple(stapleId) {
+  try {
+    await api(`/api/shopping/staples/${stapleId}`, { method: 'DELETE' });
+    await fetchShoppingStaples();
+    renderCurrentTab();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+// ============================================================================
+// 2. WEEKLY MEAL PLANNER + RECIPE LIBRARY -> 1-CLICK SHARED SHOPPING LIST
+// ============================================================================
+async function fetchMeals(weekStart = state.mealsWeekStart) {
+  try {
+    const q = weekStart ? `?week_start=${encodeURIComponent(weekStart)}` : '';
+    const res = await api(`/api/meals${q}`);
+    state.mealsData = res;
+    state.mealsWeekStart = res.week_start;
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function shiftMealsWeek(deltaDays) {
+  const cur = state.mealsWeekStart || isoDateOffset(0);
+  const d = new Date(`${cur}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + deltaDays);
+  await fetchMeals(d.toISOString().slice(0, 10));
+  renderCurrentTab();
+}
+
+async function goToThisMealsWeek() {
+  await fetchMeals('');
+  renderCurrentTab();
+}
+
+function renderMealsView() {
+  const md = state.mealsData;
+  if (!md) {
+    return `<div class="loading-screen"><div class="spinner"></div><p>Loading Weekly Meal Planner...</p></div>`;
+  }
+
+  const today = isoDateOffset(0);
+  const planMap = new Map();
+  for (const p of md.plan || []) {
+    planMap.set(`${p.plan_date}:${p.slot}`, p);
+  }
+
+  const dayCards = (md.days || [])
+    .map(ds => {
+      const dt = new Date(`${ds}T00:00:00Z`);
+      const wd = dt.toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' });
+      const dayNum = dt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+      const dinner = planMap.get(`${ds}:dinner`);
+      const lunch = planMap.get(`${ds}:lunch`);
+      const isToday = ds === today;
+
+      return `
+        <div class="meal-day-card ${isToday ? 'is-today' : ''}">
+          <div class="meal-day-head">
+            <span style="font-weight:800;">${wd} <span class="muted-xs" style="font-weight:600;">${dayNum}</span></span>
+            ${isToday ? `<span class="tag-pill tag-daily" style="font-size:0.62rem;">Today</span>` : ''}
+          </div>
+
+          <button type="button" class="meal-slot-btn ${dinner ? 'has-meal' : ''}" onclick="openPlanMealModal('${ds}', 'dinner')">
+            <span class="meal-slot-tag">🌙 Dinner</span>
+            ${
+              dinner
+                ? `<div class="meal-slot-title">${esc(dinner.display_icon)} ${esc(dinner.display_title)}</div>
+                   ${dinner.ingredients?.length ? `<div class="muted-xs" style="font-size:0.68rem;">${dinner.ingredients.length} ingredients</div>` : ''}`
+                : `<div class="muted-xs">+ Pick dinner...</div>`
+            }
+          </button>
+
+          <button type="button" class="meal-slot-btn is-secondary ${lunch ? 'has-meal' : ''}" onclick="openPlanMealModal('${ds}', 'lunch')">
+            <span class="meal-slot-tag">☀️ Lunch</span>
+            ${
+              lunch
+                ? `<div class="meal-slot-title" style="font-size:0.82rem;">${esc(lunch.display_icon)} ${esc(lunch.display_title)}</div>`
+                : `<div class="muted-xs" style="font-size:0.72rem;">+ Optional lunch</div>`
+            }
+          </button>
+        </div>`;
+    })
+    .join('');
+
+  const recipeCards = (md.recipes || []).length
+    ? md.recipes
+        .map(rec => `
+          <div class="card recipe-card">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+              <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+                <span style="font-size:1.5rem;">${esc(rec.icon || '🍽️')}</span>
+                <div style="min-width:0;">
+                  <div style="font-weight:800;font-size:0.96rem;">${esc(rec.title)}</div>
+                  <div class="muted-xs">${esc(rec.category || 'Dinner')} • ${(rec.ingredients || []).length} ingredient${(rec.ingredients || []).length === 1 ? '' : 's'}</div>
+                </div>
+              </div>
+              <div style="display:flex;gap:4px;flex-shrink:0;">
+                <button class="btn btn-xs" onclick="openRecipeModal(${rec.id})" title="Edit recipe">✏️</button>
+                <button class="btn btn-xs" onclick="deleteMealRecipe(${rec.id})" title="Delete recipe">✕</button>
+              </div>
+            </div>
+            ${rec.notes ? `<div class="muted-xs" style="margin-top:6px;">${esc(rec.notes)}</div>` : ''}
+            ${
+              (rec.ingredients || []).length
+                ? `<div class="recipe-ing-list">
+                     ${rec.ingredients.map(i => `<span class="recipe-ing-pill">${esc(i.name)}${i.quantity ? ` (${esc(i.quantity)})` : ''}</span>`).join('')}
+                   </div>`
+                : ''
+            }
+            <div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn btn-gold btn-xs" onclick="sendRecipeToShopping(${rec.id})">🛒 Add Ingredients to Shared List</button>
+            </div>
+          </div>`)
+        .join('')
+    : `<div class="card muted" style="text-align:center;padding:28px;">No favourite meals saved yet — click <strong>+ Add Recipe</strong> to build your household cookbook!</div>`;
+
+  return `
+    <div class="section-head">
+      <div>
+        <h1 class="section-title">🍽️ Weekly Meal Planner</h1>
+        <p class="section-sub">Plan your week's meals and send all ingredients straight to the Shared Household Shopping List in 1 click.</p>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn-gold" onclick="sendWeekMealsToShopping()">🛒 Send Week to Shopping List</button>
+        <button class="btn btn-primary" onclick="openRecipeModal(null)">+ Add Recipe</button>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:18px;padding:12px 14px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+        <div style="display:flex;gap:6px;align-items:center;">
+          <button class="btn btn-xs" onclick="shiftMealsWeek(-7)">‹ Prev Week</button>
+          <button class="btn btn-xs" onclick="goToThisMealsWeek()">This Week</button>
+          <button class="btn btn-xs" onclick="shiftMealsWeek(7)">Next Week ›</button>
+        </div>
+        <strong style="font-family:'Space Grotesk',sans-serif;font-size:0.95rem;">
+          ${formatFriendlyDate(md.week_start)} — ${formatFriendlyDate(md.week_end)}
+        </strong>
+      </div>
+      <div class="meal-week-grid">${dayCards}</div>
+    </div>
+
+    <div class="section-head" style="margin-bottom:12px;">
+      <div>
+        <h2 class="section-title" style="font-size:1.22rem;">📖 Household Favourite Meals (${(md.recipes || []).length})</h2>
+        <p class="section-sub">Save go-to meals with ingredients so planning and shopping take seconds.</p>
+      </div>
+      <button class="btn btn-sm" onclick="openRecipeModal(null)">+ New Meal</button>
+    </div>
+
+    <div class="recipes-grid">${recipeCards}</div>
+  `;
+}
+
+function openPlanMealModal(planDate, slot) {
+  const md = state.mealsData || { recipes: [], plan: [] };
+  const existing = (md.plan || []).find(p => p.plan_date === planDate && p.slot === slot);
+  const slotLabel = slot === 'lunch' ? '☀️ Lunch' : '🌙 Dinner';
+
+  openModal(`
+    <h2 style="font-family:'Space Grotesk',sans-serif;margin-bottom:6px;">${slotLabel} — ${formatFriendlyDate(planDate)}</h2>
+    <p class="muted-xs" style="margin-bottom:14px;">Pick a saved household recipe (includes ingredients for shopping!) or enter a quick custom meal.</p>
+    <form onsubmit="submitPlanMeal(event, '${planDate}', '${slot}')">
+      <div class="form-group">
+        <label>Choose Saved Recipe</label>
+        <select name="recipe_id">
+          <option value="">— Custom / No saved recipe —</option>
+          ${(md.recipes || []).map(r => `<option value="${r.id}" ${Number(existing?.recipe_id) === Number(r.id) ? 'selected' : ''}>${esc(r.icon)} ${esc(r.title)}</option>`).join('')}
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Or Custom Meal Name (e.g. Takeaway Night, Leftovers)</label>
+        <input name="custom_title" value="${esc(existing?.custom_title || '')}" placeholder="Leave blank if using saved recipe above" maxlength="80" />
+      </div>
+      <div class="form-group">
+        <label>Notes (optional)</label>
+        <input name="notes" value="${esc(existing?.notes || '')}" placeholder="e.g. Defrost chicken in morning" maxlength="200" />
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:16px;">
+        ${existing ? `<button type="button" class="btn btn-danger btn-sm" onclick="clearPlannedMeal('${planDate}', '${slot}')">🗑️ Clear</button>` : '<span></span>'}
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn" onclick="closeModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Meal</button>
+        </div>
+      </div>
+    </form>
+  `);
+}
+
+async function submitPlanMeal(e, planDate, slot) {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  try {
+    await api('/api/meals/plan', {
+      method: 'PUT',
+      body: JSON.stringify({
+        plan_date: planDate,
+        slot,
+        recipe_id: fd.get('recipe_id') ? Number(fd.get('recipe_id')) : null,
+        custom_title: String(fd.get('custom_title') || '').trim(),
+        notes: String(fd.get('notes') || '').trim(),
+      }),
+    });
+    closeModal();
+    toast('Meal plan updated!');
+    await fetchMeals(state.mealsWeekStart);
+    renderCurrentTab();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function clearPlannedMeal(planDate, slot) {
+  try {
+    await api('/api/meals/plan', {
+      method: 'PUT',
+      body: JSON.stringify({ plan_date: planDate, slot, recipe_id: null, custom_title: '' }),
+    });
+    closeModal();
+    toast('Meal slot cleared.');
+    await fetchMeals(state.mealsWeekStart);
+    renderCurrentTab();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+function openRecipeModal(recipeId) {
+  const existing = recipeId ? (state.mealsData?.recipes || []).find(r => Number(r.id) === Number(recipeId)) : null;
+  const ingLines = (existing?.ingredients || [])
+    .map(i => [i.name, i.quantity, i.category].filter(Boolean).join(' | '))
+    .join('\n');
+
+  openModal(`
+    <h2 style="font-family:'Space Grotesk',sans-serif;margin-bottom:12px;">${existing ? '✏️ Edit Recipe' : '🍽️ Add Household Meal Recipe'}</h2>
+    <form onsubmit="submitMealRecipe(event, ${existing ? existing.id : 'null'})">
+      <div class="form-row">
+        <div class="form-group">
+          <label>Meal Name</label>
+          <input name="title" value="${esc(existing?.title || '')}" placeholder="e.g. Chicken Curry" maxlength="80" required />
+        </div>
+        <div class="form-group">
+          <label>Emoji Icon</label>
+          ${renderEmojiPickerField('icon', existing?.icon || '🍝', 'rewards')}
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Meal Type</label>
+          <select name="category">
+            ${['Dinner', 'Lunch', 'Breakfast', 'Treat / Takeaway'].map(c => `<option value="${c}" ${existing?.category === c ? 'selected' : ''}>${c}</option>`).join('')}
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Notes (optional)</label>
+          <input name="notes" value="${esc(existing?.notes || '')}" placeholder="Prep time or cooking tip..." maxlength="240" />
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Ingredients (one per line: <code>Item | Quantity | Category</code>)</label>
+        <textarea name="ingredients_text" rows="6" placeholder="Chicken breast | 500g | Meat & Fish&#10;Basmati rice | 1 bag | Pantry&#10;Onions | 2 | Produce">${esc(ingLines)}</textarea>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+        <button type="button" class="btn" onclick="closeModal()">Cancel</button>
+        <button type="submit" class="btn btn-primary">${existing ? 'Save Changes' : 'Save Recipe'}</button>
+      </div>
+    </form>
+  `);
+}
+
+async function submitMealRecipe(e, recipeId) {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  const rawLines = String(fd.get('ingredients_text') || '').split('\n');
+  const ingredients = rawLines
+    .map(line => line.split('|').map(s => s.trim()))
+    .filter(parts => parts[0])
+    .map(([name, quantity = '', category = 'Groceries']) => ({
+      name,
+      quantity,
+      category: category || 'Groceries',
+    }));
+
+  const payload = {
+    title: fd.get('title'),
+    icon: fd.get('icon'),
+    category: fd.get('category'),
+    notes: fd.get('notes'),
+    ingredients,
+  };
+
+  try {
+    if (recipeId) {
+      await api(`/api/meals/recipes/${recipeId}`, { method: 'PATCH', body: JSON.stringify(payload) });
+      toast('Recipe updated!');
+    } else {
+      await api('/api/meals/recipes', { method: 'POST', body: JSON.stringify(payload) });
+      toast('Recipe added!');
+    }
+    closeModal();
+    await fetchMeals(state.mealsWeekStart);
+    renderCurrentTab();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function deleteMealRecipe(recipeId) {
+  if (!confirm('Delete this saved meal recipe?')) return;
+  try {
+    await api(`/api/meals/recipes/${recipeId}`, { method: 'DELETE' });
+    toast('Recipe deleted.');
+    await fetchMeals(state.mealsWeekStart);
+    renderCurrentTab();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function sendRecipeToShopping(recipeId) {
+  try {
+    const res = await api(`/api/meals/recipes/${recipeId}/send-to-shopping`, { method: 'POST', body: '{}' });
+    toast(`🛒 Added ${res.added} ingredient${res.added === 1 ? '' : 's'} for ${res.recipe_title} to Shared Shopping List!${res.skipped ? ` (${res.skipped} already on list)` : ''}`, 'gold');
+    await refreshAll(true);
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function sendWeekMealsToShopping() {
+  try {
+    const res = await api('/api/meals/plan/send-to-shopping', {
+      method: 'POST',
+      body: JSON.stringify({ week_start: state.mealsWeekStart }),
+    });
+    if (res.meals_count === 0) {
+      toast('No saved recipes planned for this week yet — tap a day to assign a meal!', 'error');
+      return;
+    }
+    toast(`🛒 Added ${res.added} ingredient${res.added === 1 ? '' : 's'} from ${res.meals_count} planned meal${res.meals_count === 1 ? '' : 's'}!${res.skipped ? ` (${res.skipped} already on list)` : ''}`, 'gold');
+    await refreshAll(true);
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+// ============================================================================
+// 3. VAULT SUB-TABS: SET BINDER (PULLDEX) + CARD TRADES & GIFTING
+// ============================================================================
+async function setVaultSubTab(sub) {
+  state.vaultSubTab = sub;
+  if (sub === 'pulldex') await fetchPulldex(state.pulldexSetId);
+  if (sub === 'trades') await fetchTrades();
+  renderCurrentTab();
+}
+
+async function fetchPulldex(setId = '') {
+  try {
+    state.pulldexSetId = setId || '';
+    const q = setId ? `?set_id=${encodeURIComponent(setId)}` : '';
+    state.pulldexData = await api(`/api/pulldex${q}`);
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function fetchTrades() {
+  try {
+    const res = await api('/api/trades');
+    state.tradesData = res.trades || [];
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+function renderVaultSubTabBar() {
+  const sub = state.vaultSubTab || 'cards';
+  const pendingTrades = Number(state.data?.pending_trades_count || 0);
+  return `
+    <div class="admin-tabs" style="margin-bottom:16px;">
+      <button class="btn ${sub === 'cards' ? 'btn-primary' : ''}" onclick="setVaultSubTab('cards')">💎 Card Vault</button>
+      <button class="btn ${sub === 'pulldex' ? 'btn-primary' : ''}" onclick="setVaultSubTab('pulldex')">📖 Set Binder (Pulldex)</button>
+      ${
+        !isHouseholdAccount()
+          ? `<button class="btn ${sub === 'trades' ? 'btn-primary' : ''}" onclick="setVaultSubTab('trades')">
+               🔄 Trades &amp; Gifts ${pendingTrades > 0 ? `<span class="nav-badge" style="position:static;margin-left:4px;">${pendingTrades}</span>` : ''}
+             </button>`
+          : ''
+      }
+    </div>`;
+}
+
+function renderPulldexSubView() {
+  const px = state.pulldexData;
+  if (!px) return `<div class="loading-screen"><div class="spinner"></div><p>Loading Set Binder...</p></div>`;
+
+  if (px.selected_set_id && Array.isArray(px.set_cards)) {
+    const setMeta = (px.sets || []).find(s => s.set_id === px.selected_set_id) || { set_name: px.selected_set_id, pulled_cards: 0, total_cards: px.set_cards.length };
+    const pct = setMeta.total_cards ? Math.round((setMeta.pulled_cards / setMeta.total_cards) * 100) : 0;
+
+    return `
+      <div class="card" style="margin-bottom:16px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+          <div>
+            <button class="btn btn-xs" onclick="fetchPulldex('').then(() => renderCurrentTab())">← All Sets</button>
+            <h2 style="font-family:'Space Grotesk',sans-serif;margin-top:8px;">📖 ${esc(setMeta.set_name)}</h2>
+            <div class="muted-xs">${setMeta.pulled_cards} / ${setMeta.total_cards} unique cards pulled (${pct}%) — cards stay logged even if sold!</div>
+          </div>
+          <div style="min-width:180px;">
+            <div class="hp-bar-track"><div class="hp-bar-fill fill-healthy" style="width:${pct}%"></div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="pulldex-cards-grid">
+        ${px.set_cards
+          .map(c => {
+            const fb = cardFallbackDataUri(c.name, c.set_name);
+            return `
+              <div class="pulldex-slot ${c.pulled ? 'is-pulled' : 'is-missing'}">
+                <div class="pulldex-img-wrap">
+                  <img src="${esc(c.image_url)}" alt="${esc(c.name)}" loading="lazy" onerror="this.onerror=null;this.src='${fb}'" />
+                  ${c.pulled ? `<span class="pulldex-count-pill mono">×${c.pull_count}</span>` : `<span class="pulldex-miss-pill">Unpulled</span>`}
+                </div>
+                <div style="font-weight:700;font-size:0.78rem;margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${esc(c.name)}">${esc(c.name)}</div>
+                <div class="muted-xs" style="font-size:0.68rem;">${c.pulled ? `${esc(c.best_grade || 'Raw')} • ${gbp(c.best_value_pence)}` : esc(c.rarity || 'Card')}</div>
+              </div>`;
+          })
+          .join('')}
+      </div>
+    `;
+  }
+
+  const q = (state.pulldexSearch || '').trim().toLowerCase();
+  const sets = (px.sets || []).filter(s => !q || s.set_name.toLowerCase().includes(q) || (s.series_name || '').toLowerCase().includes(q));
+  const overallPct = px.total_catalog ? ((px.unique_pulled / px.total_catalog) * 100).toFixed(2) : '0.00';
+
+  return `
+    <div class="stats-row">
+      <div class="stat-tile">
+        <div class="stat-tile-label">Unique Cards Pulled</div>
+        <div class="stat-tile-val mono" style="color:var(--text-gold);">${px.unique_pulled.toLocaleString()} <span class="muted-xs">/ ${px.total_catalog.toLocaleString()}</span></div>
+      </div>
+      <div class="stat-tile">
+        <div class="stat-tile-label">Sets Started</div>
+        <div class="stat-tile-val mono" style="color:var(--text-purple);">${px.sets_started} <span class="muted-xs">/ ${px.total_sets}</span></div>
+      </div>
+      <div class="stat-tile">
+        <div class="stat-tile-label">Lifetime Completion</div>
+        <div class="stat-tile-val mono" style="color:var(--text-green);">${overallPct}%</div>
+      </div>
+    </div>
+
+    <div style="margin-bottom:14px;">
+      <input type="text"
+             placeholder="🔍 Search sets (e.g. Base Set, 151, Evolving Skies, Crown Zenith)..."
+             value="${esc(state.pulldexSearch)}"
+             oninput="state.pulldexSearch = this.value; renderCurrentTab();"
+             style="width:100%;max-width:440px;padding:10px 13px;border-radius:10px;border:1px solid var(--border-strong);background:var(--input-bg);color:var(--text);" />
+    </div>
+
+    <div class="pulldex-sets-grid">
+      ${sets
+        .map(s => {
+          const pct = s.total_cards ? Math.round((s.pulled_cards / s.total_cards) * 100) : 0;
+          return `
+            <button type="button" class="pulldex-set-card ${s.pulled_cards > 0 ? 'has-pulls' : ''}" onclick="fetchPulldex('${esc(s.set_id)}').then(() => renderCurrentTab())">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                <strong style="font-size:0.9rem;text-align:left;">${esc(s.set_name)}</strong>
+                <span class="mono" style="font-size:0.78rem;font-weight:800;color:${s.pulled_cards > 0 ? 'var(--text-gold)' : 'var(--text-muted)'};">${s.pulled_cards}/${s.total_cards}</span>
+              </div>
+              <div class="muted-xs" style="text-align:left;">${esc(s.series_name || 'Pokémon TCG')}</div>
+              <div class="hp-bar-track" style="height:6px;margin-top:6px;">
+                <div class="hp-bar-fill fill-healthy" style="width:${pct}%"></div>
+              </div>
+            </button>`;
+        })
+        .join('')}
+    </div>
+  `;
+}
+
+function renderTradesSubView() {
+  const me = activeUser();
+  const trades = state.tradesData || [];
+  const others = realPlayers().filter(u => u.id !== me?.id);
+
+  const renderCardMiniList = (cards) =>
+    cards && cards.length
+      ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
+           ${cards.map(c => `<span class="tag-pill tag-daily" title="${esc(c.set_name)}">${esc(c.card_name)} (${esc(c.grade)} • ${gbp(c.market_value_pence)})</span>`).join('')}
+         </div>`
+      : `<span class="muted-xs">No cards</span>`;
+
+  const tradeRows = trades.length
+    ? trades
+        .map(t => {
+          const isIncoming = Number(t.to_user_id) === Number(me?.id);
+          const isGift = (!t.requested_cards?.length && !t.requested_coins_pence);
+          const statusColor = t.status === 'accepted' ? 'var(--text-green)' : t.status === 'pending' ? 'var(--text-gold)' : 'var(--text-red)';
+          return `
+            <div class="card" style="margin-bottom:12px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+                <div style="font-weight:800;">
+                  ${isGift ? '🎁' : '🔄'} ${esc(t.from_avatar)} ${esc(t.from_name)} ➔ ${esc(t.to_avatar)} ${esc(t.to_name)}
+                  <span class="muted-xs" style="font-weight:600;">(${isIncoming ? 'Incoming' : 'Outgoing'})</span>
+                </div>
+                <span class="status-badge" style="color:${statusColor};border:1px solid ${statusColor};">${esc(t.status.toUpperCase())}</span>
+              </div>
+              <div class="two-col" style="gap:10px;margin-bottom:8px;">
+                <div style="padding:10px;border-radius:10px;background:var(--surface-inset);">
+                  <div class="muted-xs" style="font-weight:700;">${esc(t.from_name)} Sends:</div>
+                  ${renderCardMiniList(t.offered_cards)}
+                  ${t.offered_coins_pence ? `<div class="reward-chip mono" style="margin-top:6px;display:inline-block;">+${gbp(t.offered_coins_pence)}</div>` : ''}
+                </div>
+                <div style="padding:10px;border-radius:10px;background:var(--surface-inset);">
+                  <div class="muted-xs" style="font-weight:700;">${esc(t.to_name)} Sends:</div>
+                  ${isGift ? `<div class="muted-xs" style="margin-top:6px;">🎁 Free Gift (nothing requested)</div>` : renderCardMiniList(t.requested_cards)}
+                  ${t.requested_coins_pence ? `<div class="reward-chip mono" style="margin-top:6px;display:inline-block;">+${gbp(t.requested_coins_pence)}</div>` : ''}
+                </div>
+              </div>
+              ${t.message ? `<div class="activity-note" style="margin-bottom:10px;">📝 ${esc(t.message)}</div>` : ''}
+              ${
+                t.status === 'pending'
+                  ? `<div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;">
+                       ${
+                         isIncoming
+                           ? `<button class="btn btn-green btn-sm" onclick="respondTrade(${t.id}, 'accept')">✓ Accept ${isGift ? 'Gift' : 'Trade'}</button>
+                              <button class="btn btn-danger btn-sm" onclick="respondTrade(${t.id}, 'decline')">✕ Decline</button>`
+                           : `<button class="btn btn-sm" onclick="respondTrade(${t.id}, 'cancel')">Cancel Offer</button>`
+                       }
+                     </div>`
+                  : ''
+              }
+            </div>`;
+        })
+        .join('')
+    : `<div class="card muted" style="text-align:center;padding:34px;">No trade offers or card gifts yet — propose a trade with another household member!</div>`;
+
+  return `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
+      <div>
+        <h2 style="font-size:1.15rem;font-weight:800;">🔄 Player-to-Player Trades &amp; Gifts</h2>
+        <p class="muted-xs">Swap duplicate pulls or gift cards directly to another member's Vault — zero extra coins created!</p>
+      </div>
+      ${others.length ? `<button class="btn btn-gold" onclick="openProposeTradeModal()">🤝 Propose Trade / Gift Card</button>` : ''}
+    </div>
+    ${tradeRows}
+  `;
+}
+
+async function openProposeTradeModal(presetToUserId = null) {
+  const me = activeUser();
+  const others = realPlayers().filter(u => u.id !== me?.id);
+  if (!others.length) return toast('Add another household member first to trade cards!', 'error');
+  const targetId = presetToUserId || others[0].id;
+
+  const [myVault, theirVault] = await Promise.all([
+    api(`/api/vault?scope=mine`),
+    api(`/api/vault?user_id=${targetId}`),
+  ]);
+  const myUnlocked = (myVault.cards || []).filter(c => !c.is_locked);
+  const theirUnlocked = (theirVault.cards || []).filter(c => !c.is_locked);
+
+  openModal(`
+    <h2 style="font-family:'Space Grotesk',sans-serif;margin-bottom:6px;">🤝 Propose Card Trade or Gift</h2>
+    <p class="muted-xs" style="margin-bottom:12px;">Leave their cards &amp; coins blank to send a <strong>🎁 Free Gift</strong>! (Locked cards cannot be traded.)</p>
+    <form onsubmit="submitProposeTrade(event)">
+      <div class="form-group">
+        <label>Trade With</label>
+        <select name="to_user_id" onchange="openProposeTradeModal(Number(this.value))">
+          ${others.map(u => `<option value="${u.id}" ${Number(u.id) === Number(targetId) ? 'selected' : ''}>${esc(u.avatar)} ${esc(u.name)}</option>`).join('')}
+        </select>
+      </div>
+
+      <div class="two-col" style="gap:12px;margin-bottom:12px;">
+        <div>
+          <label style="font-size:0.8rem;font-weight:800;display:block;margin-bottom:6px;">Your Unlocked Cards (${myUnlocked.length})</label>
+          <div class="trade-card-picker">
+            ${
+              myUnlocked.length
+                ? myUnlocked.map(c => `
+                    <label class="trade-pick-row">
+                      <input type="checkbox" name="offered_ids" value="${c.id}" style="width:auto;" />
+                      <span>${esc(c.card_name)} <span class="muted-xs">(${esc(c.grade)} • ${gbp(c.market_value_pence)})</span></span>
+                    </label>`).join('')
+                : `<div class="muted-xs" style="padding:8px;">No unlocked cards in your Vault.</div>`
+            }
+          </div>
+          <div class="form-group" style="margin-top:8px;">
+            <label>Plus Coins You Offer (£)</label>
+            <input name="offered_gbp" type="number" step="0.01" min="0" value="0.00" />
+          </div>
+        </div>
+
+        <div>
+          <label style="font-size:0.8rem;font-weight:800;display:block;margin-bottom:6px;">Their Unlocked Cards (${theirUnlocked.length})</label>
+          <div class="trade-card-picker">
+            ${
+              theirUnlocked.length
+                ? theirUnlocked.map(c => `
+                    <label class="trade-pick-row">
+                      <input type="checkbox" name="requested_ids" value="${c.id}" style="width:auto;" />
+                      <span>${esc(c.card_name)} <span class="muted-xs">(${esc(c.grade)} • ${gbp(c.market_value_pence)})</span></span>
+                    </label>`).join('')
+                : `<div class="muted-xs" style="padding:8px;">No unlocked cards in their Vault.</div>`
+            }
+          </div>
+          <div class="form-group" style="margin-top:8px;">
+            <label>Plus Coins You Request (£)</label>
+            <input name="requested_gbp" type="number" step="0.01" min="0" value="0.00" />
+          </div>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label>Message (optional)</label>
+        <input name="message" maxlength="200" placeholder="e.g. Trade for your duplicate Charizard?" />
+      </div>
+
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
+        <button type="button" class="btn" onclick="closeModal()">Cancel</button>
+        <button type="submit" class="btn btn-gold">Send Trade / Gift Offer</button>
+      </div>
+    </form>
+  `, { wide: true });
+}
+
+async function submitProposeTrade(e) {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  const offered_vault_ids = fd.getAll('offered_ids').map(Number).filter(Boolean);
+  const requested_vault_ids = fd.getAll('requested_ids').map(Number).filter(Boolean);
+  try {
+    const res = await api('/api/trades', {
+      method: 'POST',
+      body: JSON.stringify({
+        to_user_id: Number(fd.get('to_user_id')),
+        offered_vault_ids,
+        requested_vault_ids,
+        offered_coins_pence: Math.round(Number(fd.get('offered_gbp') || 0) * 100),
+        requested_coins_pence: Math.round(Number(fd.get('requested_gbp') || 0) * 100),
+        message: String(fd.get('message') || '').trim(),
+      }),
+    });
+    closeModal();
+    toast(res.is_gift ? '🎁 Card gift sent!' : '🔄 Trade offer sent!', 'gold');
+    state.vaultSubTab = 'trades';
+    await fetchTrades();
+    renderCurrentTab();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function respondTrade(tradeId, action) {
+  try {
+    await api(`/api/trades/${tradeId}/${action}`, { method: 'POST', body: '{}' });
+    toast(action === 'accept' ? '🎉 Trade accepted! Cards transferred!' : action === 'decline' ? 'Trade declined.' : 'Trade cancelled.', action === 'accept' ? 'gold' : 'info');
+    await Promise.all([refreshAll(true), fetchTrades()]);
+    renderCurrentTab();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+// ============================================================================
+// 4. ADMIN UNDO RECENT CHORE / QUEST COMPLETION
+// ============================================================================
+async function undoActivityEntry(actId) {
+  if (!isAdmin()) return;
+  if (!confirm('Undo this completion? This reverses the coins/XP earned and restores the task HP/status.')) return;
+  try {
+    await api(`/api/admin/activity/${actId}/undo`, { method: 'POST', body: '{}' });
+    toast('↩️ Completion undone and coins/XP reversed!', 'gold');
+    await refreshAll(true);
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+// ============================================================================
+// 5. ADMIN WEBHOOK ALERTS & FULL BACKUP / RESTORE TAB
+// ============================================================================
+function renderAdminAlertsBackupTab() {
+  const wh = state.data?.webhook_config || {
+    enabled: false,
+    url: '',
+    type: 'discord',
+    pushover_token: '',
+    pushover_user: '',
+    events: { pact_risk: true, reward_redeem: true, big_pull: true, trade_offer: true },
+  };
+
+  return `
+    <div class="two-col">
+      <div class="card">
+        <h2 style="font-size:1.15rem;font-weight:800;margin-bottom:6px;">🔔 Push / Webhook Notifications</h2>
+        <p class="muted-xs" style="line-height:1.5;margin-bottom:14px;">
+          Send instant alerts to <strong>Discord</strong>, <strong>ntfy.sh</strong>, <strong>Pushover</strong>, or a <strong>Home Assistant Webhook</strong> when a Monthly Pact breaks, a Reward is redeemed, a Chase/GRAIL card is pulled, or a Trade is offered.
+        </p>
+        <form onsubmit="saveWebhookSettings(event)">
+          <label style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:0.88rem;margin-bottom:12px;cursor:pointer;">
+            <input type="checkbox" name="enabled" value="1" ${wh.enabled ? 'checked' : ''} style="width:auto;" />
+            Enable Webhook Notifications
+          </label>
+          <div class="form-row">
+            <div class="form-group">
+              <label>Provider Type</label>
+              <select name="type">
+                <option value="discord" ${wh.type === 'discord' ? 'selected' : ''}>Discord Webhook</option>
+                <option value="ntfy" ${wh.type === 'ntfy' ? 'selected' : ''}>ntfy Topic URL</option>
+                <option value="pushover" ${wh.type === 'pushover' ? 'selected' : ''}>Pushover</option>
+                <option value="generic" ${wh.type === 'generic' ? 'selected' : ''}>Home Assistant / Generic JSON</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>Webhook URL</label>
+              <input name="url" value="${esc(wh.url || '')}" placeholder="https://discord.com/api/webhooks/... or https://ntfy.sh/myhouse" />
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label>Pushover App Token (Pushover only)</label>
+              <input name="pushover_token" value="${esc(wh.pushover_token || '')}" placeholder="Optional" />
+            </div>
+            <div class="form-group">
+              <label>Pushover User Key (Pushover only)</label>
+              <input name="pushover_user" value="${esc(wh.pushover_user || '')}" placeholder="Optional" />
+            </div>
+          </div>
+          <div class="form-group">
+            <label>Notify On Events</label>
+            <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:4px;font-size:0.84rem;">
+              <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" name="ev_pact_risk" value="1" ${wh.events?.pact_risk ? 'checked' : ''} style="width:auto;" /> ⚠️ Monthly Pact Broken</label>
+              <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" name="ev_reward_redeem" value="1" ${wh.events?.reward_redeem ? 'checked' : ''} style="width:auto;" /> 🎁 Reward Redeemed</label>
+              <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" name="ev_big_pull" value="1" ${wh.events?.big_pull ? 'checked' : ''} style="width:auto;" /> 🔥 Chase / GRAIL Pull</label>
+              <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" name="ev_trade_offer" value="1" ${wh.events?.trade_offer ? 'checked' : ''} style="width:auto;" /> 🔄 Card Trade / Gift</label>
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
+            <button type="submit" class="btn btn-primary btn-sm">💾 Save Webhook Settings</button>
+            <button type="button" class="btn btn-gold btn-sm" onclick="sendTestWebhook()">🔔 Send Test Alert</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="card">
+        <h2 style="font-size:1.15rem;font-weight:800;margin-bottom:6px;">💾 Full HouseQuest Backup &amp; Restore</h2>
+        <p class="muted-xs" style="line-height:1.5;margin-bottom:14px;">
+          Download a complete portable JSON snapshot of all household accounts, rooms, chores, quests, shopping lists, meal plans, card vaults, Pulldex binder, trades, packs, goals, and activity history.
+        </p>
+        <div style="margin-bottom:18px;">
+          <a href="/api/admin/backup/export" download class="btn btn-gold" style="display:inline-flex;align-items:center;gap:6px;text-decoration:none;">
+            ⬇️ Download Full Backup (.json)
+          </a>
+        </div>
+
+        <div style="border-top:1px solid var(--border);padding-top:14px;">
+          <h3 style="font-size:0.95rem;font-weight:800;margin-bottom:6px;">♻️ Restore from HouseQuest Backup</h3>
+          <p class="muted-xs" style="margin-bottom:10px;color:var(--text-red);">
+            Warning: Restoring replaces all current household data with the contents of the uploaded backup file.
+          </p>
+          <input id="hq-backup-file" type="file" accept=".json,application/json" style="margin-bottom:10px;" />
+          <div>
+            <button type="button" class="btn btn-danger btn-sm" onclick="restoreHouseQuestBackup()">♻️ Restore Selected Backup</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+async function saveWebhookSettings(e) {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  try {
+    const res = await api('/api/admin/webhooks', {
+      method: 'PATCH',
+      body: JSON.stringify({
+        enabled: fd.get('enabled') === '1',
+        type: fd.get('type'),
+        url: fd.get('url'),
+        pushover_token: fd.get('pushover_token'),
+        pushover_user: fd.get('pushover_user'),
+        events: {
+          pact_risk: fd.get('ev_pact_risk') === '1',
+          reward_redeem: fd.get('ev_reward_redeem') === '1',
+          big_pull: fd.get('ev_big_pull') === '1',
+          trade_offer: fd.get('ev_trade_offer') === '1',
+        },
+      }),
+    });
+    state.data.webhook_config = res.config;
+    toast('Webhook settings saved!', 'gold');
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function sendTestWebhook() {
+  try {
+    await api('/api/admin/webhooks/test', { method: 'POST', body: '{}' });
+    toast('🔔 Test notification sent cleanly!', 'gold');
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function restoreHouseQuestBackup() {
+  const inp = document.getElementById('hq-backup-file');
+  const file = inp?.files?.[0];
+  if (!file) return toast('Choose a housequest-backup-*.json file first!', 'error');
+  if (!confirm('Restore this backup? All current HouseQuest data will be replaced by the backup snapshot.')) return;
+  try {
+    const text = await file.text();
+    const backup = JSON.parse(text);
+    const res = await api('/api/admin/backup/restore', {
+      method: 'POST',
+      body: JSON.stringify({ backup }),
+    });
+    toast(`♻️ Backup restored! (${Object.keys(res.restored || {}).length} tables restored)`, 'gold');
+    await refreshAll();
+  } catch (err) {
+    toast(`Restore failed: ${err.message}`, 'error');
+  }
+}
+
+// Register lightweight PWA service worker for "Add to Home Screen"
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  });
+}

@@ -4970,3 +4970,277 @@ html, body {
     grid-template-columns: 1fr;
   }
 }
+
+/* ============================================================================
+   SHOPPING STAPLES, WEEKLY MEAL PLANNER, SET BINDER (PULLDEX) & TRADES
+   ============================================================================ */
+.staples-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.staple-chip {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-inset);
+  overflow: hidden;
+}
+
+.staple-add-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.staple-add-btn:hover {
+  background: var(--hover-tint);
+}
+
+.staple-del-btn {
+  border: none;
+  border-left: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  padding: 5px 8px;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.staple-del-btn:hover {
+  color: var(--text-red);
+  background: var(--chip-red-bg);
+}
+
+.meal-week-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.meal-day-card {
+  background: var(--surface-inset);
+  border: 1px solid var(--border-strong);
+  border-radius: 13px;
+  padding: 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.meal-day-card.is-today {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.25);
+}
+
+.meal-day-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.82rem;
+}
+
+.meal-slot-btn {
+  width: 100%;
+  text-align: left;
+  padding: 8px 9px;
+  border-radius: 10px;
+  border: 1px dashed var(--border-strong);
+  background: var(--bg-card);
+  color: var(--text);
+  font-family: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  transition: border-color 0.14s, transform 0.12s;
+}
+
+.meal-slot-btn.has-meal {
+  border-style: solid;
+  border-color: rgba(245, 158, 11, 0.42);
+}
+
+.meal-slot-btn:hover {
+  border-color: var(--gold);
+  transform: translateY(-1px);
+}
+
+.meal-slot-tag {
+  font-size: 0.66rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.meal-slot-title {
+  font-weight: 800;
+  font-size: 0.86rem;
+  line-height: 1.25;
+  word-break: break-word;
+}
+
+.recipes-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+  gap: 14px;
+}
+
+.recipe-ing-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 8px;
+}
+
+.recipe-ing-pill {
+  font-size: 0.72rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-inset);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+}
+
+.pulldex-sets-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+  gap: 10px;
+}
+
+.pulldex-set-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-strong);
+  border-radius: 13px;
+  padding: 12px 13px;
+  color: var(--text);
+  font-family: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  transition: border-color 0.15s, transform 0.12s;
+}
+
+.pulldex-set-card.has-pulls {
+  border-color: rgba(245, 158, 11, 0.45);
+}
+
+.pulldex-set-card:hover {
+  border-color: var(--gold);
+  transform: translateY(-2px);
+}
+
+.pulldex-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(135px, 1fr));
+  gap: 11px;
+}
+
+.pulldex-slot {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 8px;
+  text-align: center;
+}
+
+.pulldex-slot.is-pulled {
+  border-color: rgba(34, 197, 94, 0.5);
+}
+
+.pulldex-img-wrap {
+  position: relative;
+  aspect-ratio: 63 / 88;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--surface-inset);
+}
+
+.pulldex-img-wrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.pulldex-slot.is-missing .pulldex-img-wrap img {
+  filter: grayscale(1) brightness(0.35) contrast(1.1);
+  opacity: 0.65;
+}
+
+.pulldex-count-pill {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  background: rgba(8, 12, 20, 0.85);
+  color: #fde047;
+  border: 1px solid rgba(250, 204, 21, 0.55);
+  border-radius: 999px;
+  padding: 1px 7px;
+  font-size: 0.68rem;
+  font-weight: 800;
+}
+
+.pulldex-miss-pill {
+  position: absolute;
+  bottom: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(8, 12, 20, 0.8);
+  color: #94a3b8;
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 0.64rem;
+  font-weight: 700;
+}
+
+.trade-card-picker {
+  max-height: 195px;
+  overflow-y: auto;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface-inset);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.trade-pick-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 7px;
+  border-radius: 7px;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.trade-pick-row:hover {
+  background: var(--hover-tint);
+}
+
+@media (max-width: 1080px) {
+  .meal-week-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .meal-week-grid {
+    grid-template-columns: 1fr;
+  }
+}

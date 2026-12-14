@@ -1,6 +1,7 @@
 'use strict';
 
 const { computeChoreHealth, getHouseholdProtectedDates, getHouseholdHolidays } = require('./economy');
+const { dispatchWebhookEvent } = require('./webhooks');
 
 // ============================================================================
 // Monthly Co-Op Household Goals (DB-Driven Template Pool)
@@ -349,6 +350,11 @@ function evaluateMonthlyGoals(db, logActivityFn = null) {
           );
         }
       } else if (status === 'failed' && g.status === 'active') {
+        dispatchWebhookEvent(db, 'pact_risk', {
+          title: `❌ Monthly Co-Op Pact Broken: ${g.icon} ${g.title}`,
+          message: `Goal locked out for the rest of ${getMonthLabel(monthKey)}: ${brokenReason}`,
+          color: 0xef4444,
+        });
         if (logActivityFn) {
           logActivityFn(
             null,

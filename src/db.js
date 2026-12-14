@@ -601,6 +601,64 @@ function initSchema() {
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
+    CREATE TABLE IF NOT EXISTS shopping_staples (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      quantity TEXT NOT NULL DEFAULT '',
+      category TEXT NOT NULL DEFAULT 'Groceries',
+      notes TEXT NOT NULL DEFAULT '',
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS meal_recipes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      title TEXT NOT NULL,
+      icon TEXT NOT NULL DEFAULT '🍽️',
+      category TEXT NOT NULL DEFAULT 'Dinner',
+      ingredients_json TEXT NOT NULL DEFAULT '[]',
+      notes TEXT NOT NULL DEFAULT '',
+      created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS meal_plan (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      plan_date TEXT NOT NULL,
+      slot TEXT NOT NULL DEFAULT 'dinner',
+      recipe_id INTEGER REFERENCES meal_recipes(id) ON DELETE SET NULL,
+      custom_title TEXT NOT NULL DEFAULT '',
+      notes TEXT NOT NULL DEFAULT '',
+      updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE(plan_date, slot)
+    );
+
+    CREATE TABLE IF NOT EXISTS card_trades (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      from_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      to_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      offered_vault_ids_json TEXT NOT NULL DEFAULT '[]',
+      requested_vault_ids_json TEXT NOT NULL DEFAULT '[]',
+      offered_coins_pence INTEGER NOT NULL DEFAULT 0,
+      requested_coins_pence INTEGER NOT NULL DEFAULT 0,
+      message TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      resolved_at TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS pulldex_entries (
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      card_id TEXT NOT NULL,
+      first_pulled_at TEXT NOT NULL DEFAULT (datetime('now')),
+      pull_count INTEGER NOT NULL DEFAULT 1,
+      best_grade TEXT NOT NULL DEFAULT 'Raw',
+      best_value_pence INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (user_id, card_id)
+    );
+
     CREATE TABLE IF NOT EXISTS settings (
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL
@@ -653,6 +711,9 @@ function initSchema() {
     CREATE INDEX IF NOT EXISTS idx_monthly_goals_month ON monthly_goals(month_key, status);
     CREATE INDEX IF NOT EXISTS idx_holidays_dates ON holidays(start_date, end_date, scope);
     CREATE INDEX IF NOT EXISTS idx_shopping_scope_owner ON shopping_items(list_scope, owner_user_id, is_checked);
+    CREATE INDEX IF NOT EXISTS idx_meal_plan_date ON meal_plan(plan_date);
+    CREATE INDEX IF NOT EXISTS idx_trades_users ON card_trades(to_user_id, from_user_id, status);
+    CREATE INDEX IF NOT EXISTS idx_pulldex_user ON pulldex_entries(user_id);
   `);
 }
 
@@ -852,6 +913,99 @@ function seedDefaults() {
   }
 
   db.prepare(`INSERT OR IGNORE INTO settings (key, value) VALUES ('household_name', 'HouseQuest HQ')`).run();
+
+  // Seed default Shopping Staples once
+  const staplesSeeded = db.prepare(`SELECT value FROM settings WHERE key = 'staples_seeded'`).get();
+  if (!staplesSeeded) {
+    const cnt = db.prepare('SELECT COUNT(*) AS cnt FROM shopping_staples').get().cnt;
+    if (cnt === 0) {
+      const insStaple = db.prepare(`INSERT INTO shopping_staples (name, quantity, category, sort_order) VALUES (?, ?, ?, ?)`);
+      const defaults = [
+        ['Milk', '2 pints', 'Dairy & Eggs', 1],
+        ['Eggs', '6 pack', 'Dairy & Eggs', 2],
+        ['Bread', '1 loaf', 'Bakery', 3],
+        ['Butter', '250g', 'Dairy & Eggs', 4],
+        ['Bananas', '1 bunch', 'Produce', 5],
+        ['Coffee / Tea', '1 pack', 'Drinks', 6],
+        ['Bin Bags', '1 roll', 'Household', 7],
+        ['Toilet Roll', '9 pack', 'Household', 8],
+      ];
+      for (const s of defaults) insStaple.run(...s);
+    }
+    db.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('staples_seeded', '1')`).run();
+  }
+
+  // Seed starter Household Favourite Meals once
+  const mealsSeeded = db.prepare(`SELECT value FROM settings WHERE key = 'meals_seeded'`).get();
+  if (!mealsSeeded) {
+    const cnt = db.prepare('SELECT COUNT(*) AS cnt FROM meal_recipes').get().cnt;
+    if (cnt === 0) {
+      const insMeal = db.prepare(`INSERT INTO meal_recipes (title, icon, category, ingredients_json, notes) VALUES (?, ?, ?, ?, ?)`);
+      const defaults = [
+        [
+          'Spaghetti Bolognese', '🍝', 'Dinner',
+          JSON.stringify([
+            { name: 'Beef mince', quantity: '500g', category: 'Meat & Fish' },
+            { name: 'Spaghetti', quantity: '500g', category: 'Pantry' },
+            { name: 'Chopped tomatoes', quantity: '2 tins', category: 'Pantry' },
+            { name: 'Onions', quantity: '2', category: 'Produce' },
+            { name: 'Garlic', quantity: '1 bulb', category: 'Produce' },
+            { name: 'Parmesan / Cheddar', quantity: '1 block', category: 'Dairy & Eggs' },
+          ]),
+          'Classic weeknight favourite — great for leftovers.',
+        ],
+        [
+          'Chicken Fajitas', '🌮', 'Dinner',
+          JSON.stringify([
+            { name: 'Chicken breast', quantity: '500g', category: 'Meat & Fish' },
+            { name: 'Bell peppers', quantity: '3', category: 'Produce' },
+            { name: 'Red onions', quantity: '2', category: 'Produce' },
+            { name: 'Tortilla wraps', quantity: '1 pack', category: 'Bakery' },
+            { name: 'Fajita seasoning', quantity: '1 sachet', category: 'Pantry' },
+            { name: 'Sour cream', quantity: '1 pot', category: 'Dairy & Eggs' },
+          ]),
+          'Quick 20-minute sizzle pan dinner.',
+        ],
+        [
+          'Vegetable Stir-Fry & Noodles', '🍜', 'Dinner',
+          JSON.stringify([
+            { name: 'Stir-fry veg pack', quantity: '1 bag', category: 'Produce' },
+            { name: 'Egg noodles', quantity: '1 pack', category: 'Pantry' },
+            { name: 'Soy sauce', quantity: '1 bottle', category: 'Pantry' },
+            { name: 'Tofu or Chicken', quantity: '400g', category: 'Meat & Fish' },
+          ]),
+          'Fast healthy midweek meal.',
+        ],
+        [
+          'Homemade Pizza Night', '🍕', 'Dinner',
+          JSON.stringify([
+            { name: 'Pizza bases / dough', quantity: '2', category: 'Bakery' },
+            { name: 'Passata', quantity: '1 carton', category: 'Pantry' },
+            { name: 'Mozzarella', quantity: '2 balls', category: 'Dairy & Eggs' },
+            { name: 'Pepperoni / Mushrooms', quantity: '1 pack', category: 'Meat & Fish' },
+          ]),
+          'Friday night treat!',
+        ],
+      ];
+      for (const m of defaults) insMeal.run(...m);
+    }
+    db.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('meals_seeded', '1')`).run();
+  }
+
+  // Backfill Pulldex from any existing vault_cards (including previously sold cards!)
+  db.exec(`
+    INSERT OR IGNORE INTO pulldex_entries (user_id, card_id, first_pulled_at, pull_count, best_grade, best_value_pence)
+    SELECT
+      user_id,
+      catalog_id,
+      MIN(pulled_at),
+      COUNT(*),
+      MAX(grade),
+      MAX(market_value_pence)
+    FROM vault_cards
+    WHERE catalog_id IS NOT NULL AND catalog_id != ''
+    GROUP BY user_id, catalog_id;
+  `);
   db.prepare(`INSERT OR IGNORE INTO settings (key, value) VALUES ('registration_enabled', '1')`).run();
 }
 
