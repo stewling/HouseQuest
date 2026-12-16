@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 
 const { getWebhookConfig, dispatchWebhookEvent } = require('./webhooks');
 const { recordPulldexEntry, handleExtrasApi } = require('./extrasRoutes');
+const { getLocalVersionInfo, checkLatestVersion, getCachedUpdateSummary } = require('./version');
 const {
   getMascotState,
   ensureMonthlyQuestTrail,
@@ -502,7 +503,18 @@ function getBootstrapData(authUser) {
   const curHhMeta = getHouseholdBySlug(curSlug) || { slug: 'default', name: getSetting('household_name', 'HouseQuest HQ'), icon: '⚡' };
   const isServerAdmin = authUser.role === 'admin' && curSlug === 'default';
 
+  const localVer = getLocalVersionInfo();
+  const cachedUpd = getCachedUpdateSummary();
+  if (!cachedUpd) checkLatestVersion().catch(() => {});
+
   return {
+    app_version: {
+      version: localVer.version,
+      commit_sha: localVer.commit_sha,
+      build_date: localVer.build_date,
+      repo_url: localVer.repo_url,
+      update_check: cachedUpd,
+    },
     household_slug: curSlug,
     household_icon: curHhMeta.icon || '⚡',
     household_name: getSetting('household_name', curHhMeta.name || 'HouseQuest HQ'),
@@ -1190,6 +1202,23 @@ async function handleApiInTenant(req, res, urlObj, currentSlug) {
   const method = req.method;
 
   try {
+    // ========================================================================
+    // APP VERSION, LIVE UPDATE CHECKER & CHANGELOG
+    // ========================================================================
+    if (method === 'GET' && pathname === '/api/version') {
+      const force = urlObj.searchParams.get('force') === '1' || urlObj.searchParams.get('force') === 'true';
+      const local = getLocalVersionInfo();
+      const updateCheck = await checkLatestVersion({ force });
+      return json(res, 200, {
+        version: local.version,
+        commit_sha: local.commit_sha,
+        build_date: local.build_date,
+        repo_url: local.repo_url,
+        update_check: updateCheck,
+        changelog: local.changelog,
+      });
+    }
+
     // ========================================================================
     // PUBLIC MULTI-HOUSEHOLD PICKER & AUTH ENDPOINTS
     // ========================================================================

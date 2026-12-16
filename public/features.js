@@ -1378,3 +1378,177 @@ async function deleteServerHousehold(slug, name) {
     toast(err.message, 'error');
   }
 }
+
+// ============================================================================
+// 9. APP VERSIONING, GITHUB UPDATE CHECKER & IN-APP CHANGELOG MODAL
+// ============================================================================
+let _versionAutoChecked = false;
+
+function updateNavVersionPill(explicitInfo = null) {
+  const info = explicitInfo || state.data?.app_version;
+  if (!info) return;
+  const lbl = document.getElementById('nav-version-label');
+  const badge = document.getElementById('nav-version-badge');
+  const btn = document.getElementById('nav-version-btn');
+  if (!lbl || !badge || !btn) return;
+
+  lbl.textContent = `⚡ v${info.version}`;
+  const upd = info.update_check;
+  const lastSeen = localStorage.getItem('hq_last_seen_version') || '';
+  const hasUpdate = upd && upd.status === 'update_available';
+  const isNewLocal = Boolean(lastSeen && lastSeen !== info.version);
+
+  if (hasUpdate) {
+    badge.textContent = '⬆️ Update';
+    badge.className = 'nav-version-badge is-update';
+    btn.classList.add('has-update');
+  } else if (isNewLocal) {
+    badge.textContent = 'NEW';
+    badge.className = 'nav-version-badge is-new';
+    btn.classList.remove('has-update');
+  } else {
+    badge.textContent = 'What’s New';
+    badge.className = 'nav-version-badge is-subtle';
+    btn.classList.remove('has-update');
+  }
+
+  // Warm the GitHub update check once per page load if bootstrap didn't have it yet
+  if (!upd && !_versionAutoChecked) {
+    _versionAutoChecked = true;
+    api('/api/version')
+      .then(v => {
+        if (state.data) state.data.app_version = v;
+        updateNavVersionPill(v);
+      })
+      .catch(() => {});
+  }
+}
+
+function formatChangelogItemHtml(raw) {
+  // Bold **...** and inline `...` safely after HTML escaping
+  return esc(raw)
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/`([^`]+)`/g, '<code>$1</code>');
+}
+
+async function openVersionChangelogModal(forceCheck = false) {
+  openModal(`
+    <div class="modal-head">
+      <h2>⚡ HouseQuest Version &amp; Changelog</h2>
+      <button class="modal-close" onclick="closeModal()">✕</button>
+    </div>
+    <div style="text-align:center;padding:24px;">Checking version &amp; loading changelog…</div>
+  `);
+
+  try {
+    const info = await api(`/api/version${forceCheck ? '?force=1' : ''}`);
+    if (state.data) state.data.app_version = info;
+    try { localStorage.setItem('hq_last_seen_version', info.version); } catch {}
+    updateNavVersionPill(info);
+
+    const upd = info.update_check || { status: 'offline' };
+    let statusBanner = '';
+    if (upd.status === 'update_available') {
+      statusBanner = `
+        <div class="version-status-card is-update">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
+            <div>
+              <div style="font-weight:800;font-size:0.98rem;color:var(--text-gold);">⬆️ Update Available!</div>
+              <div class="muted-xs" style="margin-top:3px;">
+                Latest on GitHub: <strong class="mono">v${esc(upd.latest_version)}</strong>${upd.latest_sha ? ` (<span class="mono">${esc(upd.latest_sha)}</span>)` : ''}
+                ${upd.latest_commit_msg ? `<div style="margin-top:3px;">Latest change: "${esc(upd.latest_commit_msg)}"</div>` : ''}
+              </div>
+            </div>
+            <button type="button" class="btn btn-xs" onclick="openVersionChangelogModal(true)">🔄 Re-check</button>
+          </div>
+          <div style="margin-top:10px;padding:8px 10px;border-radius:8px;background:var(--bg-card);border:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <code style="font-size:0.78rem;">docker compose pull &amp;&amp; docker compose up -d</code>
+            <button type="button" class="btn btn-gold btn-xs" onclick="navigator.clipboard?.writeText('docker compose pull && docker compose up -d').then(()=>toast('📋 Docker update command copied!','gold'))">📋 Copy</button>
+          </div>
+        </div>
+      `;
+    } else if (upd.status === 'up_to_date') {
+      statusBanner = `
+        <div class="version-status-card is-ok">
+          <div>
+            <div style="font-weight:800;font-size:0.95rem;color:var(--text-green);">✅ You’re running the latest version!</div>
+            <div class="muted-xs" style="margin-top:2px;">
+              Checked GitHub main${upd.latest_sha ? ` (<span class="mono">${esc(upd.latest_sha)}</span>)` : ''}
+            </div>
+          </div>
+          <button type="button" class="btn btn-xs" onclick="openVersionChangelogModal(true)">🔄 Check Again</button>
+        </div>
+      `;
+    } else {
+      statusBanner = `
+        <div class="version-status-card">
+          <div>
+            <div style="font-weight:800;font-size:0.92rem;">📡 Couldn’t reach GitHub right now</div>
+            <div class="muted-xs">Running offline or GitHub rate-limited.</div>
+          </div>
+          <button type="button" class="btn btn-xs" onclick="openVersionChangelogModal(true)">🔄 Retry</button>
+        </div>
+      `;
+    }
+
+    const releasesHtml = (info.changelog || []).map((rel, idx) => `
+      <div class="changelog-release ${idx === 0 ? 'is-latest' : ''}">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span class="level-pill mono">v${esc(rel.version)}</span>
+            <strong style="font-size:0.96rem;">${esc(rel.title || 'Release')}</strong>
+          </div>
+          ${rel.date ? `<span class="muted-xs mono">${esc(rel.date)}</span>` : ''}
+        </div>
+        ${rel.added?.length ? `
+          <div class="changelog-group">
+            <span class="changelog-tag tag-added">✨ Added</span>
+            <ul>${rel.added.map(it => `<li>${formatChangelogItemHtml(it)}</li>`).join('')}</ul>
+          </div>
+        ` : ''}
+        ${rel.changed?.length ? `
+          <div class="changelog-group">
+            <span class="changelog-tag tag-changed">🔧 Changed</span>
+            <ul>${rel.changed.map(it => `<li>${formatChangelogItemHtml(it)}</li>`).join('')}</ul>
+          </div>
+        ` : ''}
+        ${rel.fixed?.length ? `
+          <div class="changelog-group">
+            <span class="changelog-tag tag-fixed">🐛 Fixed</span>
+            <ul>${rel.fixed.map(it => `<li>${formatChangelogItemHtml(it)}</li>`).join('')}</ul>
+          </div>
+        ` : ''}
+      </div>
+    `).join('');
+
+    openModal(`
+      <div class="modal-head">
+        <h2>⚡ HouseQuest Version &amp; Changelog</h2>
+        <button class="modal-close" onclick="closeModal()">✕</button>
+      </div>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;padding:10px 12px;border-radius:12px;background:var(--surface-inset);border:1px solid var(--border-strong);">
+        <div>
+          <div class="muted-xs">Installed Version</div>
+          <div style="font-size:1.15rem;font-weight:900;" class="mono">
+            v${esc(info.version)} ${info.commit_sha ? `<span class="muted-xs" style="font-weight:700;">(${esc(info.commit_sha)})</span>` : ''}
+          </div>
+          ${info.build_date ? `<div class="muted-xs">Built: ${esc(new Date(info.build_date).toLocaleString())}</div>` : ''}
+        </div>
+        <a href="${esc(info.repo_url)}" target="_blank" rel="noopener" class="btn btn-sm" style="text-decoration:none;">🔗 View on GitHub</a>
+      </div>
+
+      ${statusBanner}
+
+      <div style="margin-top:14px;">
+        <h3 style="font-size:0.96rem;font-weight:800;margin-bottom:10px;">📜 What’s New &amp; Release History</h3>
+        <div class="changelog-scroll">
+          ${releasesHtml || '<div class="muted-xs">No changelog entries found.</div>'}
+        </div>
+      </div>
+    `);
+  } catch (err) {
+    toast(err.message, 'error');
+    closeModal();
+  }
+}

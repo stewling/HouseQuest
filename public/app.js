@@ -1320,6 +1320,7 @@ function renderHud() {
   if (dXpFill) dXpFill.style.width = `${pct}%`;
   const dXpText = document.getElementById('drawer-xp-text');
   if (dXpText) dXpText.textContent = `${u.xp} / ${nextReq} XP`;
+  if (typeof updateNavVersionPill === 'function') updateNavVersionPill();
 }
 
 function toggleMobileNav() {

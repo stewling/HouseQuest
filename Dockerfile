@@ -1,10 +1,13 @@
 FROM node:24-alpine
 
+ARG BUILD_SHA=""
+ARG BUILD_DATE=""
+
 RUN apk add --no-cache tzdata
 
 WORKDIR /app
 
-COPY package.json server.js ./
+COPY package.json CHANGELOG.md server.js ./
 COPY src ./src
 COPY public ./public
 
@@ -13,6 +16,8 @@ RUN mkdir -p /app/data
 ENV HOST=0.0.0.0
 ENV PORT=3000
 ENV DATA_DIR=/app/data
+ENV APP_BUILD_SHA=$BUILD_SHA
+ENV APP_BUILD_DATE=$BUILD_DATE
 
 EXPOSE 3000
 

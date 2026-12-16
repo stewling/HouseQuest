@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=52" />
+  <link rel="stylesheet" href="/styles.css?v=54" />
   <script>
     (function(){
       try {
@@ -150,6 +150,11 @@
           <span class="nav-label">Admin Studio</span>
         </button>
 
+        <button id="nav-version-btn" class="nav-version-btn" onclick="closeMobileNav(); openVersionChangelogModal()" title="View app version, update status &amp; changelog">
+          <span id="nav-version-label" class="mono">⚡ v1.6.0</span>
+          <span id="nav-version-badge" class="nav-version-badge hidden"></span>
+        </button>
+
         <div class="drawer-mobile-footer">
           <button class="btn btn-sm" style="width:100%;" onclick="closeMobileNav(); openThemeModal()">🎨 Themes</button>
           <button class="btn btn-sm" style="width:100%;" onclick="closeMobileNav(); openAccountModal()">👤 Profile &amp; Preferences</button>
@@ -173,8 +178,8 @@
   <!-- Toast Container -->
   <div id="toast-root" class="toast-root"></div>
 
-  <script src="/app.js?v=53"></script>
-  <script src="/extras.js?v=53"></script>
-  <script src="/features.js?v=53"></script>
+  <script src="/app.js?v=54"></script>
+  <script src="/extras.js?v=54"></script>
+  <script src="/features.js?v=54"></script>
 </body>
 </html>
