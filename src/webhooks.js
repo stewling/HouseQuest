@@ -157,7 +157,7 @@ function dispatchWebhookEvent(db, eventKey, payload, { onlyUserId = null } = {})
         body: plainBody,
         tag: `housequest-${eventKey}`,
         url: '/',
-      }, { onlyUserId }).catch(() => {});
+      }, { onlyUserId, eventKey }).catch(() => {});
     }
 
     if (!cfg.enabled || !eventAllowed) return;
@@ -366,7 +366,7 @@ async function checkDueSoonAlerts(db, { force = false } = {}) {
       body: message.replace(/\*\*/g, ''),
       tag: 'housequest-due-soon',
       url: '/',
-    });
+    }, { eventKey: 'task_due_soon' });
   }
 
   for (const it of toAlert) {

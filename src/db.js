@@ -754,6 +754,7 @@ function initSchema() {
   safeAddColumn(`ALTER TABLE reward_redemptions ADD COLUMN scheduled_date TEXT`);
   safeAddColumn(`ALTER TABLE reward_redemptions ADD COLUMN protects_streak INTEGER NOT NULL DEFAULT 0`);
   safeAddColumn(`ALTER TABLE users ADD COLUMN kid_mode INTEGER NOT NULL DEFAULT 0`);
+  safeAddColumn(`ALTER TABLE users ADD COLUMN push_prefs_json TEXT NOT NULL DEFAULT '{}'`);
   safeAddColumn(`ALTER TABLE rooms ADD COLUMN zone TEXT NOT NULL DEFAULT ''`);
   safeAddColumn(`ALTER TABLE chores ADD COLUMN schedule_type TEXT NOT NULL DEFAULT 'interval'`);
   safeAddColumn(`ALTER TABLE chores ADD COLUMN schedule_days TEXT NOT NULL DEFAULT ''`);

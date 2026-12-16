@@ -1127,7 +1127,144 @@ function urlBase64ToUint8Array(base64String) {
   return out;
 }
 
-async function enableNativeWebPush() {
+function openNotificationsModal() {
+  const u = activeUser();
+  if (!u || isHouseholdAccount()) {
+    return toast('Sign into your personal account to manage push notifications!', 'info');
+  }
+  const d = state.data || {};
+  const cnt = Number(d.push_devices_count || 0);
+  const prefs = d.push_prefs || {
+    task_due_soon: true,
+    task_completed: true,
+    pact_risk: true,
+    trade_offer: true,
+    reward_redeem: true,
+    big_pull: true,
+  };
+  const packsOn = typeof isPackArenaEnabled === 'function' ? isPackArenaEnabled() : true;
+  const casinoOn = typeof isCasinoEnabled === 'function' ? isCasinoEnabled() : true;
+  const isHttpsOrLocal = window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+  const pushSupported = ('serviceWorker' in navigator) && ('PushManager' in window);
+  const permState = typeof Notification !== 'undefined' ? Notification.permission : 'default';
+
+  const bigLabel = packsOn && casinoOn
+    ? '✨ Big Pack Pulls &amp; Casino Wins'
+    : packsOn
+    ? '✨ Big Pack Pulls'
+    : casinoOn
+    ? '✨ Big Casino Wins'
+    : '';
+
+  openModal(`
+    <div class="modal-head">
+      <h2>🔔 Phone &amp; Browser Push Alerts</h2>
+      <button class="modal-close" onclick="closeModal()">✕</button>
+    </div>
+
+    <div style="padding:14px;border-radius:13px;background:var(--surface-inset);border:1px solid ${cnt > 0 ? 'rgba(34,197,94,0.45)' : 'var(--border-strong)'};margin-bottom:14px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
+        <div>
+          <div style="font-weight:800;font-size:0.95rem;">📱 Native Phone / Browser Push (No App Needed)</div>
+          <div class="muted-xs" style="margin-top:2px;">
+            ${cnt > 0
+              ? `✅ Active on <strong>${cnt}</strong> device${cnt === 1 ? '' : 's'} for <strong>${esc(u.name)}</strong>.`
+              : 'Not enabled on your account yet — turn it on below to get instant chore &amp; household alerts!'}
+          </div>
+        </div>
+      </div>
+
+      ${!isHttpsOrLocal ? `
+        <div style="padding:8px 10px;border-radius:9px;background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.4);font-size:0.8rem;margin-bottom:10px;">
+          ⚠️ Browser push notifications require <strong>HTTPS</strong>. Open HouseQuest via your HTTPS address to enable push on this device.
+        </div>
+      ` : !pushSupported ? `
+        <div style="padding:8px 10px;border-radius:9px;background:rgba(56,189,248,0.12);border:1px solid rgba(56,189,248,0.35);font-size:0.8rem;margin-bottom:10px;">
+          ℹ️ <strong>On iPhone / iPad:</strong> Tap the Safari <strong>Share</strong> button → <strong>Add to Home Screen</strong>, then open the installed HouseQuest icon to enable push alerts!
+        </div>
+      ` : permState === 'denied' ? `
+        <div style="padding:8px 10px;border-radius:9px;background:rgba(239,68,68,0.14);border:1px solid rgba(239,68,68,0.4);font-size:0.8rem;margin-bottom:10px;">
+          🚫 Notifications are currently blocked for this site in your browser settings — allow notifications and tap Enable again.
+        </div>
+      ` : ''}
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
+        <button type="button" class="btn btn-primary btn-sm" onclick="enableNativeWebPush(true)">🔔 ${cnt > 0 ? 'Enable on This Device' : 'Enable Push Notifications'}</button>
+        ${cnt > 0 ? `<button type="button" class="btn btn-gold btn-sm" onclick="sendTestNativePush()">📨 Send Test Push</button>` : ''}
+        ${cnt > 0 ? `<button type="button" class="btn btn-danger btn-sm" onclick="disableNativeWebPush(true)">🔕 Disable</button>` : ''}
+      </div>
+      <div class="muted-xs" style="margin-top:8px;line-height:1.45;">
+        Works natively on Chrome, Edge, Firefox, Android phones, and iPhone/iPad (Add to Home Screen).
+      </div>
+    </div>
+
+    <form onsubmit="saveMyPushPrefs(event)">
+      <div style="font-weight:800;font-size:0.9rem;margin-bottom:8px;">🎛️ Choose Which Push Alerts You Receive</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px;margin-bottom:14px;">
+        <label style="display:flex;align-items:center;gap:8px;font-size:0.84rem;padding:8px 10px;border-radius:10px;background:var(--surface-inset);cursor:pointer;">
+          <input type="checkbox" name="task_due_soon" value="1" ${prefs.task_due_soon !== false ? 'checked' : ''} style="width:auto;" />
+          <span>⏰ Tasks Due Soon / Critical</span>
+        </label>
+        <label style="display:flex;align-items:center;gap:8px;font-size:0.84rem;padding:8px 10px;border-radius:10px;background:var(--surface-inset);cursor:pointer;">
+          <input type="checkbox" name="task_completed" value="1" ${prefs.task_completed !== false ? 'checked' : ''} style="width:auto;" />
+          <span>✅ Chores &amp; Quests Completed</span>
+        </label>
+        <label style="display:flex;align-items:center;gap:8px;font-size:0.84rem;padding:8px 10px;border-radius:10px;background:var(--surface-inset);cursor:pointer;">
+          <input type="checkbox" name="pact_risk" value="1" ${prefs.pact_risk !== false ? 'checked' : ''} style="width:auto;" />
+          <span>🚨 Monthly Co-Op Pact Risk</span>
+        </label>
+        <label style="display:flex;align-items:center;gap:8px;font-size:0.84rem;padding:8px 10px;border-radius:10px;background:var(--surface-inset);cursor:pointer;">
+          <input type="checkbox" name="reward_redeem" value="1" ${prefs.reward_redeem !== false ? 'checked' : ''} style="width:auto;" />
+          <span>🎁 Rewards &amp; Approvals</span>
+        </label>
+        ${packsOn ? `
+        <label style="display:flex;align-items:center;gap:8px;font-size:0.84rem;padding:8px 10px;border-radius:10px;background:var(--surface-inset);cursor:pointer;">
+          <input type="checkbox" name="trade_offer" value="1" ${prefs.trade_offer !== false ? 'checked' : ''} style="width:auto;" />
+          <span>🔄 Card Trade &amp; Gift Offers</span>
+        </label>
+        ` : ''}
+        ${bigLabel ? `
+        <label style="display:flex;align-items:center;gap:8px;font-size:0.84rem;padding:8px 10px;border-radius:10px;background:var(--surface-inset);cursor:pointer;">
+          <input type="checkbox" name="big_pull" value="1" ${prefs.big_pull !== false ? 'checked' : ''} style="width:auto;" />
+          <span>${bigLabel}</span>
+        </label>
+        ` : ''}
+      </div>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding-top:10px;border-top:1px solid var(--border);">
+        ${isAdmin() ? `
+          <button type="button" class="btn btn-xs" onclick="closeModal(); state.adminSubTab='alerts'; switchTab('admin');">⚙️ Household Webhooks &amp; Telegram</button>
+        ` : `<span class="muted-xs">Saved to your personal account.</span>`}
+        <button type="submit" class="btn btn-gold btn-sm">💾 Save Preferences</button>
+      </div>
+    </form>
+  `);
+}
+
+async function saveMyPushPrefs(e) {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  try {
+    const res = await api('/api/push/prefs', {
+      method: 'PATCH',
+      body: JSON.stringify({
+        task_due_soon: fd.get('task_due_soon') === '1',
+        task_completed: fd.get('task_completed') === '1',
+        pact_risk: fd.get('pact_risk') === '1',
+        reward_redeem: fd.get('reward_redeem') === '1',
+        trade_offer: fd.get('trade_offer') === '1',
+        big_pull: fd.get('big_pull') === '1',
+      }),
+    });
+    if (state.data) state.data.push_prefs = res.push_prefs;
+    toast('🔔 Notification preferences saved!', 'gold');
+    closeModal();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function enableNativeWebPush(reopenNotifModal = false) {
   if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
     return toast('Native Web Push requires HTTPS (or localhost) and a modern browser / installed PWA.', 'error');
   }
@@ -1136,6 +1273,7 @@ async function enableNativeWebPush() {
     if (perm !== 'granted') {
       return toast('Notification permission was blocked — allow notifications in your browser settings.', 'error');
     }
+    await navigator.serviceWorker.register('/sw.js').catch(() => {});
     const reg = await navigator.serviceWorker.ready;
     const { public_key } = await api('/api/push/vapid-public-key');
     let sub = await reg.pushManager.getSubscription();
@@ -1151,12 +1289,13 @@ async function enableNativeWebPush() {
     });
     toast('📱 Phone / Browser Push Notifications enabled for this device!', 'gold');
     await refreshAll();
+    if (reopenNotifModal) openNotificationsModal();
   } catch (err) {
     toast(`Push setup failed: ${err.message}`, 'error');
   }
 }
 
-async function disableNativeWebPush() {
+async function disableNativeWebPush(reopenNotifModal = false) {
   try {
     let endpoint = '';
     if ('serviceWorker' in navigator) {
@@ -1173,6 +1312,7 @@ async function disableNativeWebPush() {
     });
     toast('Native push notifications disabled for this device.', 'info');
     await refreshAll();
+    if (reopenNotifModal) openNotificationsModal();
   } catch (err) {
     toast(err.message, 'error');
   }

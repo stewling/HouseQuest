@@ -853,6 +853,23 @@ async function handleFeaturesApi(req, res, urlObj, ctx) {
     return json(res, 200, { ok: true });
   }
 
+  if (method === 'PATCH' && pathname === '/api/push/prefs') {
+    if (authUser.role === 'household') {
+      return json(res, 403, { error: 'Sign into your personal account to manage push preferences' });
+    }
+    const body = await readJsonBody(req);
+    const allowedKeys = ['task_due_soon', 'task_completed', 'pact_risk', 'trade_offer', 'reward_redeem', 'big_pull'];
+    const current = (() => {
+      try { return JSON.parse(authUser.push_prefs_json || '{}'); } catch { return {}; }
+    })();
+    const next = { ...current };
+    for (const k of allowedKeys) {
+      if (typeof body[k] === 'boolean') next[k] = body[k];
+    }
+    db.prepare('UPDATE users SET push_prefs_json = ? WHERE id = ?').run(JSON.stringify(next), authUser.id);
+    return json(res, 200, { ok: true, push_prefs: next });
+  }
+
   if (method === 'POST' && pathname === '/api/push/test') {
     const result = await broadcastWebPush(db, {
       title: '⚡ HouseQuest Native Push Works!',

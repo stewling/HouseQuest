@@ -1273,6 +1273,10 @@ function renderHud() {
   if (coinsHud) coinsHud.classList.toggle('hidden', shared);
   if (streakHud) streakHud.classList.toggle('hidden', shared);
   if (levelHud) levelHud.classList.toggle('hidden', shared);
+  const pushTriggerBtn = document.getElementById('push-trigger-btn');
+  if (pushTriggerBtn) pushTriggerBtn.classList.toggle('hidden', shared);
+  const pushActiveDot = document.getElementById('push-active-dot');
+  if (pushActiveDot) pushActiveDot.classList.toggle('hidden', !(Number(d.push_devices_count || 0) > 0));
 
   document.getElementById('hud-coins-val').textContent = gbp(u.coins_pence);
   const streakIcon = u.active_holiday ? ' ✈️' : u.day_off_active_today ? ' 🛡️' : '';
@@ -7748,12 +7752,11 @@ function openAccountModal() {
 
     <div style="border-top:1px solid var(--border);padding:12px 0;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
       <div>
-        <div style="font-weight:800;font-size:0.88rem;">📱 Phone / Browser Push Alerts</div>
+        <div style="font-weight:800;font-size:0.88rem;">📱 Phone / Browser Push Alerts (No App Needed)</div>
         <div class="muted-xs">Active devices on your account: <strong>${Number(state.data?.push_devices_count || 0)}</strong></div>
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
-        <button type="button" class="btn btn-primary btn-xs" onclick="enableNativeWebPush()">Enable Push</button>
-        <button type="button" class="btn btn-xs" onclick="sendTestNativePush()">Test</button>
+        <button type="button" class="btn btn-primary btn-xs" onclick="openNotificationsModal()">🔔 Manage Alerts</button>
       </div>
     </div>
 

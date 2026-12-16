@@ -133,15 +133,30 @@ async function sendWebPushNotification(db, subscription, payloadObj) {
   }
 }
 
-async function broadcastWebPush(db, payloadObj, { onlyUserId = null } = {}) {
+async function broadcastWebPush(db, payloadObj, { onlyUserId = null, eventKey = null } = {}) {
   const subs = onlyUserId
-    ? db.prepare('SELECT * FROM push_subscriptions WHERE user_id = ?').all(onlyUserId)
-    : db.prepare('SELECT * FROM push_subscriptions').all();
+    ? db.prepare(`
+        SELECT ps.*, u.push_prefs_json
+        FROM push_subscriptions ps
+        JOIN users u ON u.id = ps.user_id
+        WHERE ps.user_id = ?
+      `).all(onlyUserId)
+    : db.prepare(`
+        SELECT ps.*, u.push_prefs_json
+        FROM push_subscriptions ps
+        JOIN users u ON u.id = ps.user_id
+      `).all();
   if (!subs.length) return { sent: 0, failed: 0 };
 
   let sent = 0;
   let failed = 0;
   for (const sub of subs) {
+    if (eventKey && eventKey !== 'test') {
+      try {
+        const prefs = JSON.parse(sub.push_prefs_json || '{}');
+        if (prefs && prefs[eventKey] === false) continue;
+      } catch {}
+    }
     try {
       const r = await sendWebPushNotification(db, sub, payloadObj);
       if (r.ok) sent += 1;

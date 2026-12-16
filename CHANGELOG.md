@@ -14,6 +14,7 @@ All notable changes to **HouseQuest** are documented in this file.
   - **🃏 Hi-Lo Streak**: Guess Higher or Lower on consecutive cards and Cash Out anytime.
   - **🎫 Instant Scratch Cards**: `£0.50 Bronze`, `£1.00 Silver`, and `£2.00 Gold` real touch/mouse rub-to-scratch metallic foil cards.
 - **Economy Controls & Analytics**: Configurable Casino Difficulty (`Standard`, `Balanced`, `Tough`), Max Bet cap (`£5` default), Daily Wager Limit (`£25` default), Kiosk-mode protection, automatic JSON backups (`casino_history`), and a **Casino Stats** card inside **Household → 📊 Insights & Analytics**.
+- **🔔 Per-User Phone & Browser Push Notifications (`🔔 Alerts`)**: Every household member (not just Admins!) now has a top-bar & mobile-drawer **🔔 Alerts** button to enable/disable native Phone & Browser Push on their own devices, send test pushes, and choose which individual alert events they personally receive.
 - **🔒 Reverse Proxy & Public Internet Security Hardening**: Automatic `Secure` session/household cookies + `Strict-Transport-Security` when served behind `X-Forwarded-Proto: https`, HTTP security headers (`X-Content-Type-Options`, `X-Frame-Options` with optional `ALLOW_IFRAME=1`, `Referrer-Policy`, `Permissions-Policy`), bounded brute-force rate limiting on Login, Registration & Home Assistant API keys, Self-Registration defaulted OFF on new households, and an in-app **Public Internet Security Checklist** inside **Admin Studio → Accounts & Settings**.
 
 ## [1.6.0] - 2026-12-16 — Multi-Household, Chores-Only Mode & Versioning

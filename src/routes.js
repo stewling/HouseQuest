@@ -505,6 +505,22 @@ function getBootstrapData(authUser) {
     ? db.prepare(`SELECT COUNT(*) AS cnt FROM chore_submissions WHERE status = 'pending'`).get().cnt
     : db.prepare(`SELECT COUNT(*) AS cnt FROM chore_submissions WHERE user_id = ? AND status = 'pending'`).get(authUser.id).cnt;
   const pushDevicesCount = db.prepare(`SELECT COUNT(*) AS cnt FROM push_subscriptions WHERE user_id = ?`).get(authUser.id).cnt;
+  const userPushPrefs = (() => {
+    const defaults = {
+      task_due_soon: true,
+      task_completed: true,
+      pact_risk: true,
+      trade_offer: true,
+      reward_redeem: true,
+      big_pull: true,
+    };
+    try {
+      const parsed = JSON.parse(authUser.push_prefs_json || '{}');
+      return parsed && typeof parsed === 'object' ? { ...defaults, ...parsed } : defaults;
+    } catch {
+      return defaults;
+    }
+  })();
 
   const curSlug = getCurrentHouseholdSlug();
   const curHhMeta = getHouseholdBySlug(curSlug) || { slug: 'default', name: getSetting('household_name', 'HouseQuest HQ'), icon: '⚡' };
@@ -540,6 +556,7 @@ function getBootstrapData(authUser) {
     strict_mode_children: strictModeChildren,
     pending_approvals_count: pendingApprovalsCount,
     push_devices_count: pushDevicesCount,
+    push_prefs: userPushPrefs,
     mascot,
     quest_trail: questTrail,
     spotlight,
