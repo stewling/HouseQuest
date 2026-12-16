@@ -23,6 +23,16 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Clear any stale Docker credentials & pre-pull BuildKit
+        run: |
+          docker logout || true
+          rm -f ~/.docker/config.json || true
+          for i in 1 2 3; do
+            docker pull moby/buildkit:buildx-stable-1 && break
+            echo "Retry $i pulling moby/buildkit..."
+            sleep 5
+          done
+
       - name: Set up QEMU (for multi-arch builds)
         uses: docker/setup-qemu-action@v3
 
