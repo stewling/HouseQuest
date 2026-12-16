@@ -98,20 +98,20 @@ Complete decaying room chores, recurring quests, and breakable Monthly Co-Op Hou
 
 ---
 
-### 🎰 Casino (8 Games — Optional & Toggleable)
+### 🎰 Casino (7 Games — Optional & Toggleable)
 - **Run Alongside Pack Arena or Standalone**: Enable or disable the **🎰 Casino** independently per household in **Admin Studio → Accounts & Settings**.
-- **8 Server-Side Casino Games** (all RNG, decks, bomb maps, and crash points stay strictly server-side):
+- **7 Server-Side Casino Games** (all RNG, decks, and bomb maps stay strictly server-side):
   - **🃏 Blackjack (21)** — Hit, Stand, Double Down, dealer hits soft 17, 6:5 Blackjack.
-  - **🎡 Roulette** — Double-Zero (`0`/`00`) wheel with Red/Black, Odd/Even, Low/High, Dozens, and Straight `#0–36`.
+  - **🎡 Roulette** — Large animated Double-Zero (`0`/`00`) wheel with spinning ring & orbiting ivory ball (Red/Black, Odd/Even, Low/High, Dozens, and Straight `#0–36`).
   - **🎰 777 Slots** — 3-reel animated slot machine with classic multiplier payouts.
   - **💣 Mines (5×5 Grid)** — Choose `3`, `5`, `10`, or `15` bombs, reveal gems for rising multipliers, and Cash Out anytime.
-  - **🚀 Crash Rocket** — Live climbing multiplier with manual Cash Out or optional Auto Cash-Out target.
-  - **📍 Plinko Pyramid** — `8` or `12` rows × `Low / Medium / High` risk with live SVG peg board & trajectory.
+  - **📍 Plinko Pyramid** — `8` or `12` rows × `Low / Medium / High` risk with live animated bouncing ball drop, peg flashes & trajectory.
   - **🃏 Hi-Lo Card Streak** — Chain Higher/Lower guesses and Cash Out anytime.
-  - **🎫 Instant Scratch Cards** — `£0.50 Bronze`, `£1.00 Silver`, and `£2.00 Gold` interactive 6-panel match-3 foil scratch tickets.
+  - **🎫 Instant Scratch Cards** — `£0.50 Bronze`, `£1.00 Silver`, and `£2.00 Gold` interactive touch & mouse rub-to-scratch metallic foil tickets.
 - **Economy Controls**: Configurable **Casino Difficulty** (`Standard`, `Balanced`, `Tough`), **Max Bet** cap (`£5.00` default), and **Daily Wager Limit** (`£25.00` default) so chores stay front and center. Lifetime Casino stats appear in **Household → 📊 Insights & Analytics**.
 
-![Casino — Plinko Pyramid & 8 Games](docs/screenshots/38-virtual-casino.png)
+![Casino — Animated 38-Pocket Roulette Wheel & Ball](docs/screenshots/38-virtual-casino.png)
+![Casino — Touch & Mouse Metallic Foil Scratch Cards](docs/screenshots/40-scratch-card.png)
 ![Admin Studio — Independent Pack Arena & Casino Toggles](docs/screenshots/39-admin-modes-casino.png)
 
 ---

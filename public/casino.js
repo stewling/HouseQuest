@@ -1,31 +1,71 @@
 'use strict';
 
 // ============================================================================
-// HouseQuest Virtual Casino Frontend Module (All 8 House-Edged Games!)
-// Blackjack, Roulette, 3-Reel Slots, Mines, Crash, Plinko, Hi-Lo, Scratch Cards
+// HouseQuest Casino Frontend Module (7 Games)
+// Blackjack, Roulette (Animated Wheel + Ball), 3-Reel Slots, Mines,
+// Plinko (Animated Bouncing Ball), Hi-Lo, and Touch/Mouse Scratch Cards
 // ============================================================================
 
+const ROULETTE_ORDER = [
+  '0', '28', '9', '26', '30', '11', '7', '20', '32', '17', '5', '22', '34',
+  '15', '3', '24', '36', '13', '1', '00', '27', '10', '25', '29', '12', '8',
+  '19', '31', '18', '6', '21', '33', '16', '4', '23', '35', '14', '2',
+];
+const ROULETTE_REDS = new Set([
+  '1', '3', '5', '7', '9', '12', '14', '16', '18',
+  '19', '21', '23', '25', '27', '30', '32', '34', '36',
+]);
+
 const casinoState = {
-  game: 'blackjack', // blackjack | roulette | slots | mines | crash | plinko | hilo | scratch
+  game: 'blackjack', // blackjack | roulette | slots | mines | plinko | hilo | scratch
   stakePence: 50,
   data: null,
   busy: false,
-  // Per-game transient UI state
-  slots: { reels: ['7️⃣', '💎', '👑'], lastMsg: '', spinning: false },
-  roulette: { betType: 'red', betNumber: 7, wheelDeg: 0, spinning: false, lastResult: null, history: [] },
+  slots: { reels: ['7️⃣', '💎', '👑'], lastMsg: '', lastWin: false, spinning: false },
+  roulette: {
+    betType: 'red',
+    betNumber: 7,
+    wheelDeg: 0,
+    ballDeg: 0,
+    ballRadius: 94,
+    showBall: false,
+    spinning: false,
+    rafId: null,
+    lastResult: null,
+    history: [],
+  },
   blackjack: { lastFinished: null },
   mines: { mineCount: 5, lastFinished: null },
-  crash: { running: false, sessionId: null, startedAt: 0, liveMult: 1.0, autoCashout: '', rafId: null, lastResult: null },
-  plinko: { rows: 8, risk: 'medium', lastDrop: null, animating: false, ballPos: null },
+  plinko: { rows: 8, risk: 'medium', lastDrop: null, animating: false, rafId: null },
   hilo: { lastFinished: null },
-  scratch: { tierId: 'bronze', activeCard: null, revealedMask: [false, false, false, false, false, false] },
+  scratch: {
+    tierId: 'bronze',
+    cardSeq: 0,
+    activeCard: null,
+    revealedMask: [false, false, false, false, false, false],
+    pendingSyncRes: null,
+    canvasBoundSeq: 0,
+  },
 };
 
 function isCasinoEnabled() {
   return state.data?.casino_enabled !== false;
 }
 
-function playCasinoBeep(kind = 'click') {
+function stopCasinoAnimations() {
+  if (casinoState.roulette.rafId) {
+    cancelAnimationFrame(casinoState.roulette.rafId);
+    casinoState.roulette.rafId = null;
+    casinoState.roulette.spinning = false;
+  }
+  if (casinoState.plinko.rafId) {
+    cancelAnimationFrame(casinoState.plinko.rafId);
+    casinoState.plinko.rafId = null;
+    casinoState.plinko.animating = false;
+  }
+}
+
+function playCasinoBeep(kind = 'click', pitchStep = 0) {
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
@@ -54,6 +94,28 @@ function playCasinoBeep(kind = 'click') {
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
       osc.start(now);
       osc.stop(now + 0.25);
+    } else if (kind === 'plink') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(480 + pitchStep * 42, now);
+      gain.gain.setValueAtTime(0.055, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+      osc.start(now);
+      osc.stop(now + 0.06);
+    } else if (kind === 'tick') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(760 + (pitchStep % 4) * 55, now);
+      gain.gain.setValueAtTime(0.04, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.03);
+      osc.start(now);
+      osc.stop(now + 0.035);
+    } else if (kind === 'scratch') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(660, now);
+      osc.frequency.exponentialRampToValueAtTime(980, now + 0.08);
+      gain.gain.setValueAtTime(0.06, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+      osc.start(now);
+      osc.stop(now + 0.095);
     } else {
       osc.type = 'sine';
       osc.frequency.setValueAtTime(440, now);
@@ -88,9 +150,11 @@ function syncCoinsFromCasino(res) {
 }
 
 function setCasinoGame(gameId) {
-  if (casinoState.crash.rafId) {
-    cancelAnimationFrame(casinoState.crash.rafId);
-    casinoState.crash.rafId = null;
+  stopCasinoAnimations();
+  // If leaving Scratch mid-card, sync any pending balance update cleanly
+  if (casinoState.scratch.pendingSyncRes) {
+    syncCoinsFromCasino(casinoState.scratch.pendingSyncRes);
+    casinoState.scratch.pendingSyncRes = null;
   }
   casinoState.game = gameId;
   renderCurrentTab();
@@ -163,7 +227,6 @@ function renderCasinoView() {
     { id: 'roulette',  icon: '🎡', label: 'Roulette' },
     { id: 'slots',     icon: '🎰', label: 'Slots' },
     { id: 'mines',     icon: '💣', label: 'Mines' },
-    { id: 'crash',     icon: '🚀', label: 'Crash' },
     { id: 'plinko',    icon: '📍', label: 'Plinko' },
     { id: 'hilo',      icon: '🃏', label: 'Hi-Lo' },
     { id: 'scratch',   icon: '🎫', label: 'Scratch Cards' },
@@ -174,16 +237,19 @@ function renderCasinoView() {
   else if (g === 'roulette') activeGameHtml = renderCasinoRoulette();
   else if (g === 'slots') activeGameHtml = renderCasinoSlots();
   else if (g === 'mines') activeGameHtml = renderCasinoMines();
-  else if (g === 'crash') activeGameHtml = renderCasinoCrash();
   else if (g === 'plinko') activeGameHtml = renderCasinoPlinko();
   else if (g === 'hilo') activeGameHtml = renderCasinoHiLo();
   else activeGameHtml = renderCasinoScratch();
+
+  if (g === 'scratch' && casinoState.scratch.activeCard && !casinoState.scratch.revealedMask.every(Boolean)) {
+    requestAnimationFrame(() => initScratchCanvas());
+  }
 
   return `
     <div class="section-head">
       <div>
         <h1 class="section-title">🎰 Casino</h1>
-        <p class="section-sub">Try your luck across 8 classic casino games using your chore coins!</p>
+        <p class="section-sub">Try your luck across 7 classic casino games using your chore coins!</p>
       </div>
     </div>
 
@@ -346,8 +412,109 @@ async function blackjackAction(action) {
 }
 
 // ============================================================================
-// 2. ROULETTE
+// 2. ROULETTE (LARGE ANIMATED 38-POCKET WHEEL + ORBITING IVORY BALL)
 // ============================================================================
+function buildRouletteWheelSvg(wheelDeg, ballDeg, ballRadius, showBall, lastResult, spinning) {
+  const cx = 160;
+  const cy = 160;
+  const n = ROULETTE_ORDER.length;
+  const sliceDeg = 360 / n;
+  const outerR = 122;
+  const innerR = 76;
+  const textR = 109;
+
+  let slicesSvg = '';
+  for (let i = 0; i < n; i++) {
+    const label = ROULETTE_ORDER[i];
+    const fill = (label === '0' || label === '00') ? '#15803d' : ROULETTE_REDS.has(label) ? '#dc2626' : '#0f172a';
+    const midDeg = i * sliceDeg;
+    const a0 = ((midDeg - sliceDeg / 2) - 90) * (Math.PI / 180);
+    const a1 = ((midDeg + sliceDeg / 2) - 90) * (Math.PI / 180);
+    const x1 = cx + outerR * Math.cos(a0);
+    const y1 = cy + outerR * Math.sin(a0);
+    const x2 = cx + outerR * Math.cos(a1);
+    const y2 = cy + outerR * Math.sin(a1);
+    const x3 = cx + innerR * Math.cos(a1);
+    const y3 = cy + innerR * Math.sin(a1);
+    const x4 = cx + innerR * Math.cos(a0);
+    const y4 = cy + innerR * Math.sin(a0);
+
+    const d = `M ${x1.toFixed(2)} ${y1.toFixed(2)} A ${outerR} ${outerR} 0 0 1 ${x2.toFixed(2)} ${y2.toFixed(2)} L ${x3.toFixed(2)} ${y3.toFixed(2)} A ${innerR} ${innerR} 0 0 0 ${x4.toFixed(2)} ${y4.toFixed(2)} Z`;
+    const isHit = !spinning && lastResult && (
+      lastResult.pocket === label || (lastResult.pocket === '000' && label === '00')
+    );
+
+    slicesSvg += `<path d="${d}" fill="${fill}" stroke="${isHit ? '#fde047' : '#d4af37'}" stroke-width="${isHit ? '2.2' : '0.8'}" />`;
+    slicesSvg += `<text x="${cx}" y="${cy - textR}" fill="#ffffff" font-size="8.2" font-weight="800" font-family="Space Grotesk, sans-serif" text-anchor="middle" dominant-baseline="central" transform="rotate(${midDeg.toFixed(2)} ${cx} ${cy})">${label}</text>`;
+  }
+
+  // 8 brass diamond ball deflectors along the outer mahogany bowl
+  let deflectorsSvg = '';
+  for (let i = 0; i < 8; i++) {
+    const deg = i * 45 + 22.5;
+    deflectorsSvg += `<polygon points="${cx},${cy - 135} ${cx + 4},${cy - 130} ${cx},${cy - 125} ${cx - 4},${cy - 130}" fill="#f59e0b" stroke="#78350f" stroke-width="0.7" transform="rotate(${deg} ${cx} ${cy})" />`;
+  }
+
+  const hubColor = !spinning && lastResult
+    ? (lastResult.color === 'red' ? '#dc2626' : lastResult.color === 'green' ? '#15803d' : '#111827')
+    : '#1e293b';
+
+  return `
+    <svg id="roul-svg" class="roulette-svg" viewBox="0 0 320 320" aria-label="Roulette Wheel">
+      <defs>
+        <radialGradient id="roulWood" cx="50%" cy="50%" r="50%">
+          <stop offset="76%" stop-color="#451a03"/>
+          <stop offset="88%" stop-color="#78350f"/>
+          <stop offset="96%" stop-color="#92400e"/>
+          <stop offset="100%" stop-color="#290f02"/>
+        </radialGradient>
+        <radialGradient id="roulGold" cx="38%" cy="35%" r="65%">
+          <stop offset="0%" stop-color="#fef08a"/>
+          <stop offset="45%" stop-color="#d97706"/>
+          <stop offset="100%" stop-color="#78350f"/>
+        </radialGradient>
+        <radialGradient id="roulBallGrad" cx="35%" cy="30%" r="70%">
+          <stop offset="0%" stop-color="#ffffff"/>
+          <stop offset="65%" stop-color="#e2e8f0"/>
+          <stop offset="100%" stop-color="#94a3b8"/>
+        </radialGradient>
+      </defs>
+
+      <!-- Outer mahogany wooden rim & ball track -->
+      <circle cx="${cx}" cy="${cy}" r="156" fill="url(#roulWood)" stroke="#d97706" stroke-width="3.5" />
+      <circle cx="${cx}" cy="${cy}" r="141" fill="none" stroke="#b45309" stroke-width="1.5" opacity="0.75" />
+      <circle cx="${cx}" cy="${cy}" r="126" fill="#0b1320" stroke="#f59e0b" stroke-width="1.8" />
+      ${deflectorsSvg}
+
+      <!-- Spinning pocket ring & golden turret -->
+      <g id="roul-wheel-group" transform="rotate(${wheelDeg.toFixed(2)} ${cx} ${cy})">
+        ${slicesSvg}
+        <circle cx="${cx}" cy="${cy}" r="76" fill="#064e3b" stroke="#f59e0b" stroke-width="2.5" />
+        <circle cx="${cx}" cy="${cy}" r="56" fill="#052e16" stroke="#b45309" stroke-width="1.5" />
+        <!-- 4-spoke brass turret arms -->
+        <line x1="${cx - 48}" y1="${cy}" x2="${cx + 48}" y2="${cy}" stroke="url(#roulGold)" stroke-width="5" stroke-linecap="round" />
+        <line x1="${cx}" y1="${cy - 48}" x2="${cx}" y2="${cy + 48}" stroke="url(#roulGold)" stroke-width="5" stroke-linecap="round" />
+        <circle cx="${cx - 48}" cy="${cy}" r="4.5" fill="#fde047" />
+        <circle cx="${cx + 48}" cy="${cy}" r="4.5" fill="#fde047" />
+        <circle cx="${cx}" cy="${cy - 48}" r="4.5" fill="#fde047" />
+        <circle cx="${cx}" cy="${cy + 48}" r="4.5" fill="#fde047" />
+      </g>
+
+      <!-- Orbiting & dropping ivory roulette ball -->
+      <g id="roul-ball-group" transform="rotate(${ballDeg.toFixed(2)} ${cx} ${cy})" style="display:${showBall ? 'inline' : 'none'};">
+        <circle id="roul-ball-shadow" cx="${cx + 1.5}" cy="${(cy - ballRadius + 2).toFixed(1)}" r="6.5" fill="rgba(0,0,0,0.45)" />
+        <circle id="roul-ball-dot" cx="${cx}" cy="${(cy - ballRadius).toFixed(1)}" r="6.2" fill="url(#roulBallGrad)" stroke="#ffffff" stroke-width="0.8" />
+      </g>
+
+      <!-- Fixed center result hub -->
+      <circle cx="${cx}" cy="${cy}" r="31" fill="${hubColor}" stroke="#f59e0b" stroke-width="3.5" />
+      <text id="roul-hub-text" x="${cx}" y="${cy}" fill="#ffffff" font-size="${!spinning && lastResult ? '20' : '22'}" font-weight="900" font-family="Space Grotesk, sans-serif" text-anchor="middle" dominant-baseline="central">
+        ${spinning ? '•••' : lastResult ? esc(lastResult.pocket) : '🎡'}
+      </text>
+    </svg>
+  `;
+}
+
 function renderCasinoRoulette() {
   const r = casinoState.roulette;
   const bets = [
@@ -368,10 +535,10 @@ function renderCasinoRoulette() {
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
         <div>
           <h2 style="font-size:1.15rem;font-weight:800;margin:0;">🎡 Roulette</h2>
-          <div class="muted-xs">Double-Zero wheel (0 &amp; 00) • Pick a bet and spin!</div>
+          <div class="muted-xs">Double-Zero wheel (0 &amp; 00) • Pick a bet and spin the wheel!</div>
         </div>
         ${r.history.length ? `
-          <div style="display:flex;gap:4px;align-items:center;">
+          <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;">
             ${r.history.slice(0, 8).map(h => `<span class="roul-chip is-${h.color}">${esc(h.pocket)}</span>`).join('')}
           </div>
         ` : ''}
@@ -381,13 +548,7 @@ function renderCasinoRoulette() {
 
       <div class="casino-felt" style="text-align:center;">
         <div class="roulette-wheel-wrap">
-          <div class="roulette-wheel ${r.spinning ? 'is-spinning' : ''}" style="transform:rotate(${r.wheelDeg}deg);">
-            <div class="roulette-hub">
-              ${r.lastResult
-                ? `<span class="roul-big-pocket is-${r.lastResult.color}">${esc(r.lastResult.pocket)}</span>`
-                : `<span style="font-size:1.6rem;">🎡</span>`}
-            </div>
-          </div>
+          ${buildRouletteWheelSvg(r.wheelDeg, r.ballDeg, r.ballRadius, r.showBall, r.lastResult, r.spinning)}
         </div>
 
         ${r.lastResult && !r.spinning ? `
@@ -416,8 +577,8 @@ function renderCasinoRoulette() {
       </div>
 
       <div style="text-align:center;margin-top:14px;">
-        <button class="btn btn-gold" onclick="spinRoulette()" ${r.spinning ? 'disabled' : ''}>
-          ${r.spinning ? '🎡 Spinning…' : `🎡 Spin Wheel (${gbp(casinoState.stakePence)})`}
+        <button class="btn btn-gold" style="min-width:210px;" onclick="spinRoulette()" ${r.spinning ? 'disabled' : ''}>
+          ${r.spinning ? '🎡 Ball Spinning…' : `🎡 Spin Wheel (${gbp(casinoState.stakePence)})`}
         </button>
       </div>
     </div>
@@ -425,34 +586,124 @@ function renderCasinoRoulette() {
 }
 
 async function spinRoulette() {
-  if (casinoState.roulette.spinning) return;
-  casinoState.roulette.spinning = true;
-  casinoState.roulette.wheelDeg += 720 + Math.floor(Math.random() * 360);
+  const r = casinoState.roulette;
+  if (r.spinning) return;
+  r.spinning = true;
+  r.showBall = true;
   playCasinoBeep('click');
   renderCurrentTab();
+
+  let res;
   try {
-    const [res] = await Promise.all([
-      api('/api/casino/roulette/spin', {
-        method: 'POST',
-        body: JSON.stringify({
-          stake_pence: casinoState.stakePence,
-          bet_type: casinoState.roulette.betType,
-          bet_number: casinoState.roulette.betNumber,
-        }),
+    res = await api('/api/casino/roulette/spin', {
+      method: 'POST',
+      body: JSON.stringify({
+        stake_pence: casinoState.stakePence,
+        bet_type: r.betType,
+        bet_number: r.betNumber,
       }),
-      new Promise(r => setTimeout(r, 750)),
-    ]);
-    casinoState.roulette.lastResult = res;
-    casinoState.roulette.history.unshift({ pocket: res.pocket, color: res.color });
-    syncCoinsFromCasino(res);
-    playCasinoBeep(res.won ? 'win' : 'lose');
-    await fetchCasinoState();
+    });
   } catch (err) {
+    r.spinning = false;
     toast(err.message, 'error');
-  } finally {
-    casinoState.roulette.spinning = false;
     renderCurrentTab();
+    return;
   }
+
+  // Exact target pocket index on the 38-pocket American wheel
+  const lookupPocket = res.pocket === '000' ? '00' : String(res.pocket);
+  const pocketIdx = Math.max(0, ROULETTE_ORDER.indexOf(lookupPocket));
+  const sliceDeg = 360 / ROULETTE_ORDER.length;
+  const pocketLocalDeg = pocketIdx * sliceDeg;
+
+  const startWheel = r.wheelDeg % 360;
+  const endWheel = startWheel + 3 * 360 + Math.random() * 360;
+
+  // Ball orbits counter-clockwise and drops directly into the winning pocket!
+  const finalPocketWorld = endWheel + pocketLocalDeg;
+  const startBall = (r.ballDeg % 360) + 180;
+  const kTurns = Math.ceil((startBall - finalPocketWorld) / 360) + 5;
+  const endBall = finalPocketWorld + (startBall - finalPocketWorld > 0 ? 0 : 0) - kTurns * 360;
+  // Normalize so ball moves strictly counter-clockwise ~5-6 turns to land EXACTLY at finalPocketWorld (mod 360)
+  const modDiff = (((startBall - finalPocketWorld) % 360) + 360) % 360;
+  const exactEndBall = startBall - (5 * 360 + modDiff);
+
+  const duration = 3100;
+  const t0 = performance.now();
+  let lastTickStep = -1;
+
+  const easeOutCubic = t => 1 - Math.pow(1 - t, 3);
+  const easeOutQuart = t => 1 - Math.pow(1 - t, 4);
+
+  const animate = (now) => {
+    const t = Math.max(0, Math.min(1, (now - t0) / duration));
+    const wEase = easeOutCubic(t);
+    const curWheel = startWheel + (endWheel - startWheel) * wEase;
+
+    let curBall;
+    let curRadius;
+    if (t < 0.62) {
+      // Fast counter-clockwise orbit along the outer mahogany track
+      const u = t / 0.86;
+      curBall = startBall + (exactEndBall - startBall) * easeOutQuart(u);
+      curRadius = 134;
+      const tickStep = Math.floor(t * 22);
+      if (tickStep !== lastTickStep && tickStep % 2 === 0) {
+        lastTickStep = tickStep;
+        playCasinoBeep('tick', tickStep);
+      }
+    } else if (t < 0.86) {
+      // Ball drops inward past the brass deflectors with a realistic bounce
+      const dropU = (t - 0.62) / 0.24;
+      const u = t / 0.86;
+      const freeBall = startBall + (exactEndBall - startBall) * easeOutQuart(u);
+      const lockedPocketAngle = curWheel + pocketLocalDeg;
+      // Smoothly blend angle onto the exact pocket during drop
+      const normDiff = ((((lockedPocketAngle - freeBall) % 360) + 540) % 360) - 180;
+      curBall = freeBall + normDiff * Math.pow(dropU, 2.2);
+      const bounce = Math.abs(Math.sin(dropU * Math.PI * 2.5)) * (1 - dropU) * 11;
+      curRadius = 134 - (134 - 92) * dropU + bounce;
+      const tickStep = Math.floor(dropU * 6) + 100;
+      if (tickStep !== lastTickStep) {
+        lastTickStep = tickStep;
+        playCasinoBeep('tick', tickStep);
+      }
+    } else {
+      // Settled inside the winning pocket, riding smoothly with the wheel to a stop
+      curBall = curWheel + pocketLocalDeg;
+      curRadius = 92;
+    }
+
+    r.wheelDeg = curWheel;
+    r.ballDeg = curBall;
+    r.ballRadius = curRadius;
+
+    const wEl = document.getElementById('roul-wheel-group');
+    const bGrp = document.getElementById('roul-ball-group');
+    const bDot = document.getElementById('roul-ball-dot');
+    const bShd = document.getElementById('roul-ball-shadow');
+    if (wEl) wEl.setAttribute('transform', `rotate(${curWheel.toFixed(2)} 160 160)`);
+    if (bGrp) {
+      bGrp.style.display = 'inline';
+      bGrp.setAttribute('transform', `rotate(${curBall.toFixed(2)} 160 160)`);
+    }
+    if (bDot) bDot.setAttribute('cy', (160 - curRadius).toFixed(1));
+    if (bShd) bShd.setAttribute('cy', (160 - curRadius + 2).toFixed(1));
+
+    if (t < 1) {
+      r.rafId = requestAnimationFrame(animate);
+    } else {
+      r.rafId = null;
+      r.spinning = false;
+      r.lastResult = res;
+      r.history.unshift({ pocket: res.pocket, color: res.color });
+      syncCoinsFromCasino(res);
+      playCasinoBeep(res.won ? 'win' : 'lose');
+      fetchCasinoState().then(() => renderCurrentTab());
+    }
+  };
+
+  r.rafId = requestAnimationFrame(animate);
 }
 
 // ============================================================================
@@ -652,193 +903,60 @@ async function cashoutMines() {
 }
 
 // ============================================================================
-// 5. CRASH (MULTIPLIER ROCKET)
+// 5. PLINKO (ANIMATED BALL DROP WITH PARABOLIC PEG BOUNCES & PEG FLASHES)
 // ============================================================================
-function renderCasinoCrash() {
-  const c = casinoState.crash;
-  return `
-    <div class="card casino-table-card">
-      <div style="margin-bottom:10px;">
-        <h2 style="font-size:1.15rem;font-weight:800;margin:0;">🚀 Crash Rocket</h2>
-        <div class="muted-xs">Watch the multiplier climb and smash Cash Out before the rocket explodes!</div>
-      </div>
-
-      ${renderStakeBarHtml(c.running)}
-
-      <div class="casino-felt" style="text-align:center;padding:24px 16px;">
-        <div id="crash-mult-display" class="crash-mult-display ${c.running ? 'is-climbing' : c.lastResult ? (c.lastResult.won ? 'is-win' : 'is-crashed') : ''}">
-          ${c.running ? `${c.liveMult.toFixed(2)}×` : c.lastResult ? `${Number(c.lastResult.crash_point || 1).toFixed(2)}×` : '1.00×'}
-        </div>
-        <div class="muted-xs" style="margin-top:4px;">
-          ${c.running
-            ? `🚀 Rocket climbing… Cash out value: <strong id="crash-live-val" class="mono text-gold">${gbp(Math.round(casinoState.stakePence * c.liveMult))}</strong>`
-            : c.lastResult
-            ? (c.lastResult.won
-                ? `🎉 Cashed out at <strong>${c.lastResult.cash_mult || c.lastResult.target_mult}×</strong> for <strong class="mono text-gold">${gbp(c.lastResult.payout_pence)}</strong>! (Rocket crashed at ${c.lastResult.crash_point}×)`
-                : `💥 CRASHED at <strong>${c.lastResult.crash_point}×</strong>! (-${gbp(c.lastResult.stake_pence)}).`)
-            : 'Optionally set an Auto Cash-Out target (e.g. 2.00×) or fly manually!'}
-        </div>
-
-        <div style="display:flex;justify-content:center;align-items:center;gap:8px;margin-top:14px;flex-wrap:wrap;">
-          <label class="muted-xs" style="font-weight:700;">Auto Cash-Out (optional):</label>
-          <input type="number" step="0.1" min="1.1" max="20" placeholder="Manual" value="${esc(c.autoCashout)}"
-                 style="width:110px;text-align:center;" ${c.running ? 'disabled' : ''}
-                 oninput="casinoState.crash.autoCashout=this.value" />
-        </div>
-      </div>
-
-      <div style="display:flex;justify-content:center;gap:10px;margin-top:14px;">
-        ${c.running ? `
-          <button class="btn btn-green" style="min-width:210px;font-size:1.05rem;" onclick="cashoutCrashLive(false)">
-            💰 CASH OUT NOW
-          </button>
-        ` : `
-          <button class="btn btn-gold" style="min-width:210px;font-size:1rem;" onclick="startCrashFlight()" ${casinoState.busy ? 'disabled' : ''}>
-            🚀 Launch Rocket (${gbp(casinoState.stakePence)})
-          </button>
-        `}
-      </div>
-    </div>
-  `;
+function getPlinkoGeometry(rows) {
+  const w = 380;
+  const h = rows === 12 ? 290 : 225;
+  const topY = 26;
+  const bottomY = h - 18;
+  const rowGap = (bottomY - topY) / rows;
+  const colGap = (w - 44) / (rows + 2);
+  return { w, h, topY, bottomY, rowGap, colGap };
 }
 
-async function startCrashFlight() {
-  if (casinoState.busy || casinoState.crash.running) return;
-  casinoState.busy = true;
-  casinoState.crash.lastResult = null;
-  playCasinoBeep('click');
-  try {
-    const autoVal = Number(casinoState.crash.autoCashout);
-    const res = await api('/api/casino/crash/start', {
-      method: 'POST',
-      body: JSON.stringify({
-        stake_pence: casinoState.stakePence,
-        auto_cashout: autoVal >= 1.1 ? autoVal : null,
-      }),
-    });
-    syncCoinsFromCasino(res);
-
-    if (res.instant_resolved) {
-      // Animate smoothly up to min(crash_point, target) then show exact result
-      casinoState.crash.running = true;
-      casinoState.crash.liveMult = 1.0;
-      renderCurrentTab();
-      const targetShow = Math.min(Number(res.crash_point) || 1, Number(res.target_mult) || Number(res.crash_point) || 1);
-      const startTs = performance.now();
-      const tick = (now) => {
-        const sec = (now - startTs) / 1000;
-        const m = Number(Math.exp(sec * 0.25).toFixed(2));
-        const el = document.getElementById('crash-mult-display');
-        if (m >= targetShow) {
-          casinoState.crash.running = false;
-          casinoState.crash.lastResult = res;
-          playCasinoBeep(res.won ? 'win' : 'lose');
-          fetchCasinoState().then(() => renderCurrentTab());
-          return;
-        }
-        if (el) el.textContent = `${m.toFixed(2)}×`;
-        casinoState.crash.rafId = requestAnimationFrame(tick);
-      };
-      casinoState.crash.rafId = requestAnimationFrame(tick);
-      return;
-    }
-
-    // Manual live flight!
-    casinoState.crash.running = true;
-    casinoState.crash.sessionId = res.session_id;
-    casinoState.crash.startedAt = Date.now();
-    casinoState.crash.liveMult = 1.0;
-    renderCurrentTab();
-
-    const tickLive = () => {
-      if (!casinoState.crash.running) return;
-      const sec = (Date.now() - casinoState.crash.startedAt) / 1000;
-      const m = Number(Math.exp(sec * 0.14).toFixed(2));
-      casinoState.crash.liveMult = m;
-      const el = document.getElementById('crash-mult-display');
-      const valEl = document.getElementById('crash-live-val');
-      if (el) el.textContent = `${m.toFixed(2)}×`;
-      if (valEl) valEl.textContent = gbp(Math.round(casinoState.stakePence * m));
-      if (m >= 25) {
-        cashoutCrashLive(false);
-        return;
-      }
-      casinoState.crash.rafId = requestAnimationFrame(tickLive);
-    };
-    casinoState.crash.rafId = requestAnimationFrame(tickLive);
-  } catch (err) {
-    toast(err.message, 'error');
-  } finally {
-    casinoState.busy = false;
-  }
+function getPlinkoPegPos(rows, r, c) {
+  const { w, topY, rowGap, colGap } = getPlinkoGeometry(rows);
+  const count = r + 3;
+  const rowWidth = (count - 1) * colGap;
+  const startX = (w - rowWidth) / 2;
+  return {
+    x: startX + c * colGap,
+    y: topY + r * rowGap,
+  };
 }
 
-async function cashoutCrashLive(busted = false) {
-  if (!casinoState.crash.running) return;
-  casinoState.crash.running = false;
-  if (casinoState.crash.rafId) {
-    cancelAnimationFrame(casinoState.crash.rafId);
-    casinoState.crash.rafId = null;
-  }
-  try {
-    const res = await api('/api/casino/crash/cashout', {
-      method: 'POST',
-      body: JSON.stringify({ client_mult: casinoState.crash.liveMult, busted }),
-    });
-    casinoState.crash.lastResult = res;
-    syncCoinsFromCasino(res);
-    playCasinoBeep(res.won ? 'win' : 'lose');
-    await fetchCasinoState();
-  } catch (err) {
-    toast(err.message, 'error');
-  } finally {
-    renderCurrentTab();
-  }
-}
-
-// ============================================================================
-// 6. PLINKO
-// ============================================================================
 function renderCasinoPlinko() {
   const p = casinoState.plinko;
   const rows = p.rows;
   const last = p.lastDrop;
+  const { w, h, topY, bottomY, colGap } = getPlinkoGeometry(rows);
 
-  // Build crisp SVG peg board + trajectory line for the last drop!
-  const w = 360;
-  const h = rows === 12 ? 270 : 210;
-  const topY = 20;
-  const rowGap = (h - 52) / rows;
-  const colGap = (w - 50) / (rows + 2);
   let pegsSvg = '';
   for (let r = 0; r < rows; r++) {
     const count = r + 3;
-    const rowWidth = (count - 1) * colGap;
-    const startX = (w - rowWidth) / 2;
-    const y = topY + r * rowGap;
     for (let c = 0; c < count; c++) {
-      pegsSvg += `<circle cx="${(startX + c * colGap).toFixed(1)}" cy="${y.toFixed(1)}" r="3.2" fill="#94a3b8" />`;
+      const pos = getPlinkoPegPos(rows, r, c);
+      pegsSvg += `<circle id="plinko-peg-${r}-${c}" class="plinko-peg" cx="${pos.x.toFixed(1)}" cy="${pos.y.toFixed(1)}" r="3.6" fill="#cbd5e1" />`;
     }
   }
 
-  let pathSvg = '';
-  if (last && last.rows === rows && Array.isArray(last.path)) {
+  let staticTrail = '';
+  let staticBall = '';
+  if (!p.animating && last && last.rows === rows && Array.isArray(last.path)) {
     let rights = 0;
-    const pts = [`${(w / 2).toFixed(1)},${(topY - 10).toFixed(1)}`];
+    const pts = [`${(w / 2).toFixed(1)},${(topY - 14).toFixed(1)}`];
     for (let r = 0; r < rows; r++) {
+      const peg = getPlinkoPegPos(rows, r, rights + 1);
+      pts.push(`${peg.x.toFixed(1)},${(peg.y - 6).toFixed(1)}`);
       rights += last.path[r];
-      const count = r + 3;
-      const rowWidth = (count - 1) * colGap;
-      const startX = (w - rowWidth) / 2;
-      const x = startX + (rights + 0.5) * colGap;
-      const y = topY + (r + 0.6) * rowGap;
-      pts.push(`${x.toFixed(1)},${y.toFixed(1)}`);
     }
-    const lastPt = pts[pts.length - 1].split(',');
-    pathSvg = `
-      <polyline points="${pts.join(' ')}" fill="none" stroke="#f59e0b" stroke-width="2.5" stroke-dasharray="4 3" opacity="0.85" />
-      <circle cx="${lastPt[0]}" cy="${lastPt[1]}" r="6.5" fill="#facc15" stroke="#ffffff" stroke-width="2" />
-    `;
+    const endX = w / 2 + (rights - rows / 2) * colGap;
+    pts.push(`${endX.toFixed(1)},${bottomY.toFixed(1)}`);
+    staticTrail = pts.join(' ');
+    staticBall = `<circle id="plinko-live-ball" cx="${endX.toFixed(1)}" cy="${bottomY.toFixed(1)}" r="7" fill="#facc15" stroke="#ffffff" stroke-width="2" />`;
+  } else {
+    staticBall = `<circle id="plinko-live-ball" cx="${(w / 2).toFixed(1)}" cy="${(topY - 14).toFixed(1)}" r="7" fill="#facc15" stroke="#ffffff" stroke-width="2" style="display:${p.animating ? 'inline' : 'none'};" />`;
   }
 
   const buckets = last && last.rows === rows && last.risk === p.risk
@@ -856,29 +974,30 @@ function renderCasinoPlinko() {
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
         <div>
           <h2 style="font-size:1.15rem;font-weight:800;margin:0;">📍 Plinko Pyramid</h2>
-          <div class="muted-xs">Drop chips down the peg board — center pockets lose, outer corners pay huge!</div>
+          <div class="muted-xs">Drop chips down the peg board — watch them bounce into the outer multipliers!</div>
         </div>
         <div style="display:flex;gap:5px;flex-wrap:wrap;">
-          ${[8, 12].map(r => `<button class="btn btn-xs ${p.rows === r ? 'btn-primary' : ''}" onclick="casinoState.plinko.rows=${r};casinoState.plinko.lastDrop=null;renderCurrentTab();">${r} Rows</button>`).join('')}
-          ${['low', 'medium', 'high'].map(rk => `<button class="btn btn-xs ${p.risk === rk ? 'btn-gold' : ''}" onclick="casinoState.plinko.risk='${rk}';casinoState.plinko.lastDrop=null;renderCurrentTab();">${rk.toUpperCase()}</button>`).join('')}
+          ${[8, 12].map(r => `<button class="btn btn-xs ${p.rows === r ? 'btn-primary' : ''}" onclick="if(!casinoState.plinko.animating){casinoState.plinko.rows=${r};casinoState.plinko.lastDrop=null;renderCurrentTab();}" ${p.animating ? 'disabled' : ''}>${r} Rows</button>`).join('')}
+          ${['low', 'medium', 'high'].map(rk => `<button class="btn btn-xs ${p.risk === rk ? 'btn-gold' : ''}" onclick="if(!casinoState.plinko.animating){casinoState.plinko.risk='${rk}';casinoState.plinko.lastDrop=null;renderCurrentTab();}" ${p.animating ? 'disabled' : ''}>${rk.toUpperCase()}</button>`).join('')}
         </div>
       </div>
 
       ${renderStakeBarHtml(p.animating)}
 
       <div class="casino-felt" style="text-align:center;">
-        <svg viewBox="0 0 ${w} ${h}" style="width:100%;max-width:420px;display:block;margin:0 auto;">
+        <svg viewBox="0 0 ${w} ${h}" style="width:100%;max-width:440px;display:block;margin:0 auto;">
+          <polyline id="plinko-live-trail" points="${staticTrail}" fill="none" stroke="#f59e0b" stroke-width="2.5" stroke-dasharray="4 3" opacity="0.8" />
           ${pegsSvg}
-          ${pathSvg}
+          ${staticBall}
         </svg>
         <div class="plinko-buckets" style="grid-template-columns:repeat(${buckets.length}, minmax(0, 1fr));">
           ${buckets.map((m, idx) => {
-            const isHit = last && last.rows === rows && last.slot_index === idx;
+            const isHit = !p.animating && last && last.rows === rows && last.slot_index === idx;
             const cls = m >= 5 ? 'b-jackpot' : m >= 1.1 ? 'b-win' : 'b-low';
-            return `<div class="plinko-bucket ${cls} ${isHit ? 'is-hit' : ''}">${m}×</div>`;
+            return `<div id="plinko-bucket-${idx}" class="plinko-bucket ${cls} ${isHit ? 'is-hit' : ''}">${m}×</div>`;
           }).join('')}
         </div>
-        ${last ? `
+        ${!p.animating && last ? `
           <div class="casino-result-banner ${last.payout_pence >= last.stake_pence ? 'is-win' : 'is-lose'}" style="margin-top:10px;">
             Landed <strong>${last.mult}×</strong> — Payout: <strong class="mono">${gbp(last.payout_pence)}</strong>
           </div>
@@ -887,7 +1006,7 @@ function renderCasinoPlinko() {
 
       <div style="text-align:center;margin-top:14px;">
         <button class="btn btn-gold" style="min-width:200px;" onclick="dropPlinkoChip()" ${p.animating ? 'disabled' : ''}>
-          📍 Drop Chip (${gbp(casinoState.stakePence)})
+          ${p.animating ? '📍 Dropping…' : `📍 Drop Chip (${gbp(casinoState.stakePence)})`}
         </button>
       </div>
     </div>
@@ -895,28 +1014,109 @@ function renderCasinoPlinko() {
 }
 
 async function dropPlinkoChip() {
-  if (casinoState.plinko.animating) return;
-  casinoState.plinko.animating = true;
+  const p = casinoState.plinko;
+  if (p.animating) return;
+  p.animating = true;
+  p.lastDrop = null;
   playCasinoBeep('click');
+  renderCurrentTab();
+
+  let res;
   try {
-    const res = await api('/api/casino/plinko/drop', {
+    res = await api('/api/casino/plinko/drop', {
       method: 'POST',
-      body: JSON.stringify({ stake_pence: casinoState.stakePence, rows: casinoState.plinko.rows, risk: casinoState.plinko.risk }),
+      body: JSON.stringify({ stake_pence: casinoState.stakePence, rows: p.rows, risk: p.risk }),
     });
-    casinoState.plinko.lastDrop = res;
-    syncCoinsFromCasino(res);
-    playCasinoBeep(res.payout_pence >= res.stake_pence ? 'win' : 'lose');
-    await fetchCasinoState();
   } catch (err) {
+    p.animating = false;
     toast(err.message, 'error');
-  } finally {
-    casinoState.plinko.animating = false;
     renderCurrentTab();
+    return;
   }
+
+  const rows = res.rows;
+  const { w, topY, bottomY, colGap } = getPlinkoGeometry(rows);
+
+  // Build exact peg-to-peg bounce waypoints
+  const waypoints = [{ x: w / 2, y: topY - 16, peg: null }];
+  let rights = 0;
+  for (let r = 0; r < rows; r++) {
+    const c = rights + 1;
+    const pegPos = getPlinkoPegPos(rows, r, c);
+    waypoints.push({ x: pegPos.x, y: pegPos.y - 6.5, peg: { r, c } });
+    rights += res.path[r];
+  }
+  const endX = w / 2 + (rights - rows / 2) * colGap;
+  waypoints.push({ x: endX, y: bottomY, peg: null });
+
+  const segDuration = rows === 12 ? 135 : 155; // ms per bounce
+  const totalSegments = waypoints.length - 1;
+  const totalDuration = totalSegments * segDuration;
+  const t0 = performance.now();
+  let lastFlashedSeg = -1;
+  const trailPts = [`${waypoints[0].x.toFixed(1)},${waypoints[0].y.toFixed(1)}`];
+
+  const animate = (now) => {
+    const elapsed = Math.max(0, now - t0);
+    const segIdx = Math.max(0, Math.min(totalSegments - 1, Math.floor(elapsed / segDuration)));
+    const u = Math.max(0, Math.min(1, (elapsed - segIdx * segDuration) / segDuration));
+
+    const a = waypoints[segIdx];
+    const b = waypoints[segIdx + 1];
+
+    // Flash the peg when we bounce off it
+    if (segIdx !== lastFlashedSeg) {
+      lastFlashedSeg = segIdx;
+      if (a.peg) {
+        playCasinoBeep('plink', a.peg.r);
+        trailPts.push(`${a.x.toFixed(1)},${a.y.toFixed(1)}`);
+        const pegEl = document.getElementById(`plinko-peg-${a.peg.r}-${a.peg.c}`);
+        if (pegEl) {
+          pegEl.setAttribute('fill', '#facc15');
+          pegEl.setAttribute('r', '5.8');
+          setTimeout(() => {
+            if (pegEl) {
+              pegEl.setAttribute('fill', '#cbd5e1');
+              pegEl.setAttribute('r', '3.6');
+            }
+          }, 220);
+        }
+      }
+    }
+
+    // Parabolic bounce arc: small upward pop off each peg, then smooth gravity fall
+    const arcHeight = segIdx === 0 ? 0 : 12;
+    const bx = a.x + (b.x - a.x) * u;
+    const by = a.y + (b.y - a.y) * (u * u) - Math.sin(u * Math.PI) * arcHeight;
+
+    const ballEl = document.getElementById('plinko-live-ball');
+    const trailEl = document.getElementById('plinko-live-trail');
+    if (ballEl) {
+      ballEl.style.display = 'inline';
+      ballEl.setAttribute('cx', bx.toFixed(1));
+      ballEl.setAttribute('cy', by.toFixed(1));
+    }
+    if (trailEl) {
+      trailEl.setAttribute('points', [...trailPts, `${bx.toFixed(1)},${by.toFixed(1)}`].join(' '));
+    }
+
+    if (elapsed < totalDuration) {
+      p.rafId = requestAnimationFrame(animate);
+    } else {
+      p.rafId = null;
+      p.animating = false;
+      p.lastDrop = res;
+      syncCoinsFromCasino(res);
+      playCasinoBeep(res.payout_pence >= res.stake_pence ? 'win' : 'lose');
+      fetchCasinoState().then(() => renderCurrentTab());
+    }
+  };
+
+  p.rafId = requestAnimationFrame(animate);
 }
 
 // ============================================================================
-// 7. HI-LO STREAK
+// 6. HI-LO STREAK
 // ============================================================================
 function renderCasinoHiLo() {
   const active = casinoState.data?.active_sessions?.hilo;
@@ -1045,7 +1245,7 @@ async function cashoutHiLo() {
 }
 
 // ============================================================================
-// 8. INSTANT SCRATCH CARDS
+// 7. INSTANT SCRATCH CARDS (REAL TOUCH & MOUSE RUB-TO-SCRATCH FOIL CANVAS)
 // ============================================================================
 function renderCasinoScratch() {
   const sc = casinoState.scratch;
@@ -1055,7 +1255,8 @@ function renderCasinoScratch() {
     { id: 'gold',   name: 'Gold Ticket',   price_pence: 200, icon: '🥇' },
   ];
   const card = sc.activeCard;
-  const allRevealed = card && sc.revealedMask.every(Boolean);
+  const revealedCount = sc.revealedMask.filter(Boolean).length;
+  const allRevealed = Boolean(card) && revealedCount === 6;
 
   return `
     <div class="card casino-table-card">
@@ -1075,21 +1276,27 @@ function renderCasinoScratch() {
 
       <div class="casino-felt" style="text-align:center;">
         ${card ? `
-          <div style="font-weight:800;margin-bottom:10px;">${card.tier.icon} ${esc(card.tier.name)} — Tap or swipe panels to scratch!</div>
-          <div class="scratch-grid">
-            ${card.panels.map((sym, idx) => {
-              const rev = sc.revealedMask[idx];
-              const isWinSym = allRevealed && card.win_symbol === sym;
-              return `
-                <button type="button"
-                        class="scratch-panel ${rev ? 'is-scratched' : ''} ${isWinSym ? 'is-match' : ''}"
-                        onclick="scratchPanel(${idx})"
-                        onpointerenter="if(event.buttons===1) scratchPanel(${idx})">
-                  ${rev ? `<span>${sym}</span>` : `<span class="scratch-foil">✨ SCRATCH</span>`}
-                </button>
-              `;
-            }).join('')}
+          <div style="font-weight:800;margin-bottom:8px;">
+            ${card.tier.icon} ${esc(card.tier.name)}
+            <span id="scratch-progress-label" class="muted-xs" style="font-weight:600;margin-left:6px;">
+              ${allRevealed ? 'All panels scratched!' : `Hold &amp; rub to scratch (${revealedCount}/6)`}
+            </span>
           </div>
+
+          <div class="scratch-ticket-shell tier-${esc(card.tier.id)}" data-card-seq="${sc.cardSeq}">
+            <div class="scratch-grid">
+              ${card.panels.map((sym, idx) => {
+                const isWinSym = allRevealed && card.win_symbol === sym;
+                return `
+                  <div class="scratch-cell ${isWinSym ? 'is-match' : ''}">
+                    <span>${sym}</span>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+            ${!allRevealed ? `<canvas id="hq-scratch-canvas" class="scratch-foil-canvas" width="340" height="230"></canvas>` : ''}
+          </div>
+
           ${allRevealed ? `
             <div class="casino-result-banner ${card.payout_pence > 0 ? 'is-win' : 'is-lose'}" style="margin-top:12px;">
               ${card.payout_pence > 0
@@ -1104,33 +1311,241 @@ function renderCasinoScratch() {
         ` : `
           <div style="padding:24px 10px;">
             <div style="font-size:2.4rem;margin-bottom:6px;">🎫</div>
-            <div style="font-weight:800;">Pick a Bronze, Silver, or Gold Scratch Card below!</div>
+            <div style="font-weight:800;">Pick a Bronze, Silver, or Gold Ticket and scratch off the metallic foil!</div>
           </div>
         `}
       </div>
 
       <div style="text-align:center;margin-top:14px;">
         <button class="btn btn-gold" onclick="buyScratchCard()" ${casinoState.busy ? 'disabled' : ''}>
-          🎫 Buy &amp; Scratch ${esc((tiers.find(t => t.id === sc.tierId) || tiers[0]).name)} (${gbp((tiers.find(t => t.id === sc.tierId) || tiers[0]).price_pence)})
+          🎫 Buy New ${esc((tiers.find(t => t.id === sc.tierId) || tiers[0]).name)} (${gbp((tiers.find(t => t.id === sc.tierId) || tiers[0]).price_pence)})
         </button>
       </div>
     </div>
   `;
 }
 
+function paintScratchFoil(canvas, tierId, revealedMask) {
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.clearRect(0, 0, w, h);
+
+  // Rich brushed metallic foil gradient matched to Bronze / Silver / Gold
+  const grad = ctx.createLinearGradient(0, 0, w, h);
+  if (tierId === 'gold') {
+    grad.addColorStop(0, '#f59e0b');
+    grad.addColorStop(0.32, '#fef08a');
+    grad.addColorStop(0.55, '#d97706');
+    grad.addColorStop(0.8, '#fde047');
+    grad.addColorStop(1, '#b45309');
+  } else if (tierId === 'bronze') {
+    grad.addColorStop(0, '#b45309');
+    grad.addColorStop(0.35, '#fdba74');
+    grad.addColorStop(0.6, '#9a3412');
+    grad.addColorStop(0.85, '#fb923c');
+    grad.addColorStop(1, '#7c2d12');
+  } else {
+    grad.addColorStop(0, '#94a3b8');
+    grad.addColorStop(0.32, '#f1f5f9');
+    grad.addColorStop(0.55, '#64748b');
+    grad.addColorStop(0.8, '#e2e8f0');
+    grad.addColorStop(1, '#475569');
+  }
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Diagonal metallic sheen bands
+  ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+  ctx.lineWidth = 6;
+  for (let x = -h; x < w + h; x += 26) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x + h, h);
+    ctx.stroke();
+  }
+
+  // Subtle 3x2 panel borders & stamped prompt text
+  const cellW = w / 3;
+  const cellH = h / 2;
+  ctx.strokeStyle = 'rgba(15,23,42,0.22)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(cellW, 0); ctx.lineTo(cellW, h);
+  ctx.moveTo(cellW * 2, 0); ctx.lineTo(cellW * 2, h);
+  ctx.moveTo(0, cellH); ctx.lineTo(w, cellH);
+  ctx.stroke();
+
+  ctx.fillStyle = 'rgba(15,23,42,0.58)';
+  ctx.font = '800 11px "Space Grotesk", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (let r = 0; r < 2; r++) {
+    for (let c = 0; c < 3; c++) {
+      const idx = r * 3 + c;
+      if (revealedMask[idx]) {
+        ctx.clearRect(c * cellW, r * cellH, cellW, cellH);
+      } else {
+        ctx.fillText('✨ SCRATCH', c * cellW + cellW / 2, r * cellH + cellH / 2);
+      }
+    }
+  }
+}
+
+function initScratchCanvas() {
+  const sc = casinoState.scratch;
+  const canvas = document.getElementById('hq-scratch-canvas');
+  if (!canvas || !sc.activeCard) return;
+  if (canvas.dataset.boundSeq === String(sc.cardSeq)) return;
+  canvas.dataset.boundSeq = String(sc.cardSeq);
+
+  paintScratchFoil(canvas, sc.activeCard.tier.id, sc.revealedMask);
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+  let scratching = false;
+  let lastPt = null;
+  let lastCheckAt = 0;
+
+  const toLocal = (ev) => {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: ((ev.clientX - rect.left) / Math.max(1, rect.width)) * canvas.width,
+      y: ((ev.clientY - rect.top) / Math.max(1, rect.height)) * canvas.height,
+    };
+  };
+
+  const eraseStroke = (from, to) => {
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 42;
+    ctx.beginPath();
+    ctx.moveTo(from.x, from.y);
+    ctx.lineTo(to.x, to.y);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(to.x, to.y, 21, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  };
+
+  const evaluateCells = (force = false) => {
+    const now = performance.now();
+    if (!force && now - lastCheckAt < 90) return;
+    lastCheckAt = now;
+
+    const w = canvas.width;
+    const h = canvas.height;
+    const cellW = Math.floor(w / 3);
+    const cellH = Math.floor(h / 2);
+    const imgData = ctx.getImageData(0, 0, w, h).data;
+
+    let newlyRevealed = false;
+    for (let r = 0; r < 2; r++) {
+      for (let c = 0; c < 3; c++) {
+        const idx = r * 3 + c;
+        if (sc.revealedMask[idx]) continue;
+        let cleared = 0;
+        let total = 0;
+        const x0 = c * cellW + 4;
+        const x1 = (c + 1) * cellW - 4;
+        const y0 = r * cellH + 4;
+        const y1 = (r + 1) * cellH - 4;
+        for (let y = y0; y < y1; y += 4) {
+          for (let x = x0; x < x1; x += 4) {
+            total++;
+            if (imgData[(y * w + x) * 4 + 3] < 80) cleared++;
+          }
+        }
+        if (total > 0 && cleared / total >= 0.48) {
+          sc.revealedMask[idx] = true;
+          newlyRevealed = true;
+          ctx.clearRect(c * cellW, r * cellH, cellW + 2, cellH + 2);
+        }
+      }
+    }
+
+    if (newlyRevealed) {
+      const cnt = sc.revealedMask.filter(Boolean).length;
+      const lbl = document.getElementById('scratch-progress-label');
+      if (lbl) lbl.textContent = cnt === 6 ? 'All panels scratched!' : `Hold & rub to scratch (${cnt}/6)`;
+      if (cnt === 6) {
+        finishScratchReveal();
+      } else {
+        playCasinoBeep('scratch');
+      }
+    }
+  };
+
+  canvas.addEventListener('pointerdown', (ev) => {
+    ev.preventDefault();
+    scratching = true;
+    try { canvas.setPointerCapture(ev.pointerId); } catch {}
+    const pt = toLocal(ev);
+    lastPt = pt;
+    eraseStroke(pt, pt);
+    evaluateCells(false);
+  });
+
+  canvas.addEventListener('pointermove', (ev) => {
+    if (!scratching) return;
+    ev.preventDefault();
+    const pt = toLocal(ev);
+    eraseStroke(lastPt || pt, pt);
+    lastPt = pt;
+    evaluateCells(false);
+  });
+
+  const endScratch = () => {
+    if (!scratching) return;
+    scratching = false;
+    lastPt = null;
+    evaluateCells(true);
+  };
+
+  canvas.addEventListener('pointerup', endScratch);
+  canvas.addEventListener('pointercancel', endScratch);
+}
+
+function finishScratchReveal() {
+  const sc = casinoState.scratch;
+  sc.revealedMask = [true, true, true, true, true, true];
+  if (sc.pendingSyncRes) {
+    syncCoinsFromCasino(sc.pendingSyncRes);
+    sc.pendingSyncRes = null;
+  }
+  if (sc.activeCard) {
+    playCasinoBeep(sc.activeCard.payout_pence > 0 ? 'win' : 'lose');
+  }
+  fetchCasinoState().then(() => renderCurrentTab());
+}
+
 async function buyScratchCard() {
   if (casinoState.busy) return;
   casinoState.busy = true;
+  if (casinoState.scratch.pendingSyncRes) {
+    syncCoinsFromCasino(casinoState.scratch.pendingSyncRes);
+    casinoState.scratch.pendingSyncRes = null;
+  }
   playCasinoBeep('click');
   try {
     const res = await api('/api/casino/scratch/buy', {
       method: 'POST',
       body: JSON.stringify({ tier_id: casinoState.scratch.tierId }),
     });
+    // Deduct ticket price immediately in HUD, hold payout reveal until scratched!
+    if (state.data?.active_user && res.tier?.price_pence) {
+      const prePayoutCoins = Math.max(0, Number(res.coins_pence || 0) - Number(res.payout_pence || 0));
+      state.data.active_user.coins_pence = prePayoutCoins;
+      const el = document.getElementById('hud-coins-val');
+      if (el) el.textContent = gbp(prePayoutCoins);
+    }
+    casinoState.scratch.cardSeq += 1;
     casinoState.scratch.activeCard = res;
     casinoState.scratch.revealedMask = [false, false, false, false, false, false];
-    syncCoinsFromCasino(res);
-    await fetchCasinoState();
+    casinoState.scratch.pendingSyncRes = res;
   } catch (err) {
     toast(err.message, 'error');
   } finally {
@@ -1139,23 +1554,9 @@ async function buyScratchCard() {
   }
 }
 
-function scratchPanel(idx) {
-  const sc = casinoState.scratch;
-  if (!sc.activeCard || sc.revealedMask[idx]) return;
-  sc.revealedMask[idx] = true;
-  playCasinoBeep('click');
-  if (sc.revealedMask.every(Boolean)) {
-    playCasinoBeep(sc.activeCard.payout_pence > 0 ? 'win' : 'lose');
-  }
-  renderCurrentTab();
-}
-
 function revealAllScratchPanels() {
-  const sc = casinoState.scratch;
-  if (!sc.activeCard) return;
-  sc.revealedMask = [true, true, true, true, true, true];
-  playCasinoBeep(sc.activeCard.payout_pence > 0 ? 'win' : 'lose');
-  renderCurrentTab();
+  if (!casinoState.scratch.activeCard) return;
+  finishScratchReveal();
 }
 
 // ============================================================================

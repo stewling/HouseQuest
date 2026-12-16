@@ -405,19 +405,7 @@ function calcMinesMultiplier(mineCount, safeRevealed, cfg) {
 }
 
 // ============================================================================
-// GAME 7: CRASH (Pre-rolled Server Crash Point with House Edge)
-// ============================================================================
-function rollCrashPoint(cfg) {
-  // Inverse exponential distribution with built-in house edge (~10%–16% instant 1.00x crash!)
-  const e = cfg.edge_profile.edge; // 0.08 | 0.12 | 0.18
-  const u = (crypto.randomInt(1, 1000000)) / 1000000; // (0, 1)
-  if (u < e + 0.02) return 1.0; // instant bust!
-  const raw = (1 - e) / (1 - u);
-  return Number(Math.min(25.0, Math.max(1.01, raw)).toFixed(2));
-}
-
-// ============================================================================
-// GAME 8: HI-LO STREAK
+// GAME 7: HI-LO STREAK
 // ============================================================================
 function cardRankVal(rank) {
   return RANKS.indexOf(rank) + 1; // A=1 .. K=13
@@ -761,61 +749,7 @@ async function handleCasinoApi(req, res, urlObj, ctx) {
     return json(res, 200, { ok: true, cashed_out: true, mines: st.mines, revealed: st.revealed, current_mult: mult, ...settled });
   }
 
-  // 7. CRASH (Multiplier Rocket — single-round server-rolled crash point + live cashout)
-  if (method === 'POST' && pathname === '/api/casino/crash/start') {
-    // Clean up any stale un-cashed crash sessions older than 2 min
-    db.prepare(`UPDATE casino_sessions SET status = 'finished' WHERE user_id = ? AND game = 'crash' AND status = 'active'`).run(authUser.id);
-    const body = await readJsonBody(req);
-    const debit = validateAndDebitStake(db, authUser, body.stake_pence, cfg);
-    if (debit.error) return json(res, 400, { error: debit.error });
-
-    const crashPoint = rollCrashPoint(cfg);
-    const autoCashout = Number(body.auto_cashout) >= 1.1 ? Number(Number(body.auto_cashout).toFixed(2)) : null;
-
-    // If autoCashout set, resolve immediately and let client animate cleanly up to crash/cashout!
-    if (autoCashout) {
-      const won = autoCashout <= crashPoint && crashPoint > 1.0;
-      const payout = won ? Math.round(debit.stake * autoCashout) : 0;
-      const summary = won
-        ? `🚀 ${authUser.name} cashed out Crash at ${autoCashout}× (crashed ${crashPoint}×) — won ${formatGbp(payout)}!`
-        : `💥 ${authUser.name} crashed at ${crashPoint}× (target ${autoCashout}×, -${formatGbp(debit.stake)})`;
-      const settled = settleCasinoOutcome(db, authUser, { game: 'crash', stake: debit.stake, payout, summary, logActivity });
-      return json(res, 200, { ok: true, instant_resolved: true, crash_point: crashPoint, target_mult: autoCashout, won, ...settled });
-    }
-
-    const st = { crash_point: crashPoint, started_at: Date.now() };
-    const ins = db.prepare(`INSERT INTO casino_sessions (user_id, game, stake_pence, state_json, status) VALUES (?, 'crash', ?, ?, 'active')`)
-      .run(authUser.id, debit.stake, JSON.stringify(st));
-    const uCoins = db.prepare('SELECT coins_pence FROM users WHERE id = ?').get(authUser.id).coins_pence;
-    return json(res, 200, {
-      ok: true, instant_resolved: false, session_id: Number(ins.lastInsertRowid),
-      stake_pence: debit.stake, started_at: st.started_at, coins_pence: uCoins,
-    });
-  }
-
-  if (method === 'POST' && pathname === '/api/casino/crash/cashout') {
-    const sess = db.prepare(`SELECT * FROM casino_sessions WHERE user_id = ? AND game = 'crash' AND status = 'active' ORDER BY id DESC LIMIT 1`).get(authUser.id);
-    if (!sess) return json(res, 400, { error: 'No active Crash flight' });
-    const body = await readJsonBody(req);
-    const st = JSON.parse(sess.state_json);
-    // Server computes authoritative live multiplier from elapsed time: mult = exp(elapsedSec * 0.14)
-    const elapsedSec = Math.max(0, (Date.now() - Number(st.started_at || Date.now())) / 1000);
-    const serverLiveMult = Number(Math.exp(elapsedSec * 0.14).toFixed(2));
-    const claimed = body.busted ? 0 : Math.min(serverLiveMult, Math.max(1.01, Number(body.client_mult || serverLiveMult)));
-
-    const won = !body.busted && st.crash_point > 1.0 && serverLiveMult <= st.crash_point && claimed <= st.crash_point;
-    const cashMult = won ? Number(claimed.toFixed(2)) : 0;
-    const payout = won ? Math.round(sess.stake_pence * cashMult) : 0;
-
-    db.prepare(`UPDATE casino_sessions SET status = 'finished', payout_pence = ?, updated_at = datetime('now') WHERE id = ?`).run(payout, sess.id);
-    const summary = won
-      ? `🚀 ${authUser.name} cashed out Crash at ${cashMult}× (crashed ${st.crash_point}×) — won ${formatGbp(payout)}!`
-      : `💥 ${authUser.name} crashed at ${st.crash_point}× (-${formatGbp(sess.stake_pence)})`;
-    const settled = settleCasinoOutcome(db, authUser, { game: 'crash', stake: sess.stake_pence, payout, summary, logActivity });
-    return json(res, 200, { ok: true, won, cash_mult: cashMult, crash_point: st.crash_point, ...settled });
-  }
-
-  // 8. HI-LO STREAK
+  // 7. HI-LO STREAK
   if (method === 'POST' && pathname === '/api/casino/hilo/start') {
     const existing = db.prepare(`SELECT id FROM casino_sessions WHERE user_id = ? AND game = 'hilo' AND status = 'active'`).get(authUser.id);
     if (existing) return json(res, 400, { error: 'Finish or cash out your active Hi-Lo streak first!' });

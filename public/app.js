@@ -1351,9 +1351,8 @@ async function switchTab(tab) {
   if (tab === 'admin' && !isAdmin()) return;
   closeMobileNav();
   if (state.tab === 'packs' && tab !== 'packs') cleanupSelectorDrag();
-  if (state.tab === 'casino' && tab !== 'casino' && typeof casinoState !== 'undefined' && casinoState.crash?.rafId) {
-    cancelAnimationFrame(casinoState.crash.rafId);
-    casinoState.crash.rafId = null;
+  if (state.tab === 'casino' && tab !== 'casino' && typeof stopCasinoAnimations === 'function') {
+    stopCasinoAnimations();
   }
   state.tab = tab;
   document.querySelectorAll('.nav-btn').forEach(b => {
@@ -5343,10 +5342,10 @@ function renderAdminAccountsTab() {
           <div style="padding:12px 14px;border-radius:12px;background:var(--surface-inset);border:1px solid var(--border-strong);">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
               <div style="flex:1;min-width:200px;">
-                <div style="font-weight:800;font-size:0.92rem;">🎰 Casino (8 Games)</div>
+                <div style="font-weight:800;font-size:0.92rem;">🎰 Casino (7 Games)</div>
                 <div class="muted-xs" style="margin-top:2px;line-height:1.45;">
                   ${cOn
-                    ? 'Enabled — Blackjack, Roulette, Slots, Mines, Crash, Plinko, Hi-Lo &amp; Scratch Cards. Can run alongside Pack Arena or standalone!'
+                    ? 'Enabled — Blackjack, Roulette, Slots, Mines, Plinko, Hi-Lo &amp; Scratch Cards. Can run alongside Pack Arena or standalone!'
                     : 'Disabled — Casino tab and games are hidden for this household.'}
                 </div>
               </div>
@@ -5415,7 +5414,7 @@ function renderAdminAccountsTab() {
         <h2 style="font-size:1.15rem;font-weight:800;margin-bottom:6px;">${typeof isCasinoEnabled === 'function' && isCasinoEnabled() ? 'Casino Mode Active' : 'Chores-Only Mode Active'}</h2>
         <p class="muted-xs" style="max-width:340px;line-height:1.5;margin-bottom:14px;">
           ${typeof isCasinoEnabled === 'function' && isCasinoEnabled()
-            ? 'Pack Arena &amp; Pokémon Cards are hidden, while the Casino is live! Members earn coins from chores to play 8 casino games or buy Real-Life Rewards.'
+            ? 'Pack Arena &amp; Pokémon Cards are hidden, while the Casino is live! Members earn coins from chores to play 7 casino games or buy Real-Life Rewards.'
             : 'Pack Arena, Pokémon Cards, and Casino are currently hidden for this household. Your chores, calendar, shopping lists, meal planner, Mascot, Quest Trail, Daily Wheel &amp; Real-Life Reward Shop all work seamlessly!'}
         </p>
         <button class="btn btn-gold btn-sm" onclick="togglePackArena(true)">🎴 Re-Enable Pack Arena Anytime</button>

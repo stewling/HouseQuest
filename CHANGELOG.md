@@ -2,18 +2,17 @@
 
 All notable changes to **HouseQuest** are documented in this file.
 
-## [1.7.0] - 2026-12-16 — Casino (8 Games) & Internet Security Hardening
+## [1.7.0] - 2026-12-16 — Casino (7 Games) & Internet Security Hardening
 ### Added
 - **🎰 Toggleable Casino (Independent from Pack Arena)**: Run **Both** (Pack Arena + Casino), **Pack Arena Only**, **Casino Only**, or **Chores-Only** per household! Toggleable anytime in **Admin Studio → Accounts & Settings** and selectable when creating new households.
-- **8 Server-Side Casino Games**:
+- **7 Server-Side Casino Games**:
   - **🃏 Blackjack (21)**: Hit, Stand, Double Down, Dealer hits soft 17, 6:5 Blackjack.
-  - **🎡 Roulette**: Double-Zero (`0`/`00`) wheel with Red/Black, Odd/Even, 1–18/19–36, Dozens, and Straight `#0–36`.
+  - **🎡 Roulette**: Large animated Double-Zero (`0`/`00`) wheel with spinning ring & orbiting/dropping ivory ball (Red/Black, Odd/Even, 1–18/19–36, Dozens, and Straight `#0–36`).
   - **🎰 HouseQuest 777 Slots**: 3-reel animated slot machine with classic multiplier payouts.
   - **💣 Mines (5×5 Grid)**: Pick `3`, `5`, `10`, or `15` bombs, uncover gems for rising multipliers, and Cash Out anytime.
-  - **🚀 Crash Rocket**: Live climbing multiplier with manual Cash Out or optional Auto Cash-Out.
-  - **📍 Plinko Pyramid**: `8` or `12` rows with `Low / Medium / High` risk, live SVG peg board & drop trajectory.
+  - **📍 Plinko Pyramid**: `8` or `12` rows with `Low / Medium / High` risk, live animated bouncing ball drop & glowing peg impacts.
   - **🃏 Hi-Lo Streak**: Guess Higher or Lower on consecutive cards and Cash Out anytime.
-  - **🎫 Instant Scratch Cards**: `£0.50 Bronze`, `£1.00 Silver`, and `£2.00 Gold` 6-panel match-3 foil scratch tickets.
+  - **🎫 Instant Scratch Cards**: `£0.50 Bronze`, `£1.00 Silver`, and `£2.00 Gold` real touch/mouse rub-to-scratch metallic foil cards.
 - **Economy Controls & Analytics**: Configurable Casino Difficulty (`Standard`, `Balanced`, `Tough`), Max Bet cap (`£5` default), Daily Wager Limit (`£25` default), Kiosk-mode protection, automatic JSON backups (`casino_history`), and a **Casino Stats** card inside **Household → 📊 Insights & Analytics**.
 - **🔒 Reverse Proxy & Public Internet Security Hardening**: Automatic `Secure` session/household cookies + `Strict-Transport-Security` when served behind `X-Forwarded-Proto: https`, HTTP security headers (`X-Content-Type-Options`, `X-Frame-Options` with optional `ALLOW_IFRAME=1`, `Referrer-Policy`, `Permissions-Policy`), bounded brute-force rate limiting on Login, Registration & Home Assistant API keys, Self-Registration defaulted OFF on new households, and an in-app **Public Internet Security Checklist** inside **Admin Studio → Accounts & Settings**.
 

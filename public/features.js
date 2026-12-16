@@ -506,7 +506,7 @@ function renderHouseholdInsightsSubTab() {
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
         <div>
           <h3 style="font-size:1.05rem;font-weight:800;margin-bottom:2px;">🎰 Casino Stats</h3>
-          <div class="muted-xs">Lifetime household plays &amp; payouts across all 8 casino games</div>
+          <div class="muted-xs">Lifetime household plays &amp; payouts across all 7 casino games</div>
         </div>
         ${cEcon.biggest_win_pence ? `<span class="q-stat-pill">🏆 Biggest Win: <strong class="mono text-gold">${gbp(cEcon.biggest_win_pence)}</strong></span>` : ''}
       </div>
@@ -1257,7 +1257,7 @@ function renderAdminHouseholdsTab() {
           </label>
           <label style="display:flex;align-items:center;gap:8px;font-size:0.84rem;font-weight:700;margin:0 0 14px;cursor:pointer;">
             <input type="checkbox" name="casino_enabled" value="1" checked style="width:auto;" />
-            🎰 Enable Casino (8 Games)
+            🎰 Enable Casino (7 Games)
           </label>
           <button type="submit" class="btn btn-primary">🏘️ Create Household</button>
         </form>
