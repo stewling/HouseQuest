@@ -359,16 +359,26 @@ async function handleFeaturesApi(req, res, urlObj, ctx) {
       }
       rewardsLog.push(`🪙 Every household member got +${formatGbp(amt)}!`);
     } else if (landedTile.type === 'pack') {
+      const packsOn = getSetting(db, 'pack_arena_enabled', '1') !== '0';
       for (const u of members) {
         db.prepare('UPDATE users SET coins_pence = coins_pence + 80 WHERE id = ?').run(u.id);
       }
-      rewardsLog.push(`🎴 Every household member earned a £0.80 Starter Pack Voucher!`);
+      rewardsLog.push(
+        packsOn
+          ? `🎴 Every household member earned a £0.80 Starter Pack Voucher!`
+          : `🪙 Every household member earned a £0.80 Bonus Coin Chest!`
+      );
     } else if (landedTile.type === 'finish' || nextSpace >= trail.total_spaces) {
+      const packsOn = getSetting(db, 'pack_arena_enabled', '1') !== '0';
       completedNow = true;
       for (const u of members) {
         db.prepare('UPDATE users SET coins_pence = coins_pence + 180 WHERE id = ?').run(u.id);
       }
-      rewardsLog.push(`🏆 ${trail.theme_name} Complete! Every member earned +£1.00 & a £0.80 Starter Pack Voucher!`);
+      rewardsLog.push(
+        packsOn
+          ? `🏆 ${trail.theme_name} Complete! Every member earned +£1.00 & a £0.80 Starter Pack Voucher!`
+          : `🏆 ${trail.theme_name} Complete! Every member earned a +£1.80 Bonus Reward!`
+      );
     }
 
     const today = todayIsoDate();
@@ -418,6 +428,9 @@ async function handleFeaturesApi(req, res, urlObj, ctx) {
   // 3. VAULT CARD "TRADE-UP FORGE" (5 cards -> 1 house-edged card)
   // ==========================================================================
   if (method === 'POST' && pathname === '/api/vault/forge') {
+    if (getSetting(db, 'pack_arena_enabled', '1') === '0') {
+      return json(res, 403, { error: 'Pack Arena & Card Vault are disabled for this household' });
+    }
     if (isShared) return json(res, 403, { error: 'Sign in with a personal account to use the Vault Trade-Up Forge!' });
     const body = await readJsonBody(req);
     const ids = [...new Set((Array.isArray(body.vault_card_ids) ? body.vault_card_ids : []).map(Number).filter(Boolean))];

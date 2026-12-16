@@ -46,15 +46,19 @@ function renderMascotAndTrailSection() {
   const isAdmin = state.data?.active_user?.role === 'admin';
   const isShared = state.data?.active_user?.role === 'household';
 
+  const packsOn = typeof isPackArenaEnabled === 'function' ? isPackArenaEnabled() : true;
   const tilesHtml = (trail.tiles || []).map(t => {
     const isHere = t.space === trail.current_space;
     const isPassed = t.space < trail.current_space;
     const cls = `trail-tile ${isHere ? 'is-here' : ''} ${isPassed ? 'is-passed' : ''} trail-type-${t.type}`;
+    const displayIcon = (!packsOn && t.type === 'pack') ? '🪙' : t.icon;
+    const displayTag = t.type === 'coins' ? gbp(t.amount_pence) : t.type === 'pack' ? (packsOn ? '80p Pack' : '£0.80') : t.type === 'boost' ? '+2' : 'FINISH';
+    const displayLabel = (!packsOn && t.type === 'pack') ? 'Bonus Coin Chest (+£0.80 each)' : t.label;
     return `
-      <div class="${cls}" title="Space ${t.space}: ${esc(t.label)}">
+      <div class="${cls}" title="Space ${t.space}: ${esc(displayLabel)}">
         <span class="trail-num">${t.space}</span>
-        <span class="trail-ico">${isHere ? esc(m.stage_icon) : esc(t.icon)}</span>
-        ${t.type !== 'path' ? `<span class="trail-tag">${t.type === 'coins' ? gbp(t.amount_pence) : t.type === 'pack' ? '80p Pack' : t.type === 'boost' ? '+2' : 'FINISH'}</span>` : ''}
+        <span class="trail-ico">${isHere ? esc(m.stage_icon) : esc(displayIcon)}</span>
+        ${t.type !== 'path' ? `<span class="trail-tag">${displayTag}</span>` : ''}
       </div>
     `;
   }).join('');
@@ -451,6 +455,7 @@ function renderHouseholdInsightsSubTab() {
         `}
       </div>
 
+      ${(typeof isPackArenaEnabled !== 'function' || isPackArenaEnabled()) ? `
       <div class="card">
         <h3 style="font-size:1.05rem;font-weight:800;margin-bottom:4px;">🎰 Pack Arena Economy &amp; House Edge</h3>
         <div class="muted-xs" style="margin-bottom:14px;">Lifetime household pack spend vs pulled card value</div>
@@ -478,6 +483,22 @@ function renderHouseholdInsightsSubTab() {
           </div>
         ` : ''}
       </div>
+      ` : `
+      <div class="card">
+        <h3 style="font-size:1.05rem;font-weight:800;margin-bottom:4px;">🏆 30-Day Household Highlights</h3>
+        <div class="muted-xs" style="margin-bottom:14px;">Chores-Only Mode active — earning coins for Real-Life Rewards!</div>
+        <div class="insights-econ-grid">
+          <div class="insights-econ-box">
+            <div class="muted-xs">Tasks Done (30d)</div>
+            <div style="font-size:1.35rem;font-weight:900;color:var(--green);">${ins.total_tasks_30d || 0}</div>
+          </div>
+          <div class="insights-econ-box">
+            <div class="muted-xs">Coins Earned (30d)</div>
+            <div style="font-size:1.35rem;font-weight:900;" class="text-gold">${gbp((ins.per_player || []).reduce((a, p) => a + (p.coins_30d || 0), 0))}</div>
+          </div>
+        </div>
+      </div>
+      `}
     </div>
   `;
 }
@@ -1200,6 +1221,10 @@ function renderAdminHouseholdsTab() {
             <input name="admin_password" type="text" value="housequest" minlength="4" required />
             <div class="muted-xs" style="margin-top:3px;">If left as <code>housequest</code>, the new household admin will be prompted to change it on first login.</div>
           </div>
+          <label style="display:flex;align-items:center;gap:8px;font-size:0.84rem;font-weight:700;margin:8px 0 14px;cursor:pointer;">
+            <input type="checkbox" name="pack_arena_enabled" value="1" checked style="width:auto;" />
+            🎴 Enable Pack Arena &amp; Pokémon Card Vault (uncheck for Chores-Only mode)
+          </label>
           <button type="submit" class="btn btn-primary">🏘️ Create Household</button>
         </form>
       </div>
@@ -1267,6 +1292,7 @@ async function submitCreateHousehold(e) {
         admin_username: fd.get('admin_username'),
         admin_name: fd.get('admin_name'),
         admin_password: fd.get('admin_password'),
+        pack_arena_enabled: fd.get('pack_arena_enabled') === '1',
       }),
     });
     const hh = res.household;

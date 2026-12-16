@@ -337,6 +337,13 @@ async function handleExtrasApi({
   // ==========================================================================
   // 3. PLAYER-TO-PLAYER CARD TRADING & GIFTING
   // ==========================================================================
+  if (pathname === '/api/trades' || pathname.startsWith('/api/trades/')) {
+    const packsOnRow = db.prepare(`SELECT value FROM settings WHERE key = 'pack_arena_enabled'`).get();
+    if (packsOnRow && packsOnRow.value === '0') {
+      return json(res, 403, { error: 'Pack Arena & Card Vault are disabled for this household' });
+    }
+  }
+
   if (method === 'GET' && pathname === '/api/trades') {
     const rows = db.prepare(`
       SELECT t.*,
@@ -507,6 +514,10 @@ async function handleExtrasApi({
   // 4. LIFETIME SET BINDER / PULLDEX
   // ==========================================================================
   if (method === 'GET' && pathname === '/api/pulldex') {
+    const packsOnRow = db.prepare(`SELECT value FROM settings WHERE key = 'pack_arena_enabled'`).get();
+    if (packsOnRow && packsOnRow.value === '0') {
+      return json(res, 403, { error: 'Pack Arena & Card Vault are disabled for this household' });
+    }
     const reqUserId = Number(urlObj.searchParams.get('user_id') || 0);
     let targetUserId = reqUserId || authUser.id;
     if (!reqUserId && authUser.role === 'household') {

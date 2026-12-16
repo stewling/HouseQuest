@@ -441,7 +441,7 @@ function rollPackCardFromDb(db, pack, volatilityId, level) {
 }
 
 // Casino-weighted 8-slice Daily Wheel: heavily skewed toward lowest-value slices & low-tier packs!
-function getDailySpinSegments(spinTier) {
+function getDailySpinSegments(spinTier, packArenaEnabled = true) {
   const tier = Math.max(1, Math.min(4, spinTier));
   const tables = {
     1: [ // Lv 2–5 (Avg cash EV ≈ £0.31)
@@ -485,11 +485,25 @@ function getDailySpinSegments(spinTier) {
       { id: 's8', label: '£5 Pack',  short: '★ £5',    type: 'pack',  pack_id: 'trainer-select', count: 1, weight: 1.5, color: '#b45309' },
     ],
   };
-  return tables[tier];
+  const base = tables[tier];
+  if (packArenaEnabled) return base;
+  // Chores-Only mode: convert pack slices to balanced modest coin rewards
+  return base.map((seg, idx) => {
+    if (seg.type !== 'pack') return seg;
+    const coinVal = idx === 7 ? (tier >= 3 ? 200 : 120) : idx === 6 ? (tier >= 3 ? 120 : 85) : (tier >= 3 ? 90 : 60);
+    const lbl = coinVal >= 100 ? `£${(coinVal / 100).toFixed(2)}` : `${coinVal}p`;
+    return {
+      ...seg,
+      type: 'coins',
+      value: coinVal,
+      label: idx === 7 ? `★ ${lbl}` : lbl,
+      short: idx === 7 ? `★ ${lbl}` : lbl,
+    };
+  });
 }
 
-function rollDailySpin(spinTier) {
-  const segments = getDailySpinSegments(spinTier);
+function rollDailySpin(spinTier, packArenaEnabled = true) {
+  const segments = getDailySpinSegments(spinTier, packArenaEnabled);
   const total = segments.reduce((s, seg) => s + seg.weight, 0);
   let r = Math.random() * total;
   for (let i = 0; i < segments.length; i++) {

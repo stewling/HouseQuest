@@ -191,9 +191,11 @@ function enrichUser(rawUser, packsCache = null, milestonesCache = null) {
     streak_multiplier: getStreakMultiplier(Math.max(1, effectiveStreak)),
     perks,
     can_spin_today: perks.daily_spin_unlocked && user.last_spin_date !== today,
-    can_claim_free_pack_today: perks.daily_free_pack_unlocked && user.last_free_pack_date !== today,
+    can_claim_free_pack_today: (getSetting('pack_arena_enabled', '1') !== '0') && perks.daily_free_pack_unlocked && user.last_free_pack_date !== today,
     kid_mode: Boolean(user.kid_mode),
-    spin_segments: perks.daily_spin_unlocked ? getDailySpinSegments(perks.spin_tier) : getDailySpinSegments(1),
+    spin_segments: perks.daily_spin_unlocked
+      ? getDailySpinSegments(perks.spin_tier, getSetting('pack_arena_enabled', '1') !== '0')
+      : getDailySpinSegments(1, getSetting('pack_arena_enabled', '1') !== '0'),
     vault_stats: {
       card_count: vaultStats.card_count || 0,
       vault_value_pence: vaultStats.vault_value_pence || 0,
@@ -504,6 +506,7 @@ function getBootstrapData(authUser) {
     household_slug: curSlug,
     household_icon: curHhMeta.icon || '⚡',
     household_name: getSetting('household_name', curHhMeta.name || 'HouseQuest HQ'),
+    pack_arena_enabled: getSetting('pack_arena_enabled', '1') !== '0',
     is_server_admin: isServerAdmin,
     households: listHouseholds({ includeStats: isServerAdmin }),
     registration_enabled: getSetting('registration_enabled', '1') !== '0',
@@ -1227,6 +1230,7 @@ async function handleApiInTenant(req, res, urlObj, currentSlug) {
         household_slug: currentSlug,
         household_icon: curMeta.icon || '⚡',
         household_name: getSetting('household_name', curMeta.name || 'HouseQuest HQ'),
+        pack_arena_enabled: getSetting('pack_arena_enabled', '1') !== '0',
         households: listHouseholds(),
         registration_enabled: getSetting('registration_enabled', '1') !== '0',
         has_users: users.length > 0,
@@ -1462,6 +1466,7 @@ async function handleApiInTenant(req, res, urlObj, currentSlug) {
           adminUsername: body.admin_username || 'admin',
           adminName: body.admin_name || 'Admin',
           adminPassword: body.admin_password || 'housequest',
+          packArenaEnabled: body.pack_arena_enabled !== false,
         });
         return json(res, 201, { ok: true, household: created, households: listHouseholds({ includeStats: true }) });
       } catch (err) {
@@ -2248,7 +2253,11 @@ async function handleApiInTenant(req, res, urlObj, currentSlug) {
         db.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('registration_enabled', ?)`)
           .run(body.registration_enabled ? '1' : '0');
       }
-      return json(res, 200, { ok: true });
+      if (typeof body.pack_arena_enabled === 'boolean') {
+        db.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('pack_arena_enabled', ?)`)
+          .run(body.pack_arena_enabled ? '1' : '0');
+      }
+      return json(res, 200, { ok: true, pack_arena_enabled: getSetting('pack_arena_enabled', '1') !== '0' });
     }
 
     // === HOME ASSISTANT API KEY MANAGEMENT (Admin) ===
@@ -2968,6 +2977,9 @@ async function handleApiInTenant(req, res, urlObj, currentSlug) {
     }
 
     if (method === 'POST' && pathname === '/api/packs/open') {
+      if (getSetting('pack_arena_enabled', '1') === '0') {
+        return json(res, 403, { error: 'Pack Arena & Card Vault are disabled for this household' });
+      }
       if (authUser.role === 'household') return json(res, 403, { error: 'Sign into your personal account to open Pokémon packs!' });
       const body = await readJsonBody(req);
       const packId = String(body.pack_id || 'poke-penny');
@@ -3065,6 +3077,9 @@ async function handleApiInTenant(req, res, urlObj, currentSlug) {
     }
 
     if (method === 'POST' && pathname === '/api/rewards/daily-free-pack') {
+      if (getSetting('pack_arena_enabled', '1') === '0') {
+        return json(res, 403, { error: 'Pack Arena & Card Vault are disabled for this household' });
+      }
       if (authUser.role === 'household') return json(res, 403, { error: 'Sign into your personal account to claim your daily free pack!' });
       const body = await readJsonBody(req);
       const volatility = String(body.volatility || 'normal');
@@ -3165,7 +3180,8 @@ async function handleApiInTenant(req, res, urlObj, currentSlug) {
         return json(res, 400, { error: 'You already used your Daily Spin today!' });
       }
 
-      const { index, segment, segments } = rollDailySpin(perks.spin_tier);
+      const packArenaOn = getSetting('pack_arena_enabled', '1') !== '0';
+      const { index, segment, segments } = rollDailySpin(perks.spin_tier, packArenaOn);
       db.prepare('UPDATE users SET last_spin_date = ? WHERE id = ?').run(today, user.id);
 
       let bonusPack = null;

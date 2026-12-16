@@ -1139,6 +1139,7 @@ function seedDefaults() {
     GROUP BY user_id, catalog_id;
   `);
   db.prepare(`INSERT OR IGNORE INTO settings (key, value) VALUES ('registration_enabled', '1')`).run();
+  db.prepare(`INSERT OR IGNORE INTO settings (key, value) VALUES ('pack_arena_enabled', '1')`).run();
   db.prepare(`INSERT OR IGNORE INTO settings (key, value) VALUES ('strict_mode_children', '0')`).run();
   db.prepare(`INSERT OR IGNORE INTO settings (key, value) VALUES ('mascot_species', 'pikachu')`).run();
   db.prepare(`INSERT OR IGNORE INTO settings (key, value) VALUES ('mascot_name', 'Sparky')`).run();
@@ -1239,7 +1240,7 @@ function copyCardCatalogFromDefault(targetSlug) {
   }
 }
 
-function createHousehold({ name, slug, icon = '🏡', adminUsername = 'admin', adminName = 'Admin', adminPassword = 'housequest' } = {}) {
+function createHousehold({ name, slug, icon = '🏡', adminUsername = 'admin', adminName = 'Admin', adminPassword = 'housequest', packArenaEnabled = true } = {}) {
   const cleanName = String(name || '').trim().slice(0, 48);
   if (!cleanName) throw new Error('Household name is required');
   const cleanSlug = normalizeHouseholdSlug(slug || cleanName);
@@ -1269,6 +1270,7 @@ function createHousehold({ name, slug, icon = '🏡', adminUsername = 'admin', a
   // Initialize isolated DB for this household
   const hDb = openTenantDb(cleanSlug);
   hDb.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('household_name', ?)`).run(cleanName);
+  hDb.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('pack_arena_enabled', ?)`).run(packArenaEnabled ? '1' : '0');
   const firstAdmin = hDb.prepare(`SELECT id FROM users WHERE role = 'admin' ORDER BY id ASC LIMIT 1`).get();
   if (firstAdmin) {
     hDb.prepare(`
@@ -1284,12 +1286,13 @@ function createHousehold({ name, slug, icon = '🏡', adminUsername = 'admin', a
     );
   }
 
-  const copiedCards = copyCardCatalogFromDefault(cleanSlug);
+  const copiedCards = packArenaEnabled ? copyCardCatalogFromDefault(cleanSlug) : 0;
 
   return {
     ...entry,
     is_default: false,
     admin_username: cleanAdminUser,
+    pack_arena_enabled: Boolean(packArenaEnabled),
     copied_cards: copiedCards,
   };
 }

@@ -937,8 +937,10 @@ function renderAdminAlertsBackupTab() {
               <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" name="ev_task_due_soon" value="1" ${wh.events?.task_due_soon !== false ? 'checked' : ''} style="width:auto;" /> ⏰ Task Due Soon</label>
               <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" name="ev_pact_risk" value="1" ${wh.events?.pact_risk ? 'checked' : ''} style="width:auto;" /> ⚠️ Monthly Pact Broken</label>
               <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" name="ev_reward_redeem" value="1" ${wh.events?.reward_redeem ? 'checked' : ''} style="width:auto;" /> 🎁 Reward Redeemed</label>
-              <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" name="ev_big_pull" value="1" ${wh.events?.big_pull ? 'checked' : ''} style="width:auto;" /> 🔥 Chase / GRAIL Pull</label>
-              <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" name="ev_trade_offer" value="1" ${wh.events?.trade_offer ? 'checked' : ''} style="width:auto;" /> 🔄 Card Trade / Gift</label>
+              ${(typeof isPackArenaEnabled !== 'function' || isPackArenaEnabled()) ? `
+                <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" name="ev_big_pull" value="1" ${wh.events?.big_pull ? 'checked' : ''} style="width:auto;" /> 🔥 Chase / GRAIL Pull</label>
+                <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" name="ev_trade_offer" value="1" ${wh.events?.trade_offer ? 'checked' : ''} style="width:auto;" /> 🔄 Card Trade / Gift</label>
+              ` : ''}
             </div>
           </div>
           <div class="form-group">

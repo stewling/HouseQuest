@@ -709,7 +709,7 @@ function renderAuthScreen() {
       <div class="auth-header">
         <div class="brand-logo" style="margin:0 auto 10px;width:52px;height:52px;font-size:1.65rem;">${esc(info.household_icon || '⚡')}</div>
         <h1 style="font-family:'Space Grotesk',sans-serif;font-size:1.65rem;">${esc(info.household_name)}</h1>
-        <p class="muted-xs" style="margin-top:4px;">HouseQuest • Sign in to your personal account &amp; Pokémon Vault</p>
+        <p class="muted-xs" style="margin-top:4px;">${info.pack_arena_enabled === false ? 'HouseQuest • Sign in to your personal household account' : 'HouseQuest • Sign in to your personal account &amp; Pokémon Vault'}</p>
       </div>
 
       ${
@@ -1200,12 +1200,41 @@ async function fetchFilteredActivityLog() {
   state.logItems = res.activity || [];
 }
 
+function isPackArenaEnabled() {
+  return state.data?.pack_arena_enabled !== false;
+}
+
+async function togglePackArena(enabled) {
+  try {
+    await api('/api/settings', {
+      method: 'PATCH',
+      body: JSON.stringify({ pack_arena_enabled: Boolean(enabled) }),
+    });
+    if (!enabled && (state.tab === 'packs' || state.tab === 'vault')) {
+      state.tab = 'quests';
+    }
+    if (!enabled && (state.adminSubTab === 'odds' || state.adminSubTab === 'packs')) {
+      state.adminSubTab = 'accounts';
+    }
+    toast(
+      enabled
+        ? '🎴 Pack Arena & Card Vault enabled for this household!'
+        : '🧹 Switched to Chores-Only Mode (Pack Arena & Card Vault hidden).',
+      'gold'
+    );
+    await refreshAll();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
 function renderHud() {
   const d = state.data;
   const u = activeUser();
   if (!d || !u) return;
 
   const shared = isHouseholdAccount();
+  const packsOn = isPackArenaEnabled();
   document.getElementById('household-subtitle').textContent = d.household_name;
   document.getElementById('account-avatar').textContent = u.avatar;
   const badgePrefix = u.equipped_badge_info ? `${u.equipped_badge_info.icon} ` : '';
@@ -1221,6 +1250,13 @@ function renderHud() {
     roleTag.classList.add('hidden');
   }
   document.getElementById('nav-admin-btn').classList.toggle('hidden', !u.is_admin);
+
+  document.querySelectorAll('.nav-btn[data-tab="packs"], .nav-btn[data-tab="vault"]').forEach(btn => {
+    btn.classList.toggle('hidden', !packsOn);
+  });
+  if (!packsOn && (state.tab === 'packs' || state.tab === 'vault')) {
+    state.tab = 'quests';
+  }
 
   const coinsHud = document.querySelector('.hud-coins');
   const streakHud = document.querySelector('.hud-streak');
@@ -3691,7 +3727,9 @@ function renderRewardsView() {
     })
     .join('');
 
-  const achievements = d.achievements || [];
+  const packsOn = isPackArenaEnabled();
+  const packMetricIds = new Set(['packs_opened', 'vault_value', 'cards_pulled', 'grail_pulled', 'pack_spend', 'sold_cards', 'chase_pulled']);
+  const achievements = (d.achievements || []).filter(a => packsOn || !packMetricIds.has(a.metric));
   const weeklyGoals = achievements.filter(a => a.scope === 'weekly');
   const lifetimeBadges = achievements.filter(a => a.scope === 'lifetime');
 
@@ -3759,43 +3797,63 @@ function renderRewardsView() {
         }
       </div>
 
-      <div class="card" style="display:flex;flex-direction:column;justify-content:space-between;">
-        <div>
-          <div style="font-weight:800;font-size:1.15rem;">🎁 Daily Free Starter Packs</div>
-          <div class="muted-xs" style="margin-top:3px;">Higher levels unlock MORE daily £0.80 Poké Penny packs to rip (up to 5×/day at Lv 30)!</div>
+      ${
+        packsOn
+          ? `<div class="card" style="display:flex;flex-direction:column;justify-content:space-between;">
+              <div>
+                <div style="font-weight:800;font-size:1.15rem;">🎁 Daily Free Starter Packs</div>
+                <div class="muted-xs" style="margin-top:3px;">Higher levels unlock MORE daily £0.80 Poké Penny packs to rip (up to 5×/day at Lv 30)!</div>
 
-          <div style="margin:18px 0;padding:18px;border-radius:14px;background:linear-gradient(135deg,rgba(22,163,74,0.2),rgba(124,58,237,0.16));border:1px solid rgba(34,197,94,0.4);text-align:center;">
-            <div style="font-size:2.4rem;margin-bottom:6px;">⚡</div>
-            <div style="font-family:'Space Grotesk',sans-serif;font-weight:800;font-size:1.25rem;">
-              ${esc(perks.free_pack_name)}
-            </div>
-            ${
-              perks.daily_free_pack_unlocked
-                ? `<div class="mono" style="color:var(--text-gold);margin-top:4px;font-weight:700;">${perks.free_pack_count} free rip${perks.free_pack_count > 1 ? 's' : ''} / day (${gbp(perks.free_pack_value_pence)} face value)</div>`
-                : `<div class="muted-xs" style="margin-top:4px;">Complete chores to reach Level 3!</div>`
-            }
-          </div>
+                <div style="margin:18px 0;padding:18px;border-radius:14px;background:linear-gradient(135deg,rgba(22,163,74,0.2),rgba(124,58,237,0.16));border:1px solid rgba(34,197,94,0.4);text-align:center;">
+                  <div style="font-size:2.4rem;margin-bottom:6px;">⚡</div>
+                  <div style="font-family:'Space Grotesk',sans-serif;font-weight:800;font-size:1.25rem;">
+                    ${esc(perks.free_pack_name)}
+                  </div>
+                  ${
+                    perks.daily_free_pack_unlocked
+                      ? `<div class="mono" style="color:var(--text-gold);margin-top:4px;font-weight:700;">${perks.free_pack_count} free rip${perks.free_pack_count > 1 ? 's' : ''} / day (${gbp(perks.free_pack_value_pence)} face value)</div>`
+                      : `<div class="muted-xs" style="margin-top:4px;">Complete chores to reach Level 3!</div>`
+                  }
+                </div>
 
-          <div class="stats-row" style="grid-template-columns:1fr 1fr;margin-bottom:14px;">
-            <div class="stat-tile">
-              <div class="stat-tile-label">Luck Boost</div>
-              <div class="stat-tile-val" style="font-size:1.15rem;color:var(--text-purple);">+${perks.luck_bonus_pct}%</div>
-            </div>
-            <div class="stat-tile">
-              <div class="stat-tile-label">Card Buyback</div>
-              <div class="stat-tile-val" style="font-size:1.15rem;color:var(--text-green);">${Math.round(perks.sell_back_rate * 100)}%</div>
-            </div>
-          </div>
-        </div>
+                <div class="stats-row" style="grid-template-columns:1fr 1fr;margin-bottom:14px;">
+                  <div class="stat-tile">
+                    <div class="stat-tile-label">Luck Boost</div>
+                    <div class="stat-tile-val" style="font-size:1.15rem;color:var(--text-purple);">+${perks.luck_bonus_pct}%</div>
+                  </div>
+                  <div class="stat-tile">
+                    <div class="stat-tile-label">Card Buyback</div>
+                    <div class="stat-tile-val" style="font-size:1.15rem;color:var(--text-green);">${Math.round(perks.sell_back_rate * 100)}%</div>
+                  </div>
+                </div>
+              </div>
 
-        ${
-          !perks.daily_free_pack_unlocked
-            ? `<button class="btn" disabled style="width:100%;">🔒 Unlocks at Level 3</button>`
-            : u.can_claim_free_pack_today
-            ? `<button class="btn btn-primary" style="width:100%;" onclick="claimDailyFreePack()">🎁 Claim &amp; Rip ${perks.free_pack_count}× Free Pack${perks.free_pack_count > 1 ? 's' : ''} (${esc(state.volatility.toUpperCase())})</button>`
-            : `<button class="btn" disabled style="width:100%;">✓ Free Packs Ripped Today!</button>`
-        }
-      </div>
+              ${
+                !perks.daily_free_pack_unlocked
+                  ? `<button class="btn" disabled style="width:100%;">🔒 Unlocks at Level 3</button>`
+                  : u.can_claim_free_pack_today
+                  ? `<button class="btn btn-primary" style="width:100%;" onclick="claimDailyFreePack()">🎁 Claim &amp; Rip ${perks.free_pack_count}× Free Pack${perks.free_pack_count > 1 ? 's' : ''} (${esc(state.volatility.toUpperCase())})</button>`
+                  : `<button class="btn" disabled style="width:100%;">✓ Free Packs Ripped Today!</button>`
+              }
+            </div>`
+          : `<div class="card" style="display:flex;flex-direction:column;justify-content:space-between;">
+              <div>
+                <div style="font-weight:800;font-size:1.15rem;">✨ Streak &amp; Chore Perks</div>
+                <div class="muted-xs" style="margin-top:3px;">Keep completing chores daily to grow your coin multiplier and spend earnings in the Real-Life Reward Shop!</div>
+                <div class="stats-row" style="grid-template-columns:1fr 1fr;margin:18px 0;">
+                  <div class="stat-tile">
+                    <div class="stat-tile-label">Active Streak</div>
+                    <div class="stat-tile-val" style="font-size:1.35rem;color:var(--text-gold);">🔥 ${u.effective_streak}d</div>
+                  </div>
+                  <div class="stat-tile">
+                    <div class="stat-tile-label">Chore Multiplier</div>
+                    <div class="stat-tile-val" style="font-size:1.35rem;color:var(--text-green);">${u.streak_multiplier}×</div>
+                  </div>
+                </div>
+              </div>
+              <button class="btn btn-primary" style="width:100%;" onclick="switchTab('shop')">🎁 Browse Reward Shop</button>
+            </div>`
+      }
     </div>
 
     <div class="section-head">
@@ -4050,18 +4108,21 @@ function renderHouseholdView() {
       ${hhSubBar}
       ${renderHouseholdApprovalsSubTab()}`;
   }
+  const packsOn = isPackArenaEnabled();
   const players = realPlayers();
   const usersSorted = [...players].sort((a, b) => {
     if (state.leaderSort === 'chores') return b.total_chores_done - a.total_chores_done;
-    if (state.leaderSort === 'vault') return b.vault_stats.vault_value_pence - a.vault_stats.vault_value_pence;
-    return (b.coins_pence + b.vault_stats.vault_value_pence) - (a.coins_pence + a.vault_stats.vault_value_pence);
+    if (packsOn && state.leaderSort === 'vault') return b.vault_stats.vault_value_pence - a.vault_stats.vault_value_pence;
+    const aVal = packsOn ? (a.coins_pence + a.vault_stats.vault_value_pence) : a.coins_pence;
+    const bVal = packsOn ? (b.coins_pence + b.vault_stats.vault_value_pence) : b.coins_pence;
+    return bVal - aVal;
   });
 
   const leaderHtml = usersSorted
     .map((usr, idx) => {
       const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`;
-      const netWorth = usr.coins_pence + usr.vault_stats.vault_value_pence;
-      const topCards = usr.top_cards || [];
+      const netWorth = packsOn ? (usr.coins_pence + usr.vault_stats.vault_value_pence) : usr.coins_pence;
+      const topCards = packsOn ? (usr.top_cards || []) : [];
       const thumbsHtml = topCards.length
         ? `<div class="mini-vault-thumbs">
              ${topCards
@@ -4086,22 +4147,24 @@ function renderHouseholdView() {
               ${renderEquippedBadge(usr)}
               <span class="level-pill">Lv ${usr.level}</span>
             </div>
-            <div class="muted-xs">🧹 ${usr.total_chores_done} chores • 🔥 ${usr.effective_streak}d • 🎴 ${usr.total_packs_opened} packs • 💎 ${usr.vault_stats.card_count} cards</div>
+            <div class="muted-xs">🧹 ${usr.total_chores_done} chores • 🔥 ${usr.effective_streak}d${packsOn ? ` • 🎴 ${usr.total_packs_opened} packs • 💎 ${usr.vault_stats.card_count} cards` : ''}</div>
             ${thumbsHtml}
           </div>
           <div style="text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:6px;">
             <div>
               <div class="mono" style="font-weight:800;color:var(--text-gold);">${gbp(netWorth)}</div>
-              <div class="muted-xs">Vault ${gbp(usr.vault_stats.vault_value_pence)}</div>
+              ${packsOn ? `<div class="muted-xs">Vault ${gbp(usr.vault_stats.vault_value_pence)}</div>` : `<div class="muted-xs">Coin Balance</div>`}
             </div>
-            <button class="btn btn-xs ${state.householdVaultUserId === usr.id ? 'btn-primary' : ''}" onclick="selectHouseholdPlayerVault(${usr.id}, true)">
-              💎 View Vault (${usr.vault_stats.card_count})
-            </button>
-            ${
-              !isHouseholdAccount() && usr.id !== me?.id
-                ? `<button class="btn btn-xs" onclick="openProposeTradeModal(${usr.id})" title="Propose a card trade or gift with ${esc(usr.name)}">🔄 Trade</button>`
-                : ''
-            }
+            ${packsOn ? `
+              <button class="btn btn-xs ${state.householdVaultUserId === usr.id ? 'btn-primary' : ''}" onclick="selectHouseholdPlayerVault(${usr.id}, true)">
+                💎 View Vault (${usr.vault_stats.card_count})
+              </button>
+              ${
+                !isHouseholdAccount() && usr.id !== me?.id
+                  ? `<button class="btn btn-xs" onclick="openProposeTradeModal(${usr.id})" title="Propose a card trade or gift with ${esc(usr.name)}">🔄 Trade</button>`
+                  : ''
+              }
+            ` : ''}
           </div>
         </div>`;
     })
@@ -4163,10 +4226,16 @@ function renderHouseholdView() {
             </div>
           </td>
           <td class="mono">${ls.total_chores_done || 0}</td>
-          <td class="mono">${ls.total_packs_opened || 0}</td>
-          <td class="mono" style="color:var(--text-red);">${gbp(ls.total_pack_spent_pence || 0)}</td>
-          <td class="mono" style="color:var(--text-gold);">${gbp(ls.total_pulled_value_pence || 0)}</td>
-          <td class="mono" style="color:${pnl >= 0 ? 'var(--text-green)' : 'var(--text-red)'};font-weight:700;">${pnl >= 0 ? '+' : ''}${gbp(pnl)}</td>
+          ${packsOn ? `
+            <td class="mono">${ls.total_packs_opened || 0}</td>
+            <td class="mono" style="color:var(--text-red);">${gbp(ls.total_pack_spent_pence || 0)}</td>
+            <td class="mono" style="color:var(--text-gold);">${gbp(ls.total_pulled_value_pence || 0)}</td>
+            <td class="mono" style="color:${pnl >= 0 ? 'var(--text-green)' : 'var(--text-red)'};font-weight:700;">${pnl >= 0 ? '+' : ''}${gbp(pnl)}</td>
+          ` : `
+            <td class="mono">🔥 ${usr.effective_streak}d</td>
+            <td class="mono">Lv ${usr.level}</td>
+            <td class="mono" style="color:var(--text-gold);">${gbp(usr.coins_pence)}</td>
+          `}
           <td class="mono">${ls.total_rewards_bought || 0} <span class="muted-xs">(${gbp(ls.total_rewards_spent_pence || 0)})</span></td>
         </tr>`;
     })
@@ -4210,24 +4279,45 @@ function renderHouseholdView() {
     ${hhSubBar}
 
     <!-- Combined Household Totals -->
-    <div class="stats-row">
-      <div class="stat-tile">
-        <div class="stat-tile-label">Total Packs Opened</div>
-        <div class="stat-tile-val mono">${ht.total_packs_opened}</div>
+    ${packsOn ? `
+      <div class="stats-row">
+        <div class="stat-tile">
+          <div class="stat-tile-label">Total Packs Opened</div>
+          <div class="stat-tile-val mono">${ht.total_packs_opened}</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-tile-label">Total Spent on Packs</div>
+          <div class="stat-tile-val mono" style="color:var(--text-red);">${gbp(ht.total_pack_spent_pence)}</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-tile-label">Total Card Value Pulled</div>
+          <div class="stat-tile-val mono" style="color:var(--text-gold);">${gbp(ht.total_pulled_value_pence)}</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-tile-label">Real-Life Rewards Bought</div>
+          <div class="stat-tile-val mono" style="color:var(--text-purple);">${ht.total_rewards_bought} <span class="muted-xs">(${gbp(ht.total_rewards_spent_pence)})</span></div>
+        </div>
       </div>
-      <div class="stat-tile">
-        <div class="stat-tile-label">Total Spent on Packs</div>
-        <div class="stat-tile-val mono" style="color:var(--text-red);">${gbp(ht.total_pack_spent_pence)}</div>
+    ` : `
+      <div class="stats-row">
+        <div class="stat-tile">
+          <div class="stat-tile-label">Total Chores Completed</div>
+          <div class="stat-tile-val mono" style="color:var(--text-green);">${ht.total_chores_done}</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-tile-label">Household Members</div>
+          <div class="stat-tile-val mono">${players.length}</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-tile-label">Real-Life Rewards Bought</div>
+          <div class="stat-tile-val mono" style="color:var(--text-purple);">${ht.total_rewards_bought}</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-tile-label">Total Rewards Redeemed</div>
+          <div class="stat-tile-val mono" style="color:var(--text-gold);">${gbp(ht.total_rewards_spent_pence)}</div>
+        </div>
       </div>
-      <div class="stat-tile">
-        <div class="stat-tile-label">Total Card Value Pulled</div>
-        <div class="stat-tile-val mono" style="color:var(--text-gold);">${gbp(ht.total_pulled_value_pence)}</div>
-      </div>
-      <div class="stat-tile">
-        <div class="stat-tile-label">Real-Life Rewards Bought</div>
-        <div class="stat-tile-val mono" style="color:var(--text-purple);">${ht.total_rewards_bought} <span class="muted-xs">(${gbp(ht.total_rewards_spent_pence)})</span></div>
-      </div>
-    </div>
+    `}
 
     ${renderMonthlyGoalsSection(true)}
 
@@ -4240,10 +4330,16 @@ function renderHouseholdView() {
             <tr>
               <th>Player</th>
               <th>Chores</th>
-              <th>Packs</th>
-              <th>Pack Spend</th>
-              <th>Cards Pulled Value</th>
-              <th>Net Pack P&amp;L</th>
+              ${packsOn ? `
+                <th>Packs</th>
+                <th>Pack Spend</th>
+                <th>Cards Pulled Value</th>
+                <th>Net Pack P&amp;L</th>
+              ` : `
+                <th>Streak</th>
+                <th>Level</th>
+                <th>Coins</th>
+              `}
               <th>Real-Life Rewards</th>
             </tr>
           </thead>
@@ -4257,8 +4353,8 @@ function renderHouseholdView() {
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:14px;">
           <h2 style="font-size:1.1rem;font-weight:800;">🏆 Rankings</h2>
           <div style="display:flex;gap:6px;">
-            <button class="btn btn-xs ${state.leaderSort === 'net_worth' ? 'btn-gold' : ''}" onclick="setLeaderSort('net_worth')">Net Worth</button>
-            <button class="btn btn-xs ${state.leaderSort === 'vault' ? 'btn-gold' : ''}" onclick="setLeaderSort('vault')">Vault</button>
+            <button class="btn btn-xs ${state.leaderSort === 'net_worth' ? 'btn-gold' : ''}" onclick="setLeaderSort('net_worth')">${packsOn ? 'Net Worth' : 'Coins'}</button>
+            ${packsOn ? `<button class="btn btn-xs ${state.leaderSort === 'vault' ? 'btn-gold' : ''}" onclick="setLeaderSort('vault')">Vault</button>` : ''}
             <button class="btn btn-xs ${state.leaderSort === 'chores' ? 'btn-gold' : ''}" onclick="setLeaderSort('chores')">Chores</button>
           </div>
         </div>
@@ -4278,8 +4374,8 @@ function renderHouseholdView() {
                     onchange="updateLogFilter('cat', this.value)">
               <option value="all" ${state.logFilterCat === 'all' ? 'selected' : ''}>All Events</option>
               <option value="chores" ${state.logFilterCat === 'chores' ? 'selected' : ''}>Chores &amp; Quests</option>
-              <option value="packs" ${state.logFilterCat === 'packs' ? 'selected' : ''}>Packs &amp; Pulls</option>
-              <option value="vault" ${state.logFilterCat === 'vault' ? 'selected' : ''}>Sold / Vaulted</option>
+              ${packsOn ? `<option value="packs" ${state.logFilterCat === 'packs' ? 'selected' : ''}>Packs &amp; Pulls</option>` : ''}
+              ${packsOn ? `<option value="vault" ${state.logFilterCat === 'vault' ? 'selected' : ''}>Sold / Vaulted</option>` : ''}
               <option value="rewards" ${state.logFilterCat === 'rewards' ? 'selected' : ''}>Real-Life Rewards</option>
               <option value="badges" ${state.logFilterCat === 'badges' ? 'selected' : ''}>Badges &amp; Levels</option>
             </select>
@@ -4289,28 +4385,30 @@ function renderHouseholdView() {
       </div>
     </div>
 
-    <!-- Player Card Vault Showcase -->
-    <section id="household-vault-showcase">
-      <div class="section-head" style="margin-bottom:12px;">
-        <div>
-          <h2 class="section-title" style="font-size:1.3rem;">
-            💎 ${esc(selectedPlayer?.avatar || '')} ${esc(selectedPlayer?.name || 'Player')}'s Card Vault
-          </h2>
-          <p class="section-sub">
-            ${state.householdVaultMeta.count} card${state.householdVaultMeta.count === 1 ? '' : 's'} •
-            Portfolio Value: <strong class="mono" style="color:var(--text-gold);">${gbp(state.householdVaultMeta.total_value_pence)}</strong>
-            ${selectedPlayer?.vault_stats?.grail_count ? ` • 👑 ${selectedPlayer.vault_stats.grail_count} Grail${selectedPlayer.vault_stats.grail_count > 1 ? 's' : ''}` : ''}
-          </p>
+    ${packsOn ? `
+      <!-- Player Card Vault Showcase -->
+      <section id="household-vault-showcase">
+        <div class="section-head" style="margin-bottom:12px;">
+          <div>
+            <h2 class="section-title" style="font-size:1.3rem;">
+              💎 ${esc(selectedPlayer?.avatar || '')} ${esc(selectedPlayer?.name || 'Player')}'s Card Vault
+            </h2>
+            <p class="section-sub">
+              ${state.householdVaultMeta.count} card${state.householdVaultMeta.count === 1 ? '' : 's'} •
+              Portfolio Value: <strong class="mono" style="color:var(--text-gold);">${gbp(state.householdVaultMeta.total_value_pence)}</strong>
+              ${selectedPlayer?.vault_stats?.grail_count ? ` • 👑 ${selectedPlayer.vault_stats.grail_count} Grail${selectedPlayer.vault_stats.grail_count > 1 ? 's' : ''}` : ''}
+            </p>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button class="btn btn-xs ${state.householdVaultSort === 'value_desc' ? 'btn-gold' : ''}" onclick="setHouseholdVaultSort('value_desc')">Highest Value</button>
+            <button class="btn btn-xs ${state.householdVaultSort === 'newest' ? 'btn-gold' : ''}" onclick="setHouseholdVaultSort('newest')">Newest</button>
+          </div>
         </div>
-        <div style="display:flex;gap:6px;">
-          <button class="btn btn-xs ${state.householdVaultSort === 'value_desc' ? 'btn-gold' : ''}" onclick="setHouseholdVaultSort('value_desc')">Highest Value</button>
-          <button class="btn btn-xs ${state.householdVaultSort === 'newest' ? 'btn-gold' : ''}" onclick="setHouseholdVaultSort('newest')">Newest</button>
-        </div>
-      </div>
 
-      <div class="player-vault-pills">${playerPills}</div>
-      ${showcaseGrid}
-    </section>
+        <div class="player-vault-pills">${playerPills}</div>
+        ${showcaseGrid}
+      </section>
+    ` : ''}
   `;
 }
 
@@ -4343,10 +4441,15 @@ function setLeaderSort(mode) {
 // TAB 7: ADMIN STUDIO (PULL RATES, PACKS/POOLS, TIDYQUEST IMPORT, ACCOUNTS)
 // ============================================================================
 function renderAdminView() {
-  const sub = state.adminSubTab;
+  const packsOn = isPackArenaEnabled();
+  let sub = state.adminSubTab;
+  if (!packsOn && (sub === 'odds' || sub === 'packs')) {
+    sub = 'accounts';
+    state.adminSubTab = 'accounts';
+  }
   let bodyHtml = '';
-  if (sub === 'odds') bodyHtml = renderAdminOddsTab();
-  else if (sub === 'packs') bodyHtml = renderAdminPacksTab();
+  if (sub === 'odds' && packsOn) bodyHtml = renderAdminOddsTab();
+  else if (sub === 'packs' && packsOn) bodyHtml = renderAdminPacksTab();
   else if (sub === 'goals') bodyHtml = renderAdminGoalsTab();
   else if (sub === 'import') bodyHtml = renderAdminImportTab();
   else if (sub === 'homeassistant') bodyHtml = renderAdminHomeAssistantTab();
@@ -4358,18 +4461,18 @@ function renderAdminView() {
     <div class="section-head">
       <div>
         <h1 class="section-title">⚙️ Admin Studio</h1>
-        <p class="section-sub">Configure pull rates, packs, monthly co-op goal pool, achievements, level milestones, Home Assistant, webhook alerts, backups, TidyQuest imports &amp; accounts.</p>
+        <p class="section-sub">${packsOn ? 'Configure pull rates, packs, monthly co-op goal pool, achievements, level milestones, Home Assistant, webhook alerts, backups, TidyQuest imports &amp; accounts.' : 'Configure household mode, goals, badges, level milestones, Home Assistant, alerts, resets, backups, TidyQuest imports &amp; accounts.'}</p>
       </div>
     </div>
 
     <div class="admin-tabs">
-      <button class="btn ${sub === 'odds' ? 'btn-primary' : ''}" onclick="setAdminSubTab('odds')">🎲 Pull Rates &amp; Odds</button>
-      <button class="btn ${sub === 'packs' ? 'btn-primary' : ''}" onclick="setAdminSubTab('packs')">🎴 Packs &amp; Pulls</button>
+      ${packsOn ? `<button class="btn ${sub === 'odds' ? 'btn-primary' : ''}" onclick="setAdminSubTab('odds')">🎲 Pull Rates &amp; Odds</button>` : ''}
+      ${packsOn ? `<button class="btn ${sub === 'packs' ? 'btn-primary' : ''}" onclick="setAdminSubTab('packs')">🎴 Packs &amp; Pulls</button>` : ''}
       <button class="btn ${sub === 'goals' ? 'btn-primary' : ''}" onclick="setAdminSubTab('goals')">🎯 Goals, Badges &amp; Milestones</button>
       <button class="btn ${sub === 'homeassistant' ? 'btn-primary' : ''}" onclick="setAdminSubTab('homeassistant')">🏠 Home Assistant</button>
       <button class="btn ${sub === 'alerts' ? 'btn-primary' : ''}" onclick="setAdminSubTab('alerts')">🔔 Alerts, Reset &amp; Backups</button>
       <button class="btn ${sub === 'import' ? 'btn-primary' : ''}" onclick="setAdminSubTab('import')">📥 Import TidyQuest</button>
-      <button class="btn ${sub === 'accounts' ? 'btn-primary' : ''}" onclick="setAdminSubTab('accounts')">👥 Accounts &amp; Sync</button>
+      <button class="btn ${sub === 'accounts' ? 'btn-primary' : ''}" onclick="setAdminSubTab('accounts')">👥 Accounts &amp; Settings</button>
       ${state.data?.is_server_admin ? `<button class="btn ${sub === 'households' ? 'btn-primary' : ''}" onclick="setAdminSubTab('households')">🏘️ Households (${(state.data.households || []).length})</button>` : ''}
     </div>
 
@@ -5184,15 +5287,31 @@ function renderAdminAccountsTab() {
 
         <div class="card">
           <h2 style="font-size:1.1rem;font-weight:800;margin-bottom:10px;">🏠 Household Settings</h2>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px;">
             <button class="btn btn-sm" onclick="openRenameHouseholdModal()">Rename "${esc(d.household_name)}"</button>
             <button class="btn btn-sm" onclick="toggleRegistration(${!d.registration_enabled})">
               ${d.registration_enabled ? '🔓 Self-Registration: ON (Click to disable)' : '🔒 Self-Registration: OFF (Click to enable)'}
             </button>
           </div>
+          <div style="padding:12px 14px;border-radius:12px;background:var(--surface-inset);border:1px solid var(--border-strong);">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+              <div style="flex:1;min-width:200px;">
+                <div style="font-weight:800;font-size:0.92rem;">🎴 Pack Arena &amp; Pokémon Card System</div>
+                <div class="muted-xs" style="margin-top:2px;line-height:1.45;">
+                  ${isPackArenaEnabled()
+                    ? 'Enabled — members can rip packs, collect cards in their Vault &amp; Pulldex, trade, and use the Trade-Up Forge.'
+                    : 'Disabled (Chores-Only Mode) — Pack Arena, Card Vault, Pulldex &amp; Pack odds are hidden. Members earn coins for Real-Life Rewards!'}
+                </div>
+              </div>
+              <button class="btn ${isPackArenaEnabled() ? 'btn-danger' : 'btn-green'} btn-sm" onclick="togglePackArena(${!isPackArenaEnabled()})">
+                ${isPackArenaEnabled() ? 'Disable Pack Arena' : 'Enable Pack Arena'}
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
+      ${isPackArenaEnabled() ? `
       <div class="card">
         <h2 style="font-size:1.1rem;font-weight:800;margin-bottom:6px;">🌐 Full Pokémon Card Catalog (TCGdex API v2)</h2>
         <div class="stats-row" style="grid-template-columns:repeat(3,1fr);margin:14px 0;">
@@ -5217,6 +5336,16 @@ function renderAdminAccountsTab() {
         </button>
         ${d.last_full_card_sync ? `<div class="muted-xs" style="margin-top:8px;text-align:center;">Last synced: ${new Date(d.last_full_card_sync).toLocaleString()}</div>` : ''}
       </div>
+      ` : `
+      <div class="card" style="display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:30px;">
+        <div style="font-size:2.4rem;margin-bottom:8px;">🧹</div>
+        <h2 style="font-size:1.15rem;font-weight:800;margin-bottom:6px;">Chores-Only Mode Active</h2>
+        <p class="muted-xs" style="max-width:340px;line-height:1.5;margin-bottom:14px;">
+          Pack Arena, Card Vault, Pulldex, Trade-Up Forge, and pack odds are currently hidden for this household. Your chores, calendar, shopping lists, meal planner, Mascot, Quest Trail, Daily Wheel &amp; Real-Life Reward Shop all work seamlessly!
+        </p>
+        <button class="btn btn-gold btn-sm" onclick="togglePackArena(true)">🎴 Re-Enable Pack Arena Anytime</button>
+      </div>
+      `}
     </div>
   `;
 }
@@ -7522,6 +7651,7 @@ function openAccountModal() {
           </select>
         </div>
 
+        ${isPackArenaEnabled() ? `
         <div class="form-group">
           <label style="display:flex;justify-content:space-between;align-items:center;">
             <span>Default Pack Theme</span>
@@ -7531,6 +7661,7 @@ function openAccountModal() {
             ${PACK_STYLES.map(st => `<option value="${st.id}" ${curPackStyle === st.id ? 'selected' : ''}>${st.icon} ${esc(st.name)}${st.id === 'classic' ? ' (Default)' : ''}</option>`).join('')}
           </select>
         </div>
+        ` : ''}
       </div>
 
       <label style="display:flex;align-items:center;gap:8px;font-size:0.86rem;font-weight:700;margin-bottom:12px;cursor:pointer;">
