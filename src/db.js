@@ -2,18 +2,90 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { AsyncLocalStorage } = require('node:async_hooks');
 const { DatabaseSync } = require('node:sqlite');
 const { CURATED_CARDS } = require('./curatedCards');
 const { hashPassword } = require('./auth');
 
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
 const DB_PATH = process.env.DB_PATH || path.join(DATA_DIR, 'housequest.db');
+const TENANT_ROOT_DIR = process.env.DB_PATH ? path.dirname(DB_PATH) : DATA_DIR;
+const HOUSEHOLDS_DIR = path.join(TENANT_ROOT_DIR, 'households');
+const REGISTRY_PATH = path.join(TENANT_ROOT_DIR, 'households.json');
 
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 
-const db = new DatabaseSync(DB_PATH);
-db.exec('PRAGMA journal_mode = WAL;');
-db.exec('PRAGMA foreign_keys = ON;');
+const householdAls = new AsyncLocalStorage();
+const tenantDbMap = new Map();
+
+function normalizeHouseholdSlug(raw) {
+  return String(raw || '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 32);
+}
+
+function readHouseholdRegistryRaw() {
+  try {
+    if (fs.existsSync(REGISTRY_PATH)) {
+      const parsed = JSON.parse(fs.readFileSync(REGISTRY_PATH, 'utf8'));
+      if (parsed && Array.isArray(parsed.households)) {
+        return parsed.households;
+      }
+    }
+  } catch {}
+  return [];
+}
+
+function writeHouseholdRegistry(list) {
+  fs.mkdirSync(path.dirname(REGISTRY_PATH), { recursive: true });
+  const tmp = `${REGISTRY_PATH}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify({ households: list }, null, 2), 'utf8');
+  fs.renameSync(tmp, REGISTRY_PATH);
+}
+
+function getDbFilePathForSlug(slug) {
+  if (!slug || slug === 'default') return DB_PATH;
+  return path.join(HOUSEHOLDS_DIR, `${slug}.db`);
+}
+
+function getCurrentHouseholdSlug() {
+  return householdAls.getStore() || 'default';
+}
+
+function runWithHousehold(slug, fn) {
+  const safeSlug = slug && (slug === 'default' || getHouseholdBySlug(slug)) ? slug : 'default';
+  return householdAls.run(safeSlug, fn);
+}
+
+function openTenantDb(slug) {
+  const safeSlug = slug || 'default';
+  if (tenantDbMap.has(safeSlug)) return tenantDbMap.get(safeSlug);
+  const filePath = getDbFilePathForSlug(safeSlug);
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const hDb = new DatabaseSync(filePath);
+  hDb.exec('PRAGMA journal_mode = WAL;');
+  hDb.exec('PRAGMA foreign_keys = ON;');
+  tenantDbMap.set(safeSlug, hDb);
+  householdAls.run(safeSlug, () => {
+    initSchema();
+    seedDefaults();
+  });
+  return hDb;
+}
+
+const db = new Proxy(
+  {},
+  {
+    get(_target, prop) {
+      const activeDb = openTenantDb(getCurrentHouseholdSlug());
+      const value = activeDb[prop];
+      return typeof value === 'function' ? value.bind(activeDb) : value;
+    },
+  }
+);
 
 const DEFAULT_PACKS = [
   {
@@ -1073,8 +1145,217 @@ function seedDefaults() {
   db.prepare(`INSERT OR IGNORE INTO settings (key, value) VALUES ('mascot_xp', '0')`).run();
 }
 
-initSchema();
-seedDefaults();
+function ensureRegistryInitialized() {
+  const raw = readHouseholdRegistryRaw();
+  const hasDefault = raw.some(h => h && h.slug === 'default');
+  if (!hasDefault) {
+    const defDb = openTenantDb('default');
+    const row = defDb.prepare(`SELECT value FROM settings WHERE key = 'household_name'`).get();
+    const defName = (row && row.value) ? row.value : 'HouseQuest HQ';
+    const next = [
+      { slug: 'default', name: defName, icon: '⚡', created_at: new Date().toISOString() },
+      ...raw.filter(h => h && h.slug && h.slug !== 'default'),
+    ];
+    writeHouseholdRegistry(next);
+    return next;
+  }
+  return raw;
+}
+
+function listHouseholds({ includeStats = false } = {}) {
+  const list = ensureRegistryInitialized();
+  return list.map(h => {
+    const entry = {
+      slug: h.slug,
+      name: h.name,
+      icon: h.icon || '🏠',
+      is_default: h.slug === 'default',
+      created_at: h.created_at || null,
+    };
+    if (includeStats) {
+      try {
+        const hDb = openTenantDb(h.slug);
+        const nameRow = hDb.prepare(`SELECT value FROM settings WHERE key = 'household_name'`).get();
+        if (nameRow && nameRow.value) entry.name = nameRow.value;
+        entry.member_count = hDb.prepare(`SELECT COUNT(*) AS cnt FROM users WHERE role != 'household'`).get()?.cnt || 0;
+        entry.room_count = hDb.prepare(`SELECT COUNT(*) AS cnt FROM rooms`).get()?.cnt || 0;
+        entry.chore_count = hDb.prepare(`SELECT COUNT(*) AS cnt FROM chores WHERE is_active = 1`).get()?.cnt || 0;
+      } catch {
+        entry.member_count = 0;
+        entry.room_count = 0;
+        entry.chore_count = 0;
+      }
+    }
+    return entry;
+  });
+}
+
+function getHouseholdBySlug(slug) {
+  if (!slug) return null;
+  const list = ensureRegistryInitialized();
+  return list.find(h => h.slug === slug) || null;
+}
+
+function copyCardCatalogFromDefault(targetSlug) {
+  if (!targetSlug || targetSlug === 'default') return 0;
+  try {
+    const defDb = openTenantDb('default');
+    const targetDb = openTenantDb(targetSlug);
+    const defCount = defDb.prepare('SELECT COUNT(*) AS cnt FROM cards_catalog').get()?.cnt || 0;
+    const tgtCount = targetDb.prepare('SELECT COUNT(*) AS cnt FROM cards_catalog').get()?.cnt || 0;
+    if (defCount <= tgtCount) return 0;
+
+    const rows = defDb.prepare(`
+      SELECT id, name, set_id, set_name, era, rarity, supertype, image_url, base_value_pence, source, series_id, series_name
+      FROM cards_catalog
+    `).all();
+    if (!rows.length) return 0;
+
+    const ins = targetDb.prepare(`
+      INSERT OR REPLACE INTO cards_catalog
+        (id, name, set_id, set_name, era, rarity, supertype, image_url, base_value_pence, source, series_id, series_name)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    targetDb.exec('BEGIN');
+    try {
+      for (const r of rows) {
+        ins.run(
+          r.id, r.name, r.set_id, r.set_name, r.era, r.rarity,
+          r.supertype, r.image_url, r.base_value_pence, r.source, r.series_id || '', r.series_name || ''
+        );
+      }
+      const syncRow = defDb.prepare(`SELECT value FROM settings WHERE key = 'last_full_card_sync'`).get();
+      if (syncRow && syncRow.value) {
+        targetDb.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('last_full_card_sync', ?)`).run(syncRow.value);
+      }
+      targetDb.exec('COMMIT');
+      return rows.length;
+    } catch {
+      targetDb.exec('ROLLBACK');
+      return 0;
+    }
+  } catch {
+    return 0;
+  }
+}
+
+function createHousehold({ name, slug, icon = '🏡', adminUsername = 'admin', adminName = 'Admin', adminPassword = 'housequest' } = {}) {
+  const cleanName = String(name || '').trim().slice(0, 48);
+  if (!cleanName) throw new Error('Household name is required');
+  const cleanSlug = normalizeHouseholdSlug(slug || cleanName);
+  if (!cleanSlug || cleanSlug.length < 2) throw new Error('Household URL slug must be at least 2 letters/numbers');
+  if (cleanSlug === 'default') throw new Error('"default" is reserved for the primary household');
+
+  const list = ensureRegistryInitialized();
+  if (list.some(h => h.slug === cleanSlug)) {
+    throw new Error(`A household with slug "${cleanSlug}" already exists`);
+  }
+
+  const cleanIcon = String(icon || '🏡').trim().slice(0, 8) || '🏡';
+  const cleanAdminUser = String(adminUsername || 'admin').toLowerCase().trim().replace(/[^a-z0-9._-]/g, '').slice(0, 28) || 'admin';
+  const cleanAdminName = String(adminName || 'Admin').trim().slice(0, 32) || 'Admin';
+  const cleanAdminPw = String(adminPassword || 'housequest');
+  if (cleanAdminPw.length < 4) throw new Error('Starter admin password must be at least 4 characters');
+
+  const entry = {
+    slug: cleanSlug,
+    name: cleanName,
+    icon: cleanIcon,
+    created_at: new Date().toISOString(),
+  };
+  list.push(entry);
+  writeHouseholdRegistry(list);
+
+  // Initialize isolated DB for this household
+  const hDb = openTenantDb(cleanSlug);
+  hDb.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('household_name', ?)`).run(cleanName);
+  const firstAdmin = hDb.prepare(`SELECT id FROM users WHERE role = 'admin' ORDER BY id ASC LIMIT 1`).get();
+  if (firstAdmin) {
+    hDb.prepare(`
+      UPDATE users
+      SET username = ?, name = ?, password_hash = ?, must_change_password = ?
+      WHERE id = ?
+    `).run(
+      cleanAdminUser,
+      cleanAdminName,
+      hashPassword(cleanAdminPw),
+      cleanAdminPw === 'housequest' ? 1 : 0,
+      firstAdmin.id
+    );
+  }
+
+  const copiedCards = copyCardCatalogFromDefault(cleanSlug);
+
+  return {
+    ...entry,
+    is_default: false,
+    admin_username: cleanAdminUser,
+    copied_cards: copiedCards,
+  };
+}
+
+function updateHouseholdMeta(slug, { name, icon } = {}) {
+  const list = ensureRegistryInitialized();
+  const item = list.find(h => h.slug === slug);
+  if (!item) throw new Error('Household not found');
+  if (name !== undefined) {
+    const cleanName = String(name || '').trim().slice(0, 48);
+    if (!cleanName) throw new Error('Household name is required');
+    item.name = cleanName;
+    const hDb = openTenantDb(slug);
+    hDb.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('household_name', ?)`).run(cleanName);
+  }
+  if (icon !== undefined) {
+    item.icon = String(icon || '🏠').trim().slice(0, 8) || '🏠';
+  }
+  writeHouseholdRegistry(list);
+  return { ...item, is_default: item.slug === 'default' };
+}
+
+function deleteHousehold(slug) {
+  if (!slug || slug === 'default') {
+    throw new Error('Cannot delete the primary default household');
+  }
+  const list = ensureRegistryInitialized();
+  const idx = list.findIndex(h => h.slug === slug);
+  if (idx === -1) throw new Error('Household not found');
+
+  if (tenantDbMap.has(slug)) {
+    try {
+      tenantDbMap.get(slug).close();
+    } catch {}
+    tenantDbMap.delete(slug);
+  }
+  const baseFile = getDbFilePathForSlug(slug);
+  for (const suffix of ['', '-wal', '-shm']) {
+    try {
+      if (fs.existsSync(baseFile + suffix)) fs.unlinkSync(baseFile + suffix);
+    } catch {}
+  }
+
+  list.splice(idx, 1);
+  writeHouseholdRegistry(list);
+  return { ok: true, deleted_slug: slug };
+}
+
+function findHouseholdByHaApiKey(apiKey) {
+  const cleanKey = String(apiKey || '').trim();
+  if (!cleanKey) return null;
+  for (const h of ensureRegistryInitialized()) {
+    try {
+      const hDb = openTenantDb(h.slug);
+      const row = hDb.prepare(`SELECT value FROM settings WHERE key = 'ha_api_key'`).get();
+      if (row && row.value && row.value === cleanKey) {
+        return h.slug;
+      }
+    } catch {}
+  }
+  return null;
+}
+
+// Initialize primary default household DB & registry at startup
+openTenantDb('default');
+ensureRegistryInitialized();
 
 module.exports = {
   db,
@@ -1085,4 +1366,13 @@ module.exports = {
   DEFAULT_MONTHLY_GOAL_TEMPLATES,
   DEFAULT_ACHIEVEMENTS,
   DEFAULT_LEVEL_MILESTONES,
+  getCurrentHouseholdSlug,
+  runWithHousehold,
+  listHouseholds,
+  getHouseholdBySlug,
+  createHousehold,
+  updateHouseholdMeta,
+  deleteHousehold,
+  findHouseholdByHaApiKey,
+  normalizeHouseholdSlug,
 };

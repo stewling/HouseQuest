@@ -677,13 +677,37 @@ function renderAuthScreen() {
         </form>
       `;
 
+  const households = info.households || [];
+  const householdPickerHtml = households.length > 1
+    ? `<div class="hh-picker-wrap">
+         <div class="muted-xs" style="font-weight:700;margin-bottom:6px;text-align:center;">🏘️ Choose Your Household</div>
+         ${
+           households.length <= 6
+             ? `<div class="hh-picker-grid">
+                  ${households.map(h => `
+                    <button type="button"
+                            class="hh-picker-btn ${h.slug === (info.household_slug || 'default') ? 'active' : ''}"
+                            onclick="selectLoginHousehold('${esc(h.slug)}')">
+                      <span>${esc(h.icon || '🏠')}</span>
+                      <span>${esc(h.name)}</span>
+                    </button>
+                  `).join('')}
+                </div>`
+             : `<select onchange="selectLoginHousehold(this.value)" style="width:100%;">
+                  ${households.map(h => `<option value="${esc(h.slug)}" ${h.slug === (info.household_slug || 'default') ? 'selected' : ''}>${esc(h.icon || '🏠')} ${esc(h.name)}</option>`).join('')}
+                </select>`
+         }
+       </div>`
+    : '';
+
   authEl.innerHTML = `
     <div class="auth-card">
       <div style="display:flex;justify-content:flex-end;margin-bottom:6px;">
         <button type="button" class="btn btn-xs" onclick="openThemeModal()">🎨 Theme</button>
       </div>
+      ${householdPickerHtml}
       <div class="auth-header">
-        <div class="brand-logo" style="margin:0 auto 10px;width:52px;height:52px;font-size:1.65rem;">⚡</div>
+        <div class="brand-logo" style="margin:0 auto 10px;width:52px;height:52px;font-size:1.65rem;">${esc(info.household_icon || '⚡')}</div>
         <h1 style="font-family:'Space Grotesk',sans-serif;font-size:1.65rem;">${esc(info.household_name)}</h1>
         <p class="muted-xs" style="margin-top:4px;">HouseQuest • Sign in to your personal account &amp; Pokémon Vault</p>
       </div>
@@ -4327,6 +4351,7 @@ function renderAdminView() {
   else if (sub === 'import') bodyHtml = renderAdminImportTab();
   else if (sub === 'homeassistant') bodyHtml = renderAdminHomeAssistantTab();
   else if (sub === 'alerts') bodyHtml = renderAdminAlertsBackupTab();
+  else if (sub === 'households' && state.data?.is_server_admin) bodyHtml = renderAdminHouseholdsTab();
   else bodyHtml = renderAdminAccountsTab();
 
   return `
@@ -4345,6 +4370,7 @@ function renderAdminView() {
       <button class="btn ${sub === 'alerts' ? 'btn-primary' : ''}" onclick="setAdminSubTab('alerts')">🔔 Alerts, Reset &amp; Backups</button>
       <button class="btn ${sub === 'import' ? 'btn-primary' : ''}" onclick="setAdminSubTab('import')">📥 Import TidyQuest</button>
       <button class="btn ${sub === 'accounts' ? 'btn-primary' : ''}" onclick="setAdminSubTab('accounts')">👥 Accounts &amp; Sync</button>
+      ${state.data?.is_server_admin ? `<button class="btn ${sub === 'households' ? 'btn-primary' : ''}" onclick="setAdminSubTab('households')">🏘️ Households (${(state.data.households || []).length})</button>` : ''}
     </div>
 
     ${bodyHtml}
@@ -8499,6 +8525,25 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
-refreshAll(false).catch(err => {
-  toast(err.message, 'error');
-});
+(async function bootApp() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const hSlug = String(params.get('h') || '').trim().toLowerCase();
+    if (hSlug) {
+      const cookieMatch = document.cookie.match(/(?:^|;\s*)hq_household=([^;]+)/);
+      const curCookieSlug = cookieMatch ? decodeURIComponent(cookieMatch[1]).toLowerCase() : 'default';
+      if (curCookieSlug !== hSlug) {
+        await api('/api/households/select', {
+          method: 'POST',
+          body: JSON.stringify({ slug: hSlug }),
+        }).catch(() => {});
+      }
+      params.delete('h');
+      const qs = params.toString();
+      window.history.replaceState({}, '', window.location.pathname + (qs ? `?${qs}` : '') + window.location.hash);
+    }
+  } catch {}
+  refreshAll(false).catch(err => {
+    toast(err.message, 'error');
+  });
+})();

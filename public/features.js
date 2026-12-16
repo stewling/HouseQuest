@@ -1135,3 +1135,220 @@ async function sendTestNativePush() {
     toast(err.message, 'error');
   }
 }
+
+// ============================================================================
+// 8. MULTI-HOUSEHOLD PICKER & SERVER ADMIN HOUSEHOLD MANAGEMENT
+// ============================================================================
+async function selectLoginHousehold(slug) {
+  try {
+    await api('/api/households/select', {
+      method: 'POST',
+      body: JSON.stringify({ slug }),
+    });
+    state.selectedLoginUsername = '';
+    state.authMode = 'login';
+    await showAuthScreen();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+function renderAdminHouseholdsTab() {
+  if (!state.data?.is_server_admin) {
+    return `<div class="card" style="padding:28px;text-align:center;">Server Admin only (available from the primary household).</div>`;
+  }
+  const households = state.data?.households || [];
+  const origin = window.location.origin;
+
+  return `
+    <div class="two-col">
+      <div class="card">
+        <h2 style="font-size:1.15rem;font-weight:800;margin-bottom:6px;">➕ Create New Household</h2>
+        <p class="muted-xs" style="line-height:1.5;margin-bottom:14px;">
+          Spin up a completely isolated household on this same server — separate SQLite database, separate logins, rooms, chores, vaults, Pulldex, Mascot, Quest Trail, webhooks &amp; Home Assistant key. Automatically inherits your synced Pokémon card catalog!
+        </p>
+        <form onsubmit="submitCreateHousehold(event)">
+          <div class="form-row">
+            <div class="form-group">
+              <label>Household Name *</label>
+              <input name="name" required maxlength="48" placeholder="e.g. Smith Family HQ" oninput="autoFillHouseholdSlug(this.value)" />
+            </div>
+            <div class="form-group">
+              <label>Emoji Icon</label>
+              ${renderEmojiPickerField('icon', '🏡', 'rooms')}
+            </div>
+          </div>
+          <div class="form-group">
+            <label>URL Slug * <span class="muted-xs">(lowercase letters, numbers &amp; hyphens)</span></label>
+            <input id="new-hh-slug" name="slug" required maxlength="32" pattern="[a-z0-9][a-z0-9\\-]*" placeholder="e.g. smith-family" />
+          </div>
+          <div style="border-top:1px solid var(--border);margin:12px 0 10px;padding-top:10px;font-weight:800;font-size:0.86rem;">
+            👑 Starter Household Admin Account
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label>Admin Username</label>
+              <input name="admin_username" value="admin" maxlength="28" required />
+            </div>
+            <div class="form-group">
+              <label>Admin Display Name</label>
+              <input name="admin_name" value="Admin" maxlength="32" required />
+            </div>
+          </div>
+          <div class="form-group">
+            <label>Starter Password (min 4 chars)</label>
+            <input name="admin_password" type="text" value="housequest" minlength="4" required />
+            <div class="muted-xs" style="margin-top:3px;">If left as <code>housequest</code>, the new household admin will be prompted to change it on first login.</div>
+          </div>
+          <button type="submit" class="btn btn-primary">🏘️ Create Household</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <h2 style="font-size:1.15rem;font-weight:800;margin-bottom:6px;">🏘️ Households on This Server (${households.length})</h2>
+        <p class="muted-xs" style="line-height:1.5;margin-bottom:14px;">
+          Family members can pick their household on the login screen or bookmark their direct link below.
+        </p>
+
+        <div style="display:flex;flex-direction:column;gap:10px;">
+          ${households.map(h => {
+            const directUrl = h.is_default ? `${origin}/?h=default` : `${origin}/?h=${encodeURIComponent(h.slug)}`;
+            return `
+              <div style="padding:12px 14px;border-radius:13px;background:var(--surface-inset);border:1px solid ${h.is_default ? 'rgba(245,158,11,0.45)' : 'var(--border-strong)'};">
+                <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
+                  <div>
+                    <div style="font-weight:800;font-size:1rem;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                      <span>${esc(h.icon || '🏠')}</span>
+                      <span>${esc(h.name)}</span>
+                      ${h.is_default ? `<span class="badge-pill" style="background:var(--chip-gold-bg);color:var(--text-gold);">PRIMARY</span>` : `<span class="zone-tag mono">${esc(h.slug)}</span>`}
+                    </div>
+                    <div class="muted-xs" style="margin-top:3px;">
+                      👥 ${h.member_count ?? 0} members • 🏠 ${h.room_count ?? 0} rooms • 🧹 ${h.chore_count ?? 0} chores
+                    </div>
+                    <div class="muted-xs mono" style="margin-top:4px;word-break:break-all;opacity:0.85;">${esc(directUrl)}</div>
+                  </div>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                    <button type="button" class="btn btn-gold btn-xs" onclick="copyHouseholdDirectLink('${esc(directUrl)}')">📋 Copy Link</button>
+                    <button type="button" class="btn btn-xs" onclick="openEditServerHouseholdModal('${esc(h.slug)}')">✏️ Edit</button>
+                    ${!h.is_default ? `<button type="button" class="btn btn-xs" onclick="switchToHouseholdLogin('${esc(h.slug)}')" title="Sign out and switch to this household's login screen">🔀 Switch</button>` : ''}
+                    ${!h.is_default ? `<button type="button" class="btn btn-danger btn-xs" onclick="deleteServerHousehold('${esc(h.slug)}', '${esc(h.name).replace(/'/g, "\\'")}')">🗑️</button>` : ''}
+                  </div>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function autoFillHouseholdSlug(nameVal) {
+  const slugEl = document.getElementById('new-hh-slug');
+  if (!slugEl || slugEl.dataset.touched === '1') return;
+  slugEl.value = String(nameVal || '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 32);
+}
+
+async function submitCreateHousehold(e) {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  try {
+    const res = await api('/api/server-admin/households', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: fd.get('name'),
+        slug: fd.get('slug'),
+        icon: fd.get('icon'),
+        admin_username: fd.get('admin_username'),
+        admin_name: fd.get('admin_name'),
+        admin_password: fd.get('admin_password'),
+      }),
+    });
+    const hh = res.household;
+    const cardNote = hh.copied_cards ? ` (${hh.copied_cards.toLocaleString()} Pokémon cards pre-loaded!)` : '';
+    toast(`🏘️ Created "${hh.name}"!${cardNote}`, 'gold');
+    await refreshAll();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+function copyHouseholdDirectLink(url) {
+  navigator.clipboard?.writeText(url)
+    .then(() => toast('📋 Direct household link copied!', 'gold'))
+    .catch(() => toast(url, 'info'));
+}
+
+function openEditServerHouseholdModal(slug) {
+  const hh = (state.data?.households || []).find(h => h.slug === slug);
+  if (!hh) return;
+  openModal(`
+    <div class="modal-head">
+      <h2>✏️ Edit Household</h2>
+      <button class="modal-close" onclick="closeModal()">✕</button>
+    </div>
+    <form onsubmit="submitEditServerHousehold(event, '${esc(hh.slug)}')">
+      <div class="form-row">
+        <div class="form-group">
+          <label>Household Name</label>
+          <input name="name" value="${esc(hh.name)}" maxlength="48" required />
+        </div>
+        <div class="form-group">
+          <label>Emoji Icon</label>
+          ${renderEmojiPickerField('icon', hh.icon || '🏡', 'rooms')}
+        </div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+        <button type="button" class="btn" onclick="closeModal()">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save Changes</button>
+      </div>
+    </form>
+  `);
+}
+
+async function submitEditServerHousehold(e, slug) {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  try {
+    await api(`/api/server-admin/households/${encodeURIComponent(slug)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ name: fd.get('name'), icon: fd.get('icon') }),
+    });
+    closeModal();
+    toast('Household updated!', 'gold');
+    await refreshAll();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function switchToHouseholdLogin(slug) {
+  try {
+    await api('/api/households/select', {
+      method: 'POST',
+      body: JSON.stringify({ slug }),
+    });
+    state.selectedLoginUsername = '';
+    state.authMode = 'login';
+    await showAuthScreen();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function deleteServerHousehold(slug, name) {
+  const typed = prompt(`Permanently delete household "${name}" and ALL of its accounts, chores, vaults & history?\n\nType the slug "${slug}" to confirm:`);
+  if (typed !== slug) return;
+  try {
+    await api(`/api/server-admin/households/${encodeURIComponent(slug)}`, { method: 'DELETE' });
+    toast(`Deleted household "${name}".`, 'info');
+    await refreshAll();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}

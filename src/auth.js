@@ -9,6 +9,7 @@ const crypto = require('node:crypto');
 
 const TOKEN_TTL_SECONDS = 60 * 60 * 24 * 30; // 30 days
 const COOKIE_NAME = 'hq_session';
+const HOUSEHOLD_COOKIE_NAME = 'hq_household';
 
 // Simple in-memory login failure limiter (matches TidyQuest's brute-force guard)
 const failedLogins = new Map(); // key -> { count, resetAt }
@@ -75,7 +76,7 @@ function getSessionSecret(db) {
   return fresh;
 }
 
-function signToken(db, user) {
+function signToken(db, user, householdSlug = 'default') {
   const secret = getSessionSecret(db);
   const header = base64UrlEncode(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
   const now = Math.floor(Date.now() / 1000);
@@ -83,6 +84,7 @@ function signToken(db, user) {
     JSON.stringify({
       sub: user.id,
       tv: user.token_version || 1,
+      hh: householdSlug || 'default',
       iat: now,
       exp: now + TOKEN_TTL_SECONDS,
     })
@@ -91,7 +93,7 @@ function signToken(db, user) {
   return `${header}.${payload}.${sig}`;
 }
 
-function verifyToken(db, token) {
+function verifyToken(db, token, expectedHouseholdSlug = null) {
   if (!token || typeof token !== 'string') return null;
   const parts = token.split('.');
   if (parts.length !== 3) return null;
@@ -106,6 +108,7 @@ function verifyToken(db, token) {
     const parsed = JSON.parse(base64UrlDecode(payload));
     if (!parsed || typeof parsed.sub !== 'number') return null;
     if (parsed.exp && parsed.exp < Math.floor(Date.now() / 1000)) return null;
+    if (expectedHouseholdSlug && (parsed.hh || 'default') !== expectedHouseholdSlug) return null;
     return parsed;
   } catch {
     return null;
@@ -140,10 +143,24 @@ function clearSessionCookie() {
   return `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
 }
 
-function getAuthenticatedUser(db, req) {
+function buildHouseholdCookie(slug, maxAge = 60 * 60 * 24 * 365) {
+  return `${HOUSEHOLD_COOKIE_NAME}=${encodeURIComponent(slug || 'default')}; Path=/; SameSite=Lax; Max-Age=${maxAge}`;
+}
+
+function extractHouseholdSlugFromReq(req, urlObj = null) {
+  const fromQuery = urlObj && urlObj.searchParams ? urlObj.searchParams.get('h') : null;
+  if (fromQuery) return String(fromQuery).trim().toLowerCase();
+  const fromHeader = req.headers['x-housequest-household'];
+  if (fromHeader) return String(fromHeader).trim().toLowerCase();
+  const cookies = parseCookies(req);
+  if (cookies[HOUSEHOLD_COOKIE_NAME]) return String(cookies[HOUSEHOLD_COOKIE_NAME]).trim().toLowerCase();
+  return 'default';
+}
+
+function getAuthenticatedUser(db, req, expectedHouseholdSlug = null) {
   const token = extractToken(req);
   if (!token) return null;
-  const payload = verifyToken(db, token);
+  const payload = verifyToken(db, token, expectedHouseholdSlug);
   if (!payload) return null;
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(payload.sub);
   if (!user) return null;
@@ -157,8 +174,11 @@ module.exports = {
   verifyPassword,
   signToken,
   verifyToken,
+  parseCookies,
   buildSessionCookie,
   clearSessionCookie,
+  buildHouseholdCookie,
+  extractHouseholdSlugFromReq,
   getAuthenticatedUser,
   checkRateLimit,
   recordLoginFailure,

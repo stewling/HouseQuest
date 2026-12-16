@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { handleApi } = require('./src/routes');
-const { db, DB_PATH } = require('./src/db');
+const { db, DB_PATH, listHouseholds, runWithHousehold } = require('./src/db');
 const { checkDueSoonAlerts } = require('./src/webhooks');
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -87,9 +87,13 @@ server.listen(PORT, HOST, () => {
   }
   console.log(`   Database: ${DB_PATH}\n`);
 
-  // Background checker for Due Soon chore & quest webhook alerts (every 10 minutes)
-  const runDueCheck = () => {
-    checkDueSoonAlerts(db).catch(() => {});
+  // Background checker for Due Soon chore & quest webhook alerts across ALL households (every 10 minutes)
+  const runDueCheck = async () => {
+    for (const h of listHouseholds()) {
+      try {
+        await runWithHousehold(h.slug, () => checkDueSoonAlerts(db));
+      } catch {}
+    }
   };
   setTimeout(runDueCheck, 60 * 1000).unref();
   setInterval(runDueCheck, 10 * 60 * 1000).unref();

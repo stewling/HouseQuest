@@ -5988,3 +5988,42 @@ body.kid-mode .q-task-desc {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* Multi-Household Login Picker */
+.hh-picker-wrap {
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border-radius: 13px;
+  background: var(--surface-inset);
+  border: 1px solid var(--border-strong);
+}
+.hh-picker-grid {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+.hh-picker-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1.5px solid var(--border-strong);
+  background: var(--bg-card);
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.hh-picker-btn:hover {
+  color: var(--text-strong);
+  border-color: var(--gold);
+}
+.hh-picker-btn.active {
+  background: var(--primary-grad);
+  border-color: transparent;
+  color: #ffffff;
+}
