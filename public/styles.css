@@ -6027,3 +6027,40 @@ body.kid-mode .q-task-desc {
   border-color: transparent;
   color: #ffffff;
 }
+
+/* Modal header alignment & Mascot/Insights polish */
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.modal-head h2 {
+  margin: 0;
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 1.25rem;
+}
+.modal-close {
+  border: 1px solid var(--border-strong);
+  background: var(--surface-inset);
+  color: var(--text);
+  border-radius: 8px;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.modal-close:hover {
+  background: var(--hover-tint);
+}
+.mascot-avatar-orb {
+  font-size: 1.5rem;
+  white-space: nowrap;
+  line-height: 1;
+}
+.hp-bar-fill.healthy {
+  background: linear-gradient(90deg, #16a34a, #4ade80);
+}

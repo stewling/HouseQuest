@@ -17,7 +17,7 @@ Complete decaying room chores, recurring quests, and breakable Monthly Co-Op Hou
 - **🏘️ Multi-Household Hosting (1 Server, Unlimited Isolated Families)**: The primary household's **Server Admin** can create, rename, or remove separate households right inside **Admin Studio → 🏘️ Households**. Each household runs on its own isolated SQLite database (`data/households/<slug>.db`) with separate accounts, rooms, chores, card vaults, Mascot, Quest Trail, webhooks, and Home Assistant API keys — automatically pre-loaded with your synced Pokémon card catalog! Family members simply pick their household on the **Login Screen** or bookmark their direct link (`/?h=<slug>`).
 - **🏠 Shared Household (Kiosk) Login**: Create a shared single login in **Admin Studio → Accounts** for a wall tablet, kitchen iPad, or shared phone — tap **✓ Done** on any task to pick who completed it with 1 tap (with optional completion note), or tap **🤝 Split All** to auto-split coins, XP, streaks, and Monthly Co-Op credit evenly across the whole household (while keeping personal Pack Arena / Vault / Coin wallets protected behind individual logins).
 
-![Login Screen](docs/screenshots/01-login.png)
+![Multi-Household Login Screen & Household Picker](docs/screenshots/01-login.png)
 ![Account Profile & Defaults Popup](docs/screenshots/26-account-profile.png)
 
 ---
@@ -39,8 +39,10 @@ Complete decaying room chores, recurring quests, and breakable Monthly Co-Op Hou
   - Completing a goal unbroken lets **every household member** claim shared coins, XP, and bonus low-tier packs.
 
 ![Desktop Focus Queue Quests Board & Compact Status Strip](docs/screenshots/02-quests.png)
+![15-Minute Speed Clean Blitz Modal](docs/screenshots/34-speed-clean-blitz.png)
+![Offline Printable QR Code & NFC Sticker Modal](docs/screenshots/35-qr-nfc-sticker.png)
 ![Confirm Chore Completed with Optional Note](docs/screenshots/27-confirm-task-note.png)
-![Split Chore 50/50 Modal](docs/screenshots/24-split-chore.png)
+![Split Chore Modal](docs/screenshots/24-split-chore.png)
 
 ---
 
@@ -62,6 +64,9 @@ Complete decaying room chores, recurring quests, and breakable Monthly Co-Op Hou
 - **🔒 Private Shopping List per User**: Every individual user gets their own private shopping list completely hidden from all other accounts (enforced server-side) — ideal for personal errands, surprise gifts, or personal items.
 - **🍽️ Weekly Meal Planner → 1-Click Shopping List**: Plan Mon–Sun Dinners & Lunches from a saved **Household Favourite Meals** library (with ingredient lists) and hit **🛒 Send Week to Shopping List** (or add a single recipe's ingredients) to populate the Shared Household Shopping List automatically without duplicates.
 - **Home Assistant Native To-Do Sync**: Syncs the Shared Shopping List to `todo.housequest_shopping_list` in Home Assistant so voice assistants (*"Add milk to shopping list"*) add straight into HouseQuest.
+
+![Shared & Private Shopping Lists with Quick Staples](docs/screenshots/29-shopping-staples.png)
+![Weekly Meal Planner & Favourite Recipes](docs/screenshots/30-meal-planner.png)
 
 ---
 
@@ -111,6 +116,7 @@ Complete decaying room chores, recurring quests, and breakable Monthly Co-Op Hou
 - **🔄 Player-to-Player Card Trading & Gifting**: Propose card-for-card trades (with optional coin sweeteners) or send **🎁 Free Gifts** directly to another household member's Vault — atomic swaps with zero economy inflation.
 
 ![Card Vault](docs/screenshots/09-vault.png)
+![Vault Trade-Up Forge](docs/screenshots/32-vault-forge.png)
 
 ---
 
@@ -121,6 +127,7 @@ Complete decaying room chores, recurring quests, and breakable Monthly Co-Op Hou
 - **Daily Free Starter Packs**: Leveling up unlocks *more* low-tier £0.80 Poké Penny packs per day (`1×` at Lv 3 → `2×` at Lv 6 → `3×` at Lv 12 → `4×` at Lv 20 → `5×` at Lv 30) — fun daily rips without flooding the economy.
 - **Repeatable Weekly Goals & Lifetime Badges**: Unlock small coin bonuses (e.g. *Weekly Ripper*: open 10 packs this week for `+£0.50`) and **equip any unlocked badge next to your name** across the Topbar, Leaderboard, Totals table, and Household Log.
 
+![Growing House Mascot & Monthly Pokémon Region Quest Trail](docs/screenshots/31-mascot-quest-trail.png)
 ![Daily Prize Wheel & Free Starter Packs](docs/screenshots/10-daily-wheel.png)
 ![Weekly Goals, Lifetime Badges & Level Milestones](docs/screenshots/11-badges-goals.png)
 
@@ -133,6 +140,7 @@ Complete decaying room chores, recurring quests, and breakable Monthly Co-Op Hou
 - **Player Vault Showcase**: Preview every member's top 3 pulls on the leaderboard and browse any player's full Card Vault right on the Household page.
 
 ![Household Leaderboard, Totals, Log & Vault Showcase](docs/screenshots/12-household.png)
+![Household Insights & Slipping-Chore Analytics](docs/screenshots/33-insights-analytics.png)
 
 ---
 
@@ -144,7 +152,9 @@ Complete decaying room chores, recurring quests, and breakable Monthly Co-Op Hou
 - **TidyQuest Setup Importer**: Migrate directly from an existing [TidyQuest](https://github.com/TidyQuest/TidyQuest) deployment by uploading either `tidyquest-backup.json` (`Settings → Export Data`) or a raw `tidyquest.db` SQLite database file.
 - **Full Card Catalog Sync**: One-click sync across all English Pokémon TCG cards, sets, and eras directly from the public **[TCGdex API v2](https://tcgdex.dev/)** — no API key required.
 
-![Admin Studio](docs/screenshots/13-admin-studio.png)
+![Admin Studio — Multi-Household Server Management](docs/screenshots/36-admin-households.png)
+![Admin Studio — House Cleanliness Reset, Native Push, Telegram & Backups](docs/screenshots/37-admin-alerts-reset.png)
+![Admin Studio — Pull Rates & Odds](docs/screenshots/13-admin-studio.png)
 
 ---
 
