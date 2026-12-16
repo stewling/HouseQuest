@@ -1,0 +1,1137 @@
+'use strict';
+
+// ============================================================================
+// HouseQuest Extended Features Frontend Module:
+// - Growing House Mascot (Pokémon Partner Evolution) & Monthly Quest Trail
+// - Vault Card "Trade-Up Forge" (5 cards -> 1 house-edged card)
+// - Household Insights & Slipping-Chore Analytics
+// - Strict Mode Approval Queue & Proof Photo Compression
+// - Household Log Cheers
+// - Printable Offline SVG QR Code & NFC Quick-Complete Modal
+// - 15-Minute Speed Clean Blitz Mode
+// - Native PWA Web Push Subscription Management
+// - Kid Mode Helper
+// ============================================================================
+
+const featuresState = {
+  householdSubTab: 'overview', // 'overview' | 'insights' | 'approvals'
+  insights: null,
+  approvals: null,
+  forgeSelectedIds: [],
+  forgeResult: null,
+  blitz: {
+    open: false,
+    secondsLeft: 15 * 60,
+    running: false,
+    timerId: null,
+    choreIds: [],
+    completedIds: [],
+  },
+  qrDeepLinkHandled: false,
+};
+
+function applyKidModeClass() {
+  const u = state.data?.active_user;
+  const isKid = Boolean(u && (u.kid_mode || u.role === 'child'));
+  document.body.classList.toggle('kid-mode', isKid);
+}
+
+// ============================================================================
+// 1. GROWING HOUSE MASCOT & MONTHLY POKEMON REGION QUEST TRAIL
+// ============================================================================
+function renderMascotAndTrailSection() {
+  const m = state.data?.mascot;
+  const trail = state.data?.quest_trail;
+  if (!m || !trail) return '';
+  const isAdmin = state.data?.active_user?.role === 'admin';
+  const isShared = state.data?.active_user?.role === 'household';
+
+  const tilesHtml = (trail.tiles || []).map(t => {
+    const isHere = t.space === trail.current_space;
+    const isPassed = t.space < trail.current_space;
+    const cls = `trail-tile ${isHere ? 'is-here' : ''} ${isPassed ? 'is-passed' : ''} trail-type-${t.type}`;
+    return `
+      <div class="${cls}" title="Space ${t.space}: ${esc(t.label)}">
+        <span class="trail-num">${t.space}</span>
+        <span class="trail-ico">${isHere ? esc(m.stage_icon) : esc(t.icon)}</span>
+        ${t.type !== 'path' ? `<span class="trail-tag">${t.type === 'coins' ? gbp(t.amount_pence) : t.type === 'pack' ? '80p Pack' : t.type === 'boost' ? '+2' : 'FINISH'}</span>` : ''}
+      </div>
+    `;
+  }).join('');
+
+  return `
+    <div class="two-col" style="margin-bottom:20px;">
+      <div class="card mascot-card" style="border-color:${esc(m.accent)}55;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px;">
+          <div style="display:flex;align-items:center;gap:12px;">
+            <div class="mascot-avatar-orb" style="border-color:${esc(m.accent)};box-shadow:0 0 24px ${esc(m.accent)}44;" onclick="petHouseMascot()" title="Tap to cheer up ${esc(m.name)}!">
+              <span>${esc(m.stage_icon)}</span>
+            </div>
+            <div>
+              <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+                <h2 style="font-size:1.15rem;font-weight:800;margin:0;">${esc(m.name)}</h2>
+                <span class="badge-pill" style="background:${esc(m.accent)}22;color:${esc(m.accent)};border:1px solid ${esc(m.accent)}55;">${esc(m.stage_name)}</span>
+                <span class="hp-pill ${m.mood.tone}">${esc(m.mood.icon)} ${esc(m.mood.label)}</span>
+              </div>
+              <div class="muted-xs" style="margin-top:3px;">${esc(m.stage_title)} • ${m.xp} House XP</div>
+            </div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button class="btn btn-sm" onclick="petHouseMascot()">🤗 Pet</button>
+            ${isAdmin ? `<button class="btn btn-sm" onclick="openMascotConfigModal()">✏️ Edit</button>` : ''}
+          </div>
+        </div>
+
+        <div class="mascot-quote">"${esc(m.mood.quote)}"</div>
+
+        <div style="margin-top:12px;">
+          <div style="display:flex;justify-content:space-between;font-size:0.78rem;margin-bottom:4px;">
+            <span class="muted-xs">Evolution Progress</span>
+            <strong>${m.next_stage ? `${m.xp} / ${m.next_stage.min_xp} XP → ${esc(m.next_stage.icon)} ${esc(m.next_stage.name)}` : '👑 Max Evolution Reached!'}</strong>
+          </div>
+          <div class="hp-bar-track" style="height:10px;">
+            <div class="hp-bar-fill healthy" style="width:${m.pct_to_next}%;background:${esc(m.accent)};"></div>
+          </div>
+          <div class="muted-xs" style="margin-top:6px;">Every chore or quest completed anywhere in the house feeds <strong>+5 XP</strong> to ${esc(m.name)} and earns <strong>+1 Quest Trail Star</strong>!</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+          <div>
+            <h2 style="font-size:1.15rem;font-weight:800;margin:0;">${esc(trail.theme_icon)} ${esc(trail.theme_name)}</h2>
+            <div class="muted-xs" style="margin-top:2px;">
+              Monthly Co-Op Board • Space <strong>${trail.current_space}/${trail.total_spaces}</strong> • ⭐ ${trail.stars_total} stars
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span class="q-stat-pill">🎲 <strong>${trail.rolls_banked}</strong> roll${trail.rolls_banked === 1 ? '' : 's'} ready</span>
+            ${!isShared ? `
+              <button class="btn btn-gold btn-sm" onclick="rollQuestTrailDie()" ${trail.can_roll_now ? '' : 'disabled'}>
+                ${trail.completed_at ? '🏆 Trail Complete!' : '🎲 Roll Die (1–6)'}
+              </button>
+            ` : ''}
+          </div>
+        </div>
+
+        <div class="trail-board-grid">
+          ${tilesHtml}
+        </div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-top:10px;font-size:0.78rem;" class="muted-xs">
+          <span>Every 2 chores/quests = 1 Dice Roll (${trail.stars_to_next_roll} more star${trail.stars_to_next_roll === 1 ? '' : 's'} for next roll)</span>
+          <span>Today: ${trail.rolls_today}/${trail.max_rolls_per_day} rolls used</span>
+        </div>
+
+        ${(trail.history || []).length ? `
+          <div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--border);font-size:0.78rem;">
+            <div class="muted-xs" style="font-weight:700;margin-bottom:4px;">Recent Trail Moves</div>
+            ${trail.history.slice(0, 3).map(h => `
+              <div style="display:flex;justify-content:space-between;gap:8px;padding:2px 0;">
+                <span>${esc(h.avatar || '⚡')} <strong>${esc(h.by)}</strong> rolled 🎲 <strong>${h.die}</strong> → Space ${h.space} ${esc(h.tile_icon || '')}</span>
+                <span class="muted-xs">${esc(h.reward_summary || '')}</span>
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
+      </div>
+    </div>
+  `;
+}
+
+async function petHouseMascot() {
+  try {
+    const res = await api('/api/mascot/pet', { method: 'POST', body: '{}' });
+    toast(`🐾 ${res.message}`, 'gold');
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function rollQuestTrailDie() {
+  try {
+    const res = await api('/api/trail/roll', { method: 'POST', body: '{}' });
+    const rewardText = (res.rewards_summary || []).length ? ` — ${res.rewards_summary.join(' ')}` : '';
+    toast(`🎲 Rolled a ${res.die}! Advanced to Space ${res.space}/24${rewardText}`, 'gold');
+    await refreshAll();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+function openMascotConfigModal() {
+  const m = state.data?.mascot;
+  if (!m) return;
+  openModal(`
+    <div class="modal-head">
+      <h2>🐾 Choose Household Partner</h2>
+      <button class="modal-close" onclick="closeModal()">✕</button>
+    </div>
+    <form onsubmit="saveMascotConfig(event)">
+      <div class="form-group">
+        <label>Partner Nickname</label>
+        <input name="name" required maxlength="28" value="${esc(m.name)}" />
+      </div>
+      <div class="form-group">
+        <label>Partner Evolution Line</label>
+        <div class="mascot-species-grid">
+          ${(m.all_species || []).map(sp => `
+            <label class="mascot-species-opt ${sp.id === m.species ? 'active' : ''}">
+              <input type="radio" name="species" value="${esc(sp.id)}" ${sp.id === m.species ? 'checked' : ''} style="display:none;" onchange="this.closest('.mascot-species-grid').querySelectorAll('.mascot-species-opt').forEach(el=>el.classList.remove('active'));this.closest('.mascot-species-opt').classList.add('active');" />
+              <div style="font-size:1.35rem;">${sp.stages.map(st => st.icon).join(' → ')}</div>
+              <div style="font-weight:800;font-size:0.84rem;margin-top:4px;">${esc(sp.label)}</div>
+              <div class="muted-xs">${sp.stages.slice(1).map(st => st.name).join(' → ')}</div>
+            </label>
+          `).join('')}
+        </div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+        <button type="button" class="btn" onclick="closeModal()">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save Partner</button>
+      </div>
+    </form>
+  `);
+}
+
+async function saveMascotConfig(e) {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  try {
+    await api('/api/admin/mascot', {
+      method: 'PATCH',
+      body: JSON.stringify({
+        name: fd.get('name'),
+        species: fd.get('species'),
+      }),
+    });
+    closeModal();
+    toast('🐾 Household Partner updated!', 'gold');
+    await refreshAll();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+// ============================================================================
+// 2. VAULT CARD "TRADE-UP FORGE" (5 CARDS -> 1 HOUSE-EDGED MYSTERY CARD)
+// ============================================================================
+function renderVaultForgeSubTab() {
+  const vault = (state.vaultCards || []).filter(c => !c.is_sold && !c.is_locked);
+  const selectedSet = new Set(featuresState.forgeSelectedIds.filter(id => vault.some(c => c.id === id)));
+  featuresState.forgeSelectedIds = [...selectedSet];
+
+  const selectedCards = vault.filter(c => selectedSet.has(c.id));
+  const inputPence = selectedCards.reduce((a, c) => a + (c.market_value_pence || 10), 0);
+
+  return `
+    <div class="card" style="margin-bottom:16px;border-color:rgba(249,115,22,0.45);">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
+        <div>
+          <h2 style="font-size:1.2rem;font-weight:800;margin-bottom:4px;">🔥 Vault Trade-Up Forge</h2>
+          <p class="muted-xs" style="max-width:680px;line-height:1.5;">
+            Sacrifice <strong>5 unlocked Vault cards</strong> to forge <strong>1 mystery Pokémon card</strong>!
+            House-edged gamble (~68% average return) — great way to turn bulk duplicates into a shot at a <strong>1.5×–4.5× Upgrade</strong> or graded <strong>PSA 9 / PSA 10</strong> hit!
+          </p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <button class="btn btn-sm" onclick="forgeAutoPickLowest()">⚡ Auto-Pick 5 Lowest</button>
+          ${selectedCards.length ? `<button class="btn btn-sm" onclick="forgeClearSelection()">Clear</button>` : ''}
+        </div>
+      </div>
+
+      <div class="forge-slots-bar">
+        ${[0, 1, 2, 3, 4].map(idx => {
+          const card = selectedCards[idx];
+          if (!card) {
+            return `<div class="forge-slot empty"><span>Slot ${idx + 1}</span></div>`;
+          }
+          return `
+            <div class="forge-slot filled" onclick="toggleForgeCard(${card.id})" title="Click to remove">
+              <img src="${esc(card.image_url || '')}" alt="${esc(card.card_name || card.name || '')}" onerror="this.style.display='none'" />
+              <div class="forge-slot-meta">
+                <div style="font-weight:700;font-size:0.74rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(card.card_name || card.name || '')}</div>
+                <div class="text-gold" style="font-size:0.72rem;font-weight:800;">${gbp(card.market_value_pence)}</div>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px solid var(--border);">
+        <div style="font-size:0.86rem;">
+          Selected: <strong>${selectedCards.length} / 5</strong> • Combined Input Value: <strong class="text-gold">${gbp(inputPence)}</strong>
+          <span class="muted-xs" style="margin-left:8px;">(55% Small Forge • 27% Steady • 12% Upgrade • 5% Super • 1% Mythic)</span>
+        </div>
+        <button class="btn btn-gold" onclick="executeVaultForge()" ${selectedCards.length === 5 ? '' : 'disabled'}>
+          🔥 Forge 5 Cards Now
+        </button>
+      </div>
+    </div>
+
+    ${!vault.length ? `
+      <div class="card" style="text-align:center;padding:30px;">
+        <div style="font-size:2rem;margin-bottom:6px;">🔥</div>
+        <div style="font-weight:800;">No unlocked Vault cards available</div>
+        <div class="muted-xs">Rip some packs in the Pack Arena or unlock cards in your Vault to use the Trade-Up Forge.</div>
+      </div>
+    ` : `
+      <div class="forge-pick-grid">
+        ${vault.slice().sort((a, b) => a.market_value_pence - b.market_value_pence).map(c => {
+          const picked = selectedSet.has(c.id);
+          return `
+            <div class="forge-pick-card ${picked ? 'selected' : ''}" onclick="toggleForgeCard(${c.id})">
+              <div class="forge-pick-check">${picked ? '✓' : '+'}</div>
+              <img src="${esc(c.image_url || '')}" alt="${esc(c.card_name || c.name || '')}" loading="lazy" />
+              <div style="font-weight:700;font-size:0.78rem;margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(c.card_name || c.name || '')}</div>
+              <div class="muted-xs" style="font-size:0.7rem;">${esc(c.grade || 'RAW')}</div>
+              <div class="text-gold" style="font-weight:800;font-size:0.8rem;">${gbp(c.market_value_pence)}</div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `}
+  `;
+}
+
+function toggleForgeCard(cardId) {
+  const idx = featuresState.forgeSelectedIds.indexOf(cardId);
+  if (idx >= 0) {
+    featuresState.forgeSelectedIds.splice(idx, 1);
+  } else {
+    if (featuresState.forgeSelectedIds.length >= 5) {
+      return toast('You already picked 5 cards — remove one or click Forge!', 'info');
+    }
+    featuresState.forgeSelectedIds.push(cardId);
+  }
+  renderCurrentTab();
+}
+
+function forgeAutoPickLowest() {
+  const unlocked = (state.vaultCards || [])
+    .filter(c => !c.is_sold && !c.is_locked)
+    .sort((a, b) => a.market_value_pence - b.market_value_pence);
+  if (unlocked.length < 5) return toast('You need at least 5 unlocked cards in your Vault to forge!', 'error');
+  featuresState.forgeSelectedIds = unlocked.slice(0, 5).map(c => c.id);
+  renderCurrentTab();
+}
+
+function forgeClearSelection() {
+  featuresState.forgeSelectedIds = [];
+  renderCurrentTab();
+}
+
+async function executeVaultForge() {
+  if (featuresState.forgeSelectedIds.length !== 5) return;
+  if (!confirm('Sacrifice these 5 cards permanently into the Trade-Up Forge for 1 mystery card?')) return;
+  try {
+    const res = await api('/api/vault/forge', {
+      method: 'POST',
+      body: JSON.stringify({ vault_card_ids: featuresState.forgeSelectedIds }),
+    });
+    featuresState.forgeSelectedIds = [];
+    const c = res.card;
+    const isProfit = c.market_value_pence >= res.input_value_pence;
+    openModal(`
+      <div class="modal-head">
+        <h2>🔥 ${esc(res.forge_tier)}</h2>
+        <button class="modal-close" onclick="closeModal()">✕</button>
+      </div>
+      <div style="text-align:center;padding:8px 0;">
+        <img src="${esc(c.image_url || '')}" alt="${esc(c.card_name || c.name || '')}" style="max-width:210px;border-radius:12px;box-shadow:0 16px 38px rgba(0,0,0,0.55);margin-bottom:12px;" />
+        <div style="font-size:1.25rem;font-weight:800;">${esc(c.card_name || c.name || '')}</div>
+        <div class="muted-xs" style="margin-top:2px;">${esc(c.set_name || '')} • ${esc(c.grade)}</div>
+        <div style="display:flex;justify-content:center;gap:10px;margin:12px 0;flex-wrap:wrap;">
+          <span class="q-stat-pill">Input: ${gbp(res.input_value_pence)}</span>
+          <span class="q-stat-pill" style="color:${isProfit ? 'var(--green)' : 'var(--amber)'};font-weight:800;">Forged: ${gbp(c.market_value_pence)} (${res.multiplier}×)</span>
+        </div>
+        <div style="display:flex;justify-content:center;gap:8px;margin-top:14px;">
+          <button class="btn btn-gold" onclick="closeModal();sellVaultCard(${c.id})">💰 Quick-Sell (${gbp(c.sell_value_pence || Math.round(c.market_value_pence * 0.8))})</button>
+          <button class="btn btn-primary" onclick="closeModal()">💎 Keep in Vault</button>
+        </div>
+      </div>
+    `);
+    await refreshAll();
+    if (typeof fetchVault === 'function') await fetchVault();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+// ============================================================================
+// 3. HOUSEHOLD SUB-TABS: INSIGHTS & ANALYTICS + STRICT MODE APPROVALS
+// ============================================================================
+async function setHouseholdSubTab(sub) {
+  featuresState.householdSubTab = sub;
+  if (sub === 'insights') await loadHouseholdInsights();
+  if (sub === 'approvals') await loadApprovalsQueue();
+  renderCurrentTab();
+}
+
+async function loadHouseholdInsights() {
+  try {
+    featuresState.insights = await api('/api/insights');
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function loadApprovalsQueue() {
+  try {
+    featuresState.approvals = await api('/api/approvals');
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+function renderHouseholdInsightsSubTab() {
+  const ins = featuresState.insights;
+  if (!ins) {
+    loadHouseholdInsights().then(() => renderCurrentTab());
+    return `<div class="card" style="padding:32px;text-align:center;">Loading Household Insights…</div>`;
+  }
+
+  const maxDay = Math.max(1, ...(ins.weekday_breakdown || []).map(d => d.count));
+  const econ = ins.pack_economy || {};
+
+  return `
+    <div class="two-col" style="margin-bottom:16px;">
+      <div class="card">
+        <h3 style="font-size:1.05rem;font-weight:800;margin-bottom:4px;">👥 30-Day Chore Contribution Split</h3>
+        <div class="muted-xs" style="margin-bottom:14px;">${ins.total_tasks_30d} chores &amp; quests completed in the last 30 days</div>
+        ${(ins.per_player || []).map(p => `
+          <div style="margin-bottom:12px;">
+            <div style="display:flex;justify-content:space-between;font-size:0.86rem;margin-bottom:4px;">
+              <span>${esc(p.avatar || '⚡')} <strong>${esc(p.name)}</strong> <span class="muted-xs">(Lv ${p.level})</span></span>
+              <span><strong>${p.total_tasks_30d}</strong> tasks (${p.share_pct}%) • <span class="text-gold">${gbp(p.coins_30d)}</span></span>
+            </div>
+            <div class="hp-bar-track" style="height:10px;">
+              <div class="hp-bar-fill healthy" style="width:${Math.max(4, p.share_pct)}%;"></div>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+
+      <div class="card">
+        <h3 style="font-size:1.05rem;font-weight:800;margin-bottom:4px;">📅 Busiest Cleaning Days (Last 30 Days)</h3>
+        <div class="muted-xs" style="margin-bottom:14px;">When the household gets the most done</div>
+        <div class="insights-day-bars">
+          ${(ins.weekday_breakdown || []).map(d => {
+            const hPct = Math.max(8, Math.round((d.count / maxDay) * 100));
+            return `
+              <div class="insights-day-col">
+                <div class="insights-day-num">${d.count}</div>
+                <div class="insights-day-track">
+                  <div class="insights-day-fill" style="height:${hPct}%;"></div>
+                </div>
+                <div class="insights-day-lbl">${esc(d.day)}</div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    </div>
+
+    <div class="two-col">
+      <div class="card">
+        <h3 style="font-size:1.05rem;font-weight:800;margin-bottom:4px;">⚠️ Most Frequently Slipping Chores</h3>
+        <div class="muted-xs" style="margin-bottom:12px;">Chores currently lowest HP or rescued most often over the last 30 days</div>
+        ${!(ins.slipping_chores || []).length ? `<div class="muted-xs">No chores yet.</div>` : `
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            ${ins.slipping_chores.map(c => `
+              <div class="insight-slip-row">
+                <div style="min-width:0;flex:1;">
+                  <div style="font-weight:700;font-size:0.88rem;">${esc(c.room_icon)} ${esc(c.title)} <span class="muted-xs">(${esc(c.room_name)})</span></div>
+                  <div class="muted-xs">${esc(c.schedule_label)} • ${c.completions_30d} done / ${c.rescues_30d} overdue rescues (30d)</div>
+                </div>
+                <span class="hp-pill ${c.status}">${c.hp}% HP</span>
+                <button class="btn btn-success btn-xs" onclick="completeChore(${c.id})">✓ Done</button>
+              </div>
+            `).join('')}
+          </div>
+        `}
+      </div>
+
+      <div class="card">
+        <h3 style="font-size:1.05rem;font-weight:800;margin-bottom:4px;">🎰 Pack Arena Economy &amp; House Edge</h3>
+        <div class="muted-xs" style="margin-bottom:14px;">Lifetime household pack spend vs pulled card value</div>
+        <div class="insights-econ-grid">
+          <div class="insights-econ-box">
+            <div class="muted-xs">Packs Opened</div>
+            <div style="font-size:1.35rem;font-weight:900;">${econ.packs_opened || 0}</div>
+          </div>
+          <div class="insights-econ-box">
+            <div class="muted-xs">Total Spent</div>
+            <div style="font-size:1.35rem;font-weight:900;" class="text-gold">${gbp(econ.total_spend_pence || 0)}</div>
+          </div>
+          <div class="insights-econ-box">
+            <div class="muted-xs">Total Card Value</div>
+            <div style="font-size:1.35rem;font-weight:900;color:var(--green);">${gbp(econ.total_value_pence || 0)}</div>
+          </div>
+          <div class="insights-econ-box">
+            <div class="muted-xs">Actual Return (RTP)</div>
+            <div style="font-size:1.35rem;font-weight:900;color:${(econ.rtp_pct || 0) >= 100 ? 'var(--green)' : 'var(--amber)'};">${econ.rtp_pct || 0}%</div>
+          </div>
+        </div>
+        ${econ.top_card ? `
+          <div style="margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--surface-inset);border:1px solid var(--border);font-size:0.84rem;">
+            👑 <strong>Biggest Household Pull:</strong> ${esc(econ.top_card.name)} (${esc(econ.top_card.grade)}) — <strong class="text-gold">${gbp(econ.top_card.market_value_pence)}</strong> by ${esc(econ.top_card.owner_name)}
+          </div>
+        ` : ''}
+      </div>
+    </div>
+  `;
+}
+
+function renderHouseholdApprovalsSubTab() {
+  const data = featuresState.approvals;
+  if (!data) {
+    loadApprovalsQueue().then(() => renderCurrentTab());
+    return `<div class="card" style="padding:32px;text-align:center;">Loading Strict Mode Approvals…</div>`;
+  }
+  const isAdmin = state.data?.active_user?.role === 'admin';
+  const subs = data.submissions || [];
+
+  return `
+    <div class="card" style="margin-bottom:16px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+        <div>
+          <h3 style="font-size:1.1rem;font-weight:800;margin-bottom:4px;">🛡️ Strict Mode Chore Approvals</h3>
+          <div class="muted-xs">
+            When enabled on a chore (or globally for Child accounts), completions wait here with optional 📸 proof photos until an Admin approves them.
+          </div>
+        </div>
+        ${isAdmin ? `
+          <label style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:0.86rem;cursor:pointer;padding:8px 12px;border-radius:10px;background:var(--surface-inset);border:1px solid var(--border-strong);">
+            <input type="checkbox" ${data.strict_mode_children ? 'checked' : ''} onchange="toggleStrictModeChildren(this.checked)" style="width:auto;" />
+            Require Admin Approval for Child Accounts
+          </label>
+        ` : ''}
+      </div>
+    </div>
+
+    ${!subs.length ? `
+      <div class="card" style="text-align:center;padding:30px;">
+        <div style="font-size:2rem;margin-bottom:6px;">✅</div>
+        <div style="font-weight:800;">No chore submissions waiting right now</div>
+        <div class="muted-xs">Enable "Require Admin Approval" on any chore or toggle Strict Mode for Child accounts above.</div>
+      </div>
+    ` : `
+      <div style="display:flex;flex-direction:column;gap:10px;">
+        ${subs.map(s => `
+          <div class="card" style="padding:14px 16px;border-left:4px solid ${s.status === 'pending' ? '#f59e0b' : s.status === 'approved' ? '#22c55e' : '#ef4444'};">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
+              <div style="flex:1;min-width:220px;">
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+                  <span style="font-weight:800;font-size:0.98rem;">${esc(s.room_icon)} ${esc(s.chore_title)}</span>
+                  <span class="hp-pill ${s.status === 'pending' ? 'warning' : s.status === 'approved' ? 'healthy' : 'critical'}">${esc(s.status.toUpperCase())}</span>
+                </div>
+                <div class="muted-xs">
+                  Submitted by ${esc(s.user_avatar || '⚡')} <strong>${esc(s.user_name)}</strong> (${esc(s.room_name)}) • ${esc(new Date(s.created_at + 'Z').toLocaleString())}
+                </div>
+                ${s.note ? `<div class="log-note-chip" style="margin-top:6px;">📝 ${esc(s.note)}</div>` : ''}
+                ${s.review_note ? `<div class="muted-xs" style="margin-top:5px;">Admin note (${esc(s.reviewer_name || 'Admin')}): "${esc(s.review_note)}"</div>` : ''}
+              </div>
+              ${s.proof_image_data ? `
+                <img src="${esc(s.proof_image_data)}" alt="Proof photo" onclick="openProofLightbox(this.src)" style="width:92px;height:92px;object-fit:cover;border-radius:10px;border:1px solid var(--border-strong);cursor:zoom-in;" />
+              ` : ''}
+              ${isAdmin && s.status === 'pending' ? `
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <button class="btn btn-success btn-sm" onclick="reviewChoreSubmission(${s.id}, 'approve')">✅ Approve</button>
+                  <button class="btn btn-danger btn-sm" onclick="reviewChoreSubmission(${s.id}, 'reject')">✕ Reject</button>
+                </div>
+              ` : ''}
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    `}
+  `;
+}
+
+function openProofLightbox(src) {
+  openModal(`
+    <div class="modal-head">
+      <h2>📸 Chore Proof Photo</h2>
+      <button class="modal-close" onclick="closeModal()">✕</button>
+    </div>
+    <div style="text-align:center;">
+      <img src="${esc(src)}" alt="Proof photo" style="max-width:100%;max-height:70vh;border-radius:12px;" />
+    </div>
+  `);
+}
+
+async function toggleStrictModeChildren(enabled) {
+  try {
+    await api('/api/admin/strict-mode', {
+      method: 'PATCH',
+      body: JSON.stringify({ strict_mode_children: Boolean(enabled) }),
+    });
+    toast(enabled ? '🛡️ Strict Mode enabled for Child accounts!' : 'Strict Mode disabled for Child accounts.', 'gold');
+    await loadApprovalsQueue();
+    await refreshAll();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function reviewChoreSubmission(subId, action) {
+  let reviewNote = '';
+  if (action === 'reject') {
+    const resp = prompt('Optional feedback note for why it needs another look:', '');
+    if (resp === null) return;
+    reviewNote = resp;
+  }
+  try {
+    await api(`/api/approvals/${subId}/review`, {
+      method: 'POST',
+      body: JSON.stringify({ action, review_note: reviewNote }),
+    });
+    toast(action === 'approve' ? '✅ Chore approved — coins & XP awarded!' : '✕ Submission rejected.', action === 'approve' ? 'gold' : 'info');
+    await loadApprovalsQueue();
+    await refreshAll();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+// Proof photo client-side compression helper (~640px max JPEG so SQLite stays lean)
+function compressProofImageFile(file) {
+  return new Promise((resolve) => {
+    if (!file) return resolve('');
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 640;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          const ratio = Math.min(maxDim / width, maxDim / height);
+          width = Math.round(width * ratio);
+          height = Math.round(height * ratio);
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL('image/jpeg', 0.72));
+      };
+      img.onerror = () => resolve('');
+      img.src = reader.result;
+    };
+    reader.onerror = () => resolve('');
+    reader.readAsDataURL(file);
+  });
+}
+
+// ============================================================================
+// 4. HOUSEHOLD LOG CHEERS
+// ============================================================================
+async function toggleActivityCheer(activityId) {
+  try {
+    const res = await api(`/api/activity/${activityId}/cheer`, { method: 'POST', body: '{}' });
+    toast(res.cheered ? '👏 Sent a Cheer!' : 'Cheer removed', res.cheered ? 'gold' : 'info');
+    if (typeof loadFilteredActivity === 'function' && state.tab === 'household') {
+      await loadFilteredActivity();
+    } else {
+      await refreshAll();
+    }
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+// ============================================================================
+// 5. 15-MINUTE SPEED CLEAN BLITZ MODE
+// ============================================================================
+function openSpeedCleanModal() {
+  const allChores = (state.data?.rooms || []).flatMap(r =>
+    (r.chores || []).map(c => ({ ...c, room_name: r.name, room_icon: r.icon }))
+  );
+  if (!allChores.length) return toast('Add some chores first to start a 15-Minute Speed Clean!', 'info');
+
+  if (!featuresState.blitz.open) {
+    const urgent = allChores
+      .slice()
+      .sort((a, b) => a.health.hp - b.health.hp)
+      .slice(0, 4)
+      .map(c => c.id);
+    featuresState.blitz.choreIds = urgent;
+    featuresState.blitz.completedIds = [];
+    featuresState.blitz.secondsLeft = 15 * 60;
+    featuresState.blitz.running = false;
+    featuresState.blitz.open = true;
+  }
+  renderSpeedCleanModal();
+}
+
+function renderSpeedCleanModal() {
+  const b = featuresState.blitz;
+  const allChores = (state.data?.rooms || []).flatMap(r =>
+    (r.chores || []).map(c => ({ ...c, room_name: r.name, room_icon: r.icon }))
+  );
+  const picked = b.choreIds.map(id => allChores.find(c => c.id === id)).filter(Boolean);
+  const mins = String(Math.floor(b.secondsLeft / 60)).padStart(2, '0');
+  const secs = String(b.secondsLeft % 60).padStart(2, '0');
+  const doneCount = picked.filter(c => b.completedIds.includes(c.id)).length;
+  const allDone = picked.length > 0 && doneCount === picked.length;
+
+  openModal(`
+    <div class="modal-head">
+      <h2>⏱️ 15-Minute Speed Clean Blitz</h2>
+      <button class="modal-close" onclick="closeSpeedCleanModal()">✕</button>
+    </div>
+    <div style="text-align:center;margin-bottom:14px;">
+      <div class="blitz-timer-display ${b.running ? 'is-running' : ''} ${b.secondsLeft <= 60 ? 'is-low' : ''}">
+        ${mins}:${secs}
+      </div>
+      <div class="muted-xs" style="margin-bottom:10px;">
+        ${allDone ? '🎉 BLITZ COMPLETE! Incredible hustle!' : `Knock out these ${picked.length} highest-impact chores (${doneCount}/${picked.length} done)`}
+      </div>
+      <div style="display:flex;justify-content:center;gap:8px;flex-wrap:wrap;">
+        <button class="btn ${b.running ? 'btn-gold' : 'btn-primary'} btn-sm" onclick="toggleBlitzTimer()">
+          ${b.running ? '⏸ Pause Timer' : '▶ Start 15:00 Timer'}
+        </button>
+        <button class="btn btn-sm" onclick="resetBlitzTimer()">↺ Reset</button>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:8px;">
+      ${picked.map(c => {
+        const isDone = b.completedIds.includes(c.id);
+        return `
+          <div class="insight-slip-row" style="${isDone ? 'opacity:0.55;' : ''}">
+            <div style="flex:1;min-width:0;">
+              <div style="font-weight:800;font-size:0.92rem;${isDone ? 'text-decoration:line-through;' : ''}">
+                ${esc(c.room_icon)} ${esc(c.title)}
+              </div>
+              <div class="muted-xs">${esc(c.room_name)} • ${c.health.hp}% HP • +${gbp(c.reward_pence)}</div>
+            </div>
+            ${isDone
+              ? `<span class="hp-pill healthy">✓ Done!</span>`
+              : `<button class="btn btn-success btn-sm" onclick="completeBlitzChore(${c.id})">✓ Complete</button>`
+            }
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `);
+}
+
+function toggleBlitzTimer() {
+  const b = featuresState.blitz;
+  if (b.running) {
+    clearInterval(b.timerId);
+    b.timerId = null;
+    b.running = false;
+  } else {
+    b.running = true;
+    b.timerId = setInterval(() => {
+      if (b.secondsLeft > 0) {
+        b.secondsLeft -= 1;
+        const el = document.querySelector('.blitz-timer-display');
+        if (el) {
+          el.textContent = `${String(Math.floor(b.secondsLeft / 60)).padStart(2, '0')}:${String(b.secondsLeft % 60).padStart(2, '0')}`;
+        }
+      } else {
+        clearInterval(b.timerId);
+        b.timerId = null;
+        b.running = false;
+        toast('⏰ 15-Minute Speed Clean timer finished! Great job!', 'gold');
+        renderSpeedCleanModal();
+      }
+    }, 1000);
+  }
+  renderSpeedCleanModal();
+}
+
+function resetBlitzTimer() {
+  const b = featuresState.blitz;
+  clearInterval(b.timerId);
+  b.timerId = null;
+  b.running = false;
+  b.secondsLeft = 15 * 60;
+  renderSpeedCleanModal();
+}
+
+function closeSpeedCleanModal() {
+  const b = featuresState.blitz;
+  clearInterval(b.timerId);
+  b.timerId = null;
+  b.running = false;
+  b.open = false;
+  closeModal();
+}
+
+async function completeBlitzChore(choreId) {
+  const isShared = state.data?.active_user?.role === 'household';
+  if (isShared) {
+    closeSpeedCleanModal();
+    return completeChore(choreId);
+  }
+  try {
+    const res = await api(`/api/chores/${choreId}/complete`, {
+      method: 'POST',
+      body: JSON.stringify({ note: '15-Min Speed Clean Blitz' }),
+    });
+    if (res.pending_approval) {
+      toast(res.message, 'info');
+    } else {
+      toast(`⚡ +${gbp(res.coins_earned)} & +${res.xp_earned} XP!`, 'gold');
+    }
+    if (!featuresState.blitz.completedIds.includes(choreId)) {
+      featuresState.blitz.completedIds.push(choreId);
+    }
+    await refreshAll();
+    renderSpeedCleanModal();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+// ============================================================================
+// 6. OFFLINE PURE-JS QR CODE SVG GENERATOR + QR / NFC QUICK-COMPLETE MODAL
+// Standard QR Code Model 2 (Byte Mode, Error Correction Level L, Versions 1-4)
+// Zero external APIs or CDNs — works 100% offline on local LAN!
+// ============================================================================
+const HQ_QR = (() => {
+  const GF_EXP = new Uint8Array(512);
+  const GF_LOG = new Uint8Array(256);
+  let x = 1;
+  for (let i = 0; i < 255; i++) {
+    GF_EXP[i] = x;
+    GF_LOG[x] = i;
+    x <<= 1;
+    if (x & 0x100) x ^= 0x11d;
+  }
+  for (let i = 255; i < 512; i++) GF_EXP[i] = GF_EXP[i - 255];
+
+  function gfMul(a, b) {
+    return a === 0 || b === 0 ? 0 : GF_EXP[GF_LOG[a] + GF_LOG[b]];
+  }
+  function rsGenPoly(deg) {
+    let poly = [1];
+    for (let i = 0; i < deg; i++) {
+      const next = new Array(poly.length + 1).fill(0);
+      const factor = GF_EXP[i];
+      for (let j = 0; j < poly.length; j++) {
+        next[j] ^= poly[j];
+        next[j + 1] ^= gfMul(poly[j], factor);
+      }
+      poly = next;
+    }
+    return poly;
+  }
+  function rsEncode(data, ecLen) {
+    const gen = rsGenPoly(ecLen);
+    const out = new Uint8Array(data.length + ecLen);
+    out.set(data);
+    for (let i = 0; i < data.length; i++) {
+      const coef = out[i];
+      if (coef !== 0) {
+        for (let j = 0; j < gen.length; j++) {
+          out[i + j] ^= gfMul(gen[j], coef);
+        }
+      }
+    }
+    return out.slice(data.length);
+  }
+
+  // Version configs for EC Level L (1 block each for v1-v5)
+  const VERSIONS = [
+    null,
+    { size: 21, dataCw: 19, ecCw: 7, align: [] },
+    { size: 25, dataCw: 34, ecCw: 10, align: [6, 18] },
+    { size: 29, dataCw: 55, ecCw: 15, align: [6, 22] },
+    { size: 33, dataCw: 80, ecCw: 20, align: [6, 26] },
+    { size: 37, dataCw: 108, ecCw: 26, align: [6, 30] },
+  ];
+
+  function encodeMatrix(text) {
+    const bytes = new TextEncoder().encode(text);
+    let ver = 1;
+    while (ver <= 5 && bytes.length + 3 > VERSIONS[ver].dataCw) ver++;
+    if (ver > 5) ver = 5;
+    const cfg = VERSIONS[ver];
+    const maxBytes = cfg.dataCw - 2;
+    const payload = bytes.slice(0, maxBytes);
+
+    // Bit buffer: Mode 0100 (Byte), 8-bit length, payload, terminator, pad
+    const bits = [];
+    const pushBits = (val, len) => {
+      for (let i = len - 1; i >= 0; i--) bits.push((val >> i) & 1);
+    };
+    pushBits(0b0100, 4);
+    pushBits(payload.length, 8);
+    for (const b of payload) pushBits(b, 8);
+    pushBits(0, Math.min(4, cfg.dataCw * 8 - bits.length));
+    while (bits.length % 8 !== 0) bits.push(0);
+    const data = new Uint8Array(cfg.dataCw);
+    for (let i = 0; i < bits.length; i += 8) {
+      let v = 0;
+      for (let b = 0; b < 8; b++) v = (v << 1) | bits[i + b];
+      data[i / 8] = v;
+    }
+    let padToggle = true;
+    for (let i = bits.length / 8; i < cfg.dataCw; i++) {
+      data[i] = padToggle ? 0xec : 0x11;
+      padToggle = !padToggle;
+    }
+
+    const ec = rsEncode(data, cfg.ecCw);
+    const codewords = new Uint8Array(data.length + ec.length);
+    codewords.set(data);
+    codewords.set(ec, data.length);
+
+    const n = cfg.size;
+    const mat = Array.from({ length: n }, () => new Int8Array(n)); // 0 empty, 1 dark, -1 light
+    const isFunc = Array.from({ length: n }, () => new Uint8Array(n));
+
+    const setMod = (r, c, dark, fn = false) => {
+      if (r < 0 || c < 0 || r >= n || c >= n) return;
+      mat[r][c] = dark ? 1 : -1;
+      if (fn) isFunc[r][c] = 1;
+    };
+
+    const drawFinder = (r0, c0) => {
+      for (let r = -1; r <= 7; r++) {
+        for (let c = -1; c <= 7; c++) {
+          const inBox = r >= 0 && r <= 6 && c >= 0 && c <= 6;
+          const dark = inBox && (r === 0 || r === 6 || c === 0 || c === 6 || (r >= 2 && r <= 4 && c >= 2 && c <= 4));
+          setMod(r0 + r, c0 + c, dark, true);
+        }
+      }
+    };
+    drawFinder(0, 0);
+    drawFinder(0, n - 7);
+    drawFinder(n - 7, 0);
+
+    for (let i = 8; i < n - 8; i++) {
+      setMod(6, i, i % 2 === 0, true);
+      setMod(i, 6, i % 2 === 0, true);
+    }
+
+    if (cfg.align.length) {
+      const ar = cfg.align[1];
+      for (let r = -2; r <= 2; r++) {
+        for (let c = -2; c <= 2; c++) {
+          const dark = Math.max(Math.abs(r), Math.abs(c)) !== 1;
+          setMod(ar + r, ar + c, dark, true);
+        }
+      }
+    }
+
+    // Reserve format info & dark module
+    for (let i = 0; i < 9; i++) {
+      isFunc[8][i] = 1;
+      isFunc[i][8] = 1;
+    }
+    for (let i = n - 8; i < n; i++) {
+      isFunc[8][i] = 1;
+      isFunc[i][8] = 1;
+    }
+    setMod(n - 8, 8, true, true);
+
+    // Place data bits with mask 0 ((r + c) % 2 === 0)
+    let bitIdx = 0;
+    const totalBits = codewords.length * 8;
+    let upward = true;
+    for (let right = n - 1; right >= 1; right -= 2) {
+      if (right === 6) right = 5;
+      for (let vert = 0; vert < n; vert++) {
+        const r = upward ? n - 1 - vert : vert;
+        for (let lr = 0; lr < 2; lr++) {
+          const c = right - lr;
+          if (isFunc[r][c]) continue;
+          let bit = 0;
+          if (bitIdx < totalBits) {
+            bit = (codewords[bitIdx >> 3] >> (7 - (bitIdx & 7))) & 1;
+            bitIdx++;
+          }
+          if ((r + c) % 2 === 0) bit ^= 1;
+          mat[r][c] = bit ? 1 : -1;
+        }
+      }
+      upward = !upward;
+    }
+
+    // Format info for EC Level L (01) + Mask 0 (000) -> 15-bit BCH + mask 0x5412 = 0x77c4
+    const fmt = 0x77c4;
+    for (let i = 0; i <= 5; i++) setMod(8, i, ((fmt >> (14 - i)) & 1) === 1, true);
+    setMod(8, 7, ((fmt >> 8) & 1) === 1, true);
+    setMod(8, 8, ((fmt >> 7) & 1) === 1, true);
+    setMod(7, 8, ((fmt >> 6) & 1) === 1, true);
+    for (let i = 9; i < 15; i++) setMod(14 - i, 8, ((fmt >> (14 - i)) & 1) === 1, true);
+    for (let i = 0; i < 8; i++) setMod(8, n - 1 - i, ((fmt >> i) & 1) === 1, true);
+    for (let i = 8; i < 15; i++) setMod(n - 15 + i, 8, ((fmt >> i) & 1) === 1, true);
+
+    return mat;
+  }
+
+  function toSvg(text, pixelSize = 210) {
+    const mat = encodeMatrix(text);
+    const n = mat.length;
+    const quiet = 3;
+    const total = n + quiet * 2;
+    let paths = '';
+    for (let r = 0; r < n; r++) {
+      for (let c = 0; c < n; c++) {
+        if (mat[r][c] === 1) {
+          paths += `<rect x="${c + quiet}" y="${r + quiet}" width="1" height="1" />`;
+        }
+      }
+    }
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${total} ${total}" width="${pixelSize}" height="${pixelSize}" shape-rendering="crispEdges" style="background:#ffffff;border-radius:12px;display:block;margin:0 auto;"><g fill="#0f172a">${paths}</g></svg>`;
+  }
+
+  return { toSvg };
+})();
+
+function openChoreQrModal(choreId) {
+  let found = null;
+  let room = null;
+  for (const r of state.data?.rooms || []) {
+    const c = (r.chores || []).find(ch => ch.id === choreId);
+    if (c) { found = c; room = r; break; }
+  }
+  if (!found) return;
+  const nfcUrl = `${window.location.origin}/?complete_chore=${found.id}`;
+  const qrSvg = HQ_QR.toSvg(nfcUrl, 220);
+
+  openModal(`
+    <div class="modal-head">
+      <h2>🏷️ QR Code &amp; NFC Quick-Complete</h2>
+      <button class="modal-close" onclick="closeModal()">✕</button>
+    </div>
+    <div id="hq-qr-printable" style="text-align:center;padding:8px 0;">
+      <div style="font-size:1.15rem;font-weight:800;margin-bottom:2px;">${esc(room?.icon || '🏠')} ${esc(found.title)}</div>
+      <div class="muted-xs" style="margin-bottom:12px;">${esc(room?.name || '')} • Scan QR or write URL to an NFC sticker</div>
+      <div style="padding:10px;background:#ffffff;border-radius:16px;display:inline-block;box-shadow:0 12px 28px rgba(0,0,0,0.35);">
+        ${qrSvg}
+      </div>
+      <div style="margin-top:12px;">
+        <input id="hq-nfc-url-input" readonly value="${esc(nfcUrl)}" style="text-align:center;font-family:monospace;font-size:0.78rem;" onclick="this.select()" />
+      </div>
+      <div style="display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:12px;">
+        <button class="btn btn-primary btn-sm" onclick="copyChoreNfcUrl()">📋 Copy NFC Link</button>
+        <button class="btn btn-gold btn-sm" onclick="printChoreQrLabel('${esc(room?.icon || '🏠')}', '${esc(found.title).replace(/'/g, "\\'")}', '${esc(room?.name || '').replace(/'/g, "\\'")}', '${esc(nfcUrl)}')">🖨️ Print Sticker</button>
+      </div>
+    </div>
+  `);
+}
+
+function copyChoreNfcUrl() {
+  const inp = document.getElementById('hq-nfc-url-input');
+  if (!inp) return;
+  navigator.clipboard?.writeText(inp.value).then(() => toast('📋 NFC / QR link copied!', 'gold')).catch(() => {
+    inp.select();
+    document.execCommand('copy');
+    toast('📋 NFC / QR link copied!', 'gold');
+  });
+}
+
+function printChoreQrLabel(icon, title, roomName, url) {
+  const svg = HQ_QR.toSvg(url, 240);
+  const w = window.open('', '_blank', 'width=420,height=520');
+  if (!w) return toast('Allow popups to print QR stickers!', 'error');
+  w.document.write(`
+    <!doctype html><html><head><title>HouseQuest QR — ${title}</title>
+    <style>body{font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;}
+    .sticker{border:3px dashed #0f172a;border-radius:18px;padding:20px 26px;text-align:center;}
+    h1{font-size:20px;margin:0 0 4px;}p{margin:0 0 12px;color:#475569;font-size:13px;}
+    .foot{margin-top:10px;font-size:11px;color:#64748b;}</style></head>
+    <body><div class="sticker"><h1>${icon} ${title}</h1><p>${roomName} • HouseQuest</p>${svg}<div class="foot">Scan to mark chore complete</div></div>
+    <script>window.onload=()=>{window.print();};</script></body></html>
+  `);
+  w.document.close();
+}
+
+function checkQrDeepLinkOnBoot() {
+  if (featuresState.qrDeepLinkHandled) return;
+  const params = new URLSearchParams(window.location.search);
+  const cid = Number(params.get('complete_chore') || 0);
+  if (!cid || !state.data?.rooms) return;
+  featuresState.qrDeepLinkHandled = true;
+  // Clean URL bar without reloading
+  try {
+    const cleanUrl = window.location.pathname + window.location.hash;
+    window.history.replaceState({}, '', cleanUrl);
+  } catch {}
+  state.tab = 'quests';
+  renderCurrentTab();
+  setTimeout(() => {
+    if (typeof completeChore === 'function') completeChore(cid);
+  }, 150);
+}
+
+// ============================================================================
+// 7. NATIVE PWA WEB PUSH SUBSCRIPTION HELPERS
+// ============================================================================
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = atob(base64);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
+
+async function enableNativeWebPush() {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+    return toast('Native Web Push requires HTTPS (or localhost) and a modern browser / installed PWA.', 'error');
+  }
+  try {
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') {
+      return toast('Notification permission was blocked — allow notifications in your browser settings.', 'error');
+    }
+    const reg = await navigator.serviceWorker.ready;
+    const { public_key } = await api('/api/push/vapid-public-key');
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(public_key),
+      });
+    }
+    await api('/api/push/subscribe', {
+      method: 'POST',
+      body: JSON.stringify({ subscription: sub.toJSON() }),
+    });
+    toast('📱 Phone / Browser Push Notifications enabled for this device!', 'gold');
+    await refreshAll();
+  } catch (err) {
+    toast(`Push setup failed: ${err.message}`, 'error');
+  }
+}
+
+async function disableNativeWebPush() {
+  try {
+    let endpoint = '';
+    if ('serviceWorker' in navigator) {
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.getSubscription();
+      if (sub) {
+        endpoint = sub.endpoint;
+        await sub.unsubscribe();
+      }
+    }
+    await api('/api/push/subscribe', {
+      method: 'DELETE',
+      body: JSON.stringify({ endpoint }),
+    });
+    toast('Native push notifications disabled for this device.', 'info');
+    await refreshAll();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function sendTestNativePush() {
+  try {
+    await api('/api/push/test', { method: 'POST', body: '{}' });
+    toast('📱 Test push notification sent to your device!', 'gold');
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}

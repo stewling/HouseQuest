@@ -788,6 +788,7 @@ async function refreshAll(preserveScroll = true) {
     } else {
       applyPackStyle(getCurrentPackStyleId());
     }
+    if (typeof applyKidModeClass === 'function') applyKidModeClass();
     document.getElementById('auth-screen').classList.add('hidden');
     document.getElementById('app').classList.remove('hidden');
   } catch (err) {
@@ -810,14 +811,21 @@ async function refreshAll(preserveScroll = true) {
     else if (state.vaultSubTab === 'trades') await fetchTrades();
     else await fetchVault();
   } else if (state.tab === 'household') {
-    await Promise.all([
-      fetchHouseholdPlayerVault(state.householdVaultUserId),
-      fetchFilteredActivityLog(),
-    ]);
+    if (typeof featuresState !== 'undefined' && featuresState.householdSubTab === 'insights') {
+      await loadHouseholdInsights();
+    } else if (typeof featuresState !== 'undefined' && featuresState.householdSubTab === 'approvals') {
+      await loadApprovalsQueue();
+    } else {
+      await Promise.all([
+        fetchHouseholdPlayerVault(state.householdVaultUserId),
+        fetchFilteredActivityLog(),
+      ]);
+    }
   } else if (state.tab === 'admin' && isAdmin()) {
     await fetchAdminPacks();
   }
   renderCurrentTab();
+  if (typeof checkQrDeepLinkOnBoot === 'function') checkQrDeepLinkOnBoot();
   if (preserveScroll) window.scrollTo(0, scrollY);
 }
 
@@ -1525,6 +1533,20 @@ function renderQuestsView() {
 
   // Compact perk chips (replaces 2 giant banners!)
   const perkChips = [];
+  const mascot = d.mascot;
+  const trail = d.quest_trail;
+  if (mascot && trail) {
+    const rollReady = !sharedMode && trail.can_roll_now;
+    perkChips.push(
+      `<button class="btn ${rollReady ? 'btn-gold' : ''} btn-xs" onclick="switchTab('rewards')" title="${esc(mascot.name)} (${esc(mascot.stage_name)}) • ${esc(trail.theme_name)} Space ${trail.current_space}/${trail.total_spaces}">${esc(mascot.stage_icon)} ${rollReady ? `🎲 Roll (${trail.rolls_banked})` : `${trail.current_space}/${trail.total_spaces}`}</button>`
+    );
+  }
+  if (Number(d.pending_approvals_count || 0) > 0) {
+    perkChips.push(
+      `<button class="btn btn-gold btn-xs" onclick="featuresState.householdSubTab='approvals';switchTab('household')" title="View Strict Mode Chore Approvals">🛡️ ${d.pending_approvals_count} Pending</button>`
+    );
+  }
+  perkChips.push(`<button class="btn btn-xs" onclick="openSpeedCleanModal()" title="Launch a 15-Minute Speed Clean Blitz of your most urgent chores">⏱️ 15m Blitz</button>`);
   if (!sharedMode && u.can_spin_today) {
     perkChips.push(`<button class="btn btn-gold btn-xs" onclick="switchTab('rewards')" title="Spin your Daily Prize Wheel">🎡 Spin Ready</button>`);
   }
@@ -1604,16 +1626,22 @@ function renderQuestsView() {
   `;
 
   // Reusable clean chore row renderer (airy, spacious, zero nested clutter!)
+  const spotlight = d.spotlight || null;
   const renderCleanChoreRow = (ch, room, showRoomTag = false) => {
     const h = ch.health || { hp: 100, paused: false, rescue_bonus: false };
     const statusClass = h.hp <= 25 ? 'critical' : h.hp <= 60 ? 'warning' : 'healthy';
     const hpColor = statusClass === 'critical' ? 'var(--text-red)' : statusClass === 'warning' ? 'var(--text-gold)' : 'var(--text-green)';
+    const isSpotlight = Boolean(spotlight && !spotlight.claimed && Number(spotlight.chore_id) === Number(ch.id));
+    const schedLabel = h.schedule_label || formatIntervalLabel(ch.interval_hours);
     return `
       <div class="q-task-row status-${statusClass}">
         <div class="q-task-main">
           <div class="q-task-kicker">
             ${showRoomTag ? `<span class="q-room-chip">${esc(room.icon)} ${esc(room.name)}</span>` : ''}
-            <span class="muted-xs">${formatIntervalLabel(ch.interval_hours)}</span>
+            ${showRoomTag && room.zone ? `<span class="zone-tag">${esc(room.zone)}</span>` : ''}
+            <span class="muted-xs">${esc(schedLabel)}</span>
+            ${isSpotlight ? `<span class="spotlight-chip">🎯 Spotlight +25p</span>` : ''}
+            ${Number(ch.require_approval) === 1 ? `<span class="zone-tag">🛡️ Approval</span>` : ''}
             ${h.paused ? `<span class="holiday-pill">✈️ Paused</span>` : ''}
             ${!h.paused && h.rescue_bonus ? `<span class="rescue-chip">🛡️ +15% Rescue</span>` : ''}
             ${ch.assigned_to_name ? `<span class="muted-xs">• 👤 ${esc(ch.assigned_to_name)}</span>` : ''}
@@ -1720,7 +1748,7 @@ function renderQuestsView() {
             <div style="display:flex;align-items:center;gap:10px;">
               <span style="font-size:1.45rem;">${esc(room.icon)}</span>
               <div>
-                <div style="font-family:'Space Grotesk',sans-serif;font-weight:800;font-size:1.08rem;">${esc(room.name)}</div>
+                <div style="font-family:'Space Grotesk',sans-serif;font-weight:800;font-size:1.08rem;">${esc(room.name)} ${room.zone ? `<span class="zone-tag" style="vertical-align:middle;margin-left:4px;">${esc(room.zone)}</span>` : ''}</div>
                 <div class="muted-xs">${room.chores.length} task${room.chores.length === 1 ? '' : 's'} • Room Health: <strong class="mono">${room.avg_hp}% HP</strong></div>
               </div>
             </div>
@@ -3373,6 +3401,17 @@ function renderVaultView() {
         ${renderVaultSubTabBar()}
         ${renderPulldexSubView()}`;
     }
+    if (state.vaultSubTab === 'forge' && !isHouseholdAccount() && typeof renderVaultForgeSubTab === 'function') {
+      return `
+        <div class="section-head">
+          <div>
+            <h1 class="section-title">🔥 Vault Trade-Up Forge</h1>
+            <p class="section-sub">Sacrifice 5 unlocked duplicate cards to forge 1 mystery Pokémon card with a shot at upgrades &amp; graded slabs!</p>
+          </div>
+        </div>
+        ${renderVaultSubTabBar()}
+        ${renderVaultForgeSubTab()}`;
+    }
     if (state.vaultSubTab === 'trades' && !isHouseholdAccount()) {
       return `
         <div class="section-head">
@@ -3670,10 +3709,12 @@ function renderRewardsView() {
   return `
     <div class="section-head">
       <div>
-        <h1 class="section-title">Daily Rewards, Badges &amp; Goals</h1>
-        <p class="section-sub">Complete weekly goals &amp; lifetime achievements for small coin bonuses and displayable profile badges!</p>
+        <h1 class="section-title">Daily Rewards, Mascot, Trail &amp; Badges</h1>
+        <p class="section-sub">Evolve your Household Partner, roll along the monthly Pokémon Region Trail, spin the daily wheel &amp; earn badges!</p>
       </div>
     </div>
+
+    ${typeof renderMascotAndTrailSection === 'function' ? renderMascotAndTrailSection() : ''}
 
     <div class="rewards-layout">
       <div class="card" style="text-align:center;">
@@ -3952,6 +3993,39 @@ async function claimMonthlyGoal(goalId) {
 function renderHouseholdView() {
   const d = state.data;
   const me = activeUser();
+  const subTab = typeof featuresState !== 'undefined' ? featuresState.householdSubTab : 'overview';
+  const pendingApp = Number(d?.pending_approvals_count || 0);
+  const hhSubBar = `
+    <div class="admin-tabs" style="margin-bottom:16px;">
+      <button class="btn ${subTab === 'overview' ? 'btn-primary' : ''}" onclick="setHouseholdSubTab('overview')">🏆 Leaderboard, Vaults &amp; Log</button>
+      <button class="btn ${subTab === 'insights' ? 'btn-primary' : ''}" onclick="setHouseholdSubTab('insights')">📊 Insights &amp; Analytics</button>
+      <button class="btn ${subTab === 'approvals' ? 'btn-primary' : ''}" onclick="setHouseholdSubTab('approvals')">
+        🛡️ Strict Mode Approvals ${pendingApp > 0 ? `<span class="nav-badge" style="position:static;margin-left:4px;">${pendingApp}</span>` : ''}
+      </button>
+    </div>
+  `;
+  if (subTab === 'insights' && typeof renderHouseholdInsightsSubTab === 'function') {
+    return `
+      <div class="section-head">
+        <div>
+          <h1 class="section-title">📊 Household Insights &amp; Analytics</h1>
+          <p class="section-sub">30-day chore splits, busiest cleaning days, frequently slipping chores, and Pack Arena house edge stats.</p>
+        </div>
+      </div>
+      ${hhSubBar}
+      ${renderHouseholdInsightsSubTab()}`;
+  }
+  if (subTab === 'approvals' && typeof renderHouseholdApprovalsSubTab === 'function') {
+    return `
+      <div class="section-head">
+        <div>
+          <h1 class="section-title">🛡️ Strict Mode Chore Approvals</h1>
+          <p class="section-sub">Review submitted chores and proof photos before awarding coins and XP.</p>
+        </div>
+      </div>
+      ${hhSubBar}
+      ${renderHouseholdApprovalsSubTab()}`;
+  }
   const players = realPlayers();
   const usersSorted = [...players].sort((a, b) => {
     if (state.leaderSort === 'chores') return b.total_chores_done - a.total_chores_done;
@@ -4030,6 +4104,13 @@ function renderHouseholdView() {
                 ${a.note ? `<div class="activity-note">📝 ${esc(a.note)}</div>` : ''}
                 <div class="muted-xs" style="margin-top:2px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                   <span>${ts}</span>
+                  ${
+                    !isHouseholdAccount() && Number(a.user_id) !== Number(me?.id) && ['chore', 'chore_split', 'todo', 'pack_pull', 'forge'].includes(a.type)
+                      ? `<button type="button" class="btn btn-xs ${a.cheered_by_me ? 'btn-gold' : ''}" style="padding:1px 7px;font-size:0.68rem;" onclick="toggleActivityCheer(${a.id})" title="Send a Cheer!">👏 ${a.cheer_count > 0 ? a.cheer_count : 'Cheer'}</button>`
+                      : a.cheer_count > 0
+                      ? `<span class="muted-xs" style="font-weight:700;">👏 ${a.cheer_count}</span>`
+                      : ''
+                  }
                   ${isAdmin() && a.can_undo ? `<button type="button" class="btn btn-xs" style="padding:1px 7px;font-size:0.68rem;" onclick="undoActivityEntry(${a.id})" title="Undo this completion and reverse coins/XP">↩️ Undo</button>` : ''}
                 </div>
               </div>
@@ -4101,6 +4182,8 @@ function renderHouseholdView() {
       </div>
       ${isAdmin() ? `<button class="btn btn-primary" onclick="switchTab('admin')">⚙️ Open Admin Studio</button>` : ''}
     </div>
+
+    ${hhSubBar}
 
     <!-- Combined Household Totals -->
     <div class="stats-row">
@@ -5209,9 +5292,13 @@ function openSplitChoreModal(choreId) {
   const partnerXp = Math.floor(estTotalXp / 2);
 
   const defaultPartner = others[0];
+  state._splitMyPct = 50;
+  state._splitEstCoins = estTotalCoins;
+  state._splitEstXp = estTotalXp;
+  state._splitPartnerName = `${defaultPartner.avatar} ${defaultPartner.name}`;
 
   openModal(`
-    <h2 style="font-family:'Space Grotesk',sans-serif;margin-bottom:6px;">🤝 Split Chore 50/50</h2>
+    <h2 style="font-family:'Space Grotesk',sans-serif;margin-bottom:6px;">🤝 Split Chore Reward</h2>
     <p class="muted-xs" style="margin-bottom:12px;">
       ${esc(room.icon)} <strong>${esc(chore.title)}</strong> (${esc(room.name)})
       ${h.rescue_bonus ? ' • <span class="rescue-chip">🛡️ +15% Rescue Bonus included!</span>' : ''}
@@ -5219,19 +5306,33 @@ function openSplitChoreModal(choreId) {
 
     <div class="split-preview-box">
       <div class="split-half-card">
-        <div class="muted-xs">Your 50% Share (${esc(me.avatar)} ${esc(me.name)})</div>
-        <div class="mono" style="font-size:1.15rem;font-weight:800;color:var(--text-gold);margin-top:4px;">+${gbp(myCoins)}</div>
-        <div class="muted-xs mono">+${myXp} XP • 🔥 Streak kept</div>
+        <div class="muted-xs" id="split-my-label">Your 50% Share (${esc(me.avatar)} ${esc(me.name)})</div>
+        <div class="mono" id="split-my-coins" style="font-size:1.15rem;font-weight:800;color:var(--text-gold);margin-top:4px;">+${gbp(myCoins)}</div>
+        <div class="muted-xs mono" id="split-my-xp">+${myXp} XP • 🔥 Streak kept</div>
       </div>
       <div class="split-half-card">
         <div class="muted-xs" id="split-partner-label">Partner's 50% (${esc(defaultPartner.avatar)} ${esc(defaultPartner.name)})</div>
-        <div class="mono" style="font-size:1.15rem;font-weight:800;color:var(--text-green);margin-top:4px;">+${gbp(partnerCoins)}</div>
-        <div class="muted-xs mono">+${partnerXp} XP • 🔥 Streak kept</div>
+        <div class="mono" id="split-partner-coins" style="font-size:1.15rem;font-weight:800;color:var(--text-green);margin-top:4px;">+${gbp(partnerCoins)}</div>
+        <div class="muted-xs mono" id="split-partner-xp">+${partnerXp} XP • 🔥 Streak kept</div>
       </div>
     </div>
 
     <form onsubmit="submitSplitChore(event, ${chore.id})">
       <input type="hidden" id="split-partner-input" name="split_with_user_id" value="${defaultPartner.id}" />
+      <div class="form-group" style="margin-bottom:10px;">
+        <label style="display:flex;justify-content:space-between;align-items:center;">
+          <span>Split Ratio (You / Partner)</span>
+          <strong class="mono" id="split-ratio-display">50% / 50%</strong>
+        </label>
+        <input id="split-ratio-slider" type="range" min="10" max="90" step="5" value="50" oninput="updateCustomSplitRatio(this.value)" style="width:100%;margin:4px 0 6px;" />
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-xs" onclick="updateCustomSplitRatio(50)">50 / 50</button>
+          <button type="button" class="btn btn-xs" onclick="updateCustomSplitRatio(60)">60 / 40</button>
+          <button type="button" class="btn btn-xs" onclick="updateCustomSplitRatio(70)">70 / 30</button>
+          <button type="button" class="btn btn-xs" onclick="updateCustomSplitRatio(80)">80 / 20</button>
+          <button type="button" class="btn btn-xs" onclick="updateCustomSplitRatio(30)">30 / 70</button>
+        </div>
+      </div>
       <div class="form-group">
         <label>Who helped you complete this chore?</label>
         <div class="split-partner-grid">
@@ -5255,17 +5356,53 @@ function openSplitChoreModal(choreId) {
       </div>
       <div style="display:flex;justify-content:flex-end;gap:8px;">
         <button type="button" class="btn" onclick="closeModal()">Cancel</button>
-        <button type="submit" class="btn btn-green">🤝 Complete &amp; Split 50/50</button>
+        <button type="submit" class="btn btn-green" id="split-submit-btn">🤝 Complete &amp; Split 50/50</button>
       </div>
     </form>
   `);
 }
 
+function updateCustomSplitRatio(myPctRaw) {
+  const myPct = Math.max(10, Math.min(90, Number(myPctRaw) || 50));
+  const partnerPct = 100 - myPct;
+  state._splitMyPct = myPct;
+  const slider = document.getElementById('split-ratio-slider');
+  if (slider && Number(slider.value) !== myPct) slider.value = String(myPct);
+
+  const totalC = Number(state._splitEstCoins || 100);
+  const totalX = Number(state._splitEstXp || 40);
+  const myC = Math.max(1, Math.round((totalC * myPct) / 100));
+  const pC = Math.max(1, totalC - myC);
+  const myX = Math.max(1, Math.round((totalX * myPct) / 100));
+  const pX = Math.max(1, totalX - myX);
+
+  const me = activeUser();
+  const ratioEl = document.getElementById('split-ratio-display');
+  const myLbl = document.getElementById('split-my-label');
+  const pLbl = document.getElementById('split-partner-label');
+  const myCEl = document.getElementById('split-my-coins');
+  const pCEl = document.getElementById('split-partner-coins');
+  const myXEl = document.getElementById('split-my-xp');
+  const pXEl = document.getElementById('split-partner-xp');
+  const btn = document.getElementById('split-submit-btn');
+
+  if (ratioEl) ratioEl.textContent = `${myPct}% / ${partnerPct}%`;
+  if (myLbl && me) myLbl.textContent = `Your ${myPct}% Share (${me.avatar} ${me.name})`;
+  if (pLbl) pLbl.textContent = `Partner's ${partnerPct}% (${state._splitPartnerName || 'Partner'})`;
+  if (myCEl) myCEl.textContent = `+${gbp(myC)}`;
+  if (pCEl) pCEl.textContent = `+${gbp(pC)}`;
+  if (myXEl) myXEl.textContent = `+${myX} XP • 🔥 Streak kept`;
+  if (pXEl) pXEl.textContent = `+${pX} XP • 🔥 Streak kept`;
+  if (btn) btn.textContent = `🤝 Complete & Split ${myPct}/${partnerPct}`;
+}
+
 function selectSplitPartner(userId, labelText) {
   const inp = document.getElementById('split-partner-input');
   if (inp) inp.value = String(userId);
+  state._splitPartnerName = labelText;
+  const partnerPct = 100 - (state._splitMyPct || 50);
   const lbl = document.getElementById('split-partner-label');
-  if (lbl) lbl.textContent = `Partner's 50% (${labelText})`;
+  if (lbl) lbl.textContent = `Partner's ${partnerPct}% (${labelText})`;
   document.querySelectorAll('.split-partner-btn').forEach(b => {
     b.classList.toggle('selected', Number(b.dataset.partnerId) === Number(userId));
   });
@@ -5276,15 +5413,27 @@ async function submitSplitChore(e, choreId) {
   const fd = new FormData(e.target);
   const partnerId = Number(fd.get('split_with_user_id'));
   const note = String(fd.get('note') || '').trim();
+  const myPct = Number(state._splitMyPct || 50);
+  const partnerPct = 100 - myPct;
   try {
     const res = await api(`/api/chores/${choreId}/complete`, {
       method: 'POST',
-      body: JSON.stringify({ split_with_user_id: partnerId, note }),
+      body: JSON.stringify({
+        split_with_user_id: partnerId,
+        split_ratios: [myPct, partnerPct],
+        note,
+      }),
     });
     closeModal();
+    if (res.pending_approval) {
+      toast(res.message || '🛡️ Submitted for Admin approval!', 'info');
+      await refreshAll();
+      return;
+    }
     pulseCoins();
     const pName = res.split_with?.name || 'Partner';
-    toast(`🤝 Split 50/50 with ${pName}! You got +${gbp(res.coins_earned)} & +${res.xp_earned} XP (${pName} got +${gbp(res.partner_coins)} & +${res.partner_xp} XP)!`, 'gold');
+    const lbl = res.split_label || `${myPct}/${partnerPct}`;
+    toast(`🤝 Split ${lbl} with ${pName}! You got +${gbp(res.coins_earned)} & +${res.xp_earned} XP (${pName} got +${gbp(res.partner_coins)} & +${res.partner_xp} XP)!`, 'gold');
     if (res.leveled_up) toast(`🎉 LEVEL UP! You reached Level ${res.new_level}!`, 'gold');
     celebrateUnlockedAchievements(res.unlocked_achievements);
     await refreshAll();
@@ -5414,9 +5563,20 @@ function completeChore(choreId) {
 
     <form onsubmit="confirmCompleteChore(event, ${chore.id})">
       ${shared ? renderWhoCompletedPickerHtml(defaultActorId) : ''}
-      <div class="form-group" style="margin-bottom:14px;">
+      ${
+        !isAdmin() && (Number(chore.require_approval) === 1 || (u?.role === 'child' && state.data?.strict_mode_children))
+          ? `<div style="padding:9px 11px;border-radius:10px;background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.4);font-size:0.82rem;margin-bottom:10px;">
+               🛡️ <strong>Strict Mode Active:</strong> This task goes to the Admin Approval Queue before coins &amp; XP are awarded.
+             </div>`
+          : ''
+      }
+      <div class="form-group" style="margin-bottom:10px;">
         <label>Completion Note (optional — shown in Household Log)</label>
         <input name="note" maxlength="240" placeholder="e.g. Replaced bin liner, scrubbed behind taps..." />
+      </div>
+      <div class="form-group" style="margin-bottom:14px;">
+        <label>📸 Proof Photo (optional — great for Strict Mode)</label>
+        <input id="chore-proof-photo-input" type="file" accept="image/*" capture="environment" />
       </div>
 
       <div style="display:flex;justify-content:flex-end;gap:8px;">
@@ -5431,24 +5591,35 @@ async function confirmCompleteChore(eOrId, maybeChoreId) {
   let choreId = maybeChoreId;
   let note = '';
   let completedByUserId = null;
+  let proofImageData = '';
   if (eOrId && typeof eOrId === 'object' && typeof eOrId.preventDefault === 'function') {
     eOrId.preventDefault();
     const fd = new FormData(eOrId.target);
     note = String(fd.get('note') || '').trim();
     if (fd.get('completed_by_user_id')) completedByUserId = Number(fd.get('completed_by_user_id'));
+    const photoInp = document.getElementById('chore-proof-photo-input');
+    if (photoInp?.files?.[0] && typeof compressProofImageFile === 'function') {
+      proofImageData = await compressProofImageFile(photoInp.files[0]);
+    }
   } else {
     choreId = eOrId;
   }
   try {
     const payload = { note };
     if (completedByUserId) payload.completed_by_user_id = completedByUserId;
+    if (proofImageData) payload.proof_image_data = proofImageData;
     const res = await api(`/api/chores/${choreId}/complete`, {
       method: 'POST',
       body: JSON.stringify(payload),
     });
     closeModal();
+    if (res.pending_approval) {
+      toast(res.message || '🛡️ Submitted for Admin approval!', 'info');
+      await refreshAll();
+      return;
+    }
     pulseCoins();
-    const bonusTag = res.rescue_bonus ? ' (+15% Rescue Bonus!)' : '';
+    const bonusTag = `${res.rescue_bonus ? ' (+15% Rescue!)' : ''}${res.spotlight_bonus ? ' (🎯 Spotlight +25p!)' : ''}`;
     const whoPrefix = isHouseholdAccount() && res.completed_by ? `${res.completed_by.avatar} ${res.completed_by.name}: ` : '';
     toast(`${whoPrefix}+${gbp(res.coins_earned)} & +${res.xp_earned} XP earned!${bonusTag}`, 'gold');
     if (res.leveled_up) toast(`🎉 LEVEL UP! ${whoPrefix}Reached Level ${res.new_level}!`, 'gold');
@@ -7336,8 +7507,24 @@ function openAccountModal() {
         </div>
       </div>
 
+      <label style="display:flex;align-items:center;gap:8px;font-size:0.86rem;font-weight:700;margin-bottom:12px;cursor:pointer;">
+        <input type="checkbox" name="kid_mode" value="1" ${u.kid_mode ? 'checked' : ''} style="width:auto;" />
+        👶 Simplified Kid Mode (larger buttons &amp; bigger text)
+      </label>
+
       <button type="submit" class="btn btn-primary btn-sm">💾 Save Profile &amp; Preferences</button>
     </form>
+
+    <div style="border-top:1px solid var(--border);padding:12px 0;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+      <div>
+        <div style="font-weight:800;font-size:0.88rem;">📱 Phone / Browser Push Alerts</div>
+        <div class="muted-xs">Active devices on your account: <strong>${Number(state.data?.push_devices_count || 0)}</strong></div>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-primary btn-xs" onclick="enableNativeWebPush()">Enable Push</button>
+        <button type="button" class="btn btn-xs" onclick="sendTestNativePush()">Test</button>
+      </div>
+    </div>
 
     <details style="border-top:1px solid var(--border);padding-top:12px;margin-bottom:14px;" ${u.must_change_password ? 'open' : ''}>
       <summary style="cursor:pointer;font-weight:800;font-size:0.92rem;list-style:none;display:flex;align-items:center;justify-content:space-between;">
@@ -7385,6 +7572,7 @@ async function submitMyProfile(e) {
         avatar,
         theme,
         pack_style: packStyle,
+        kid_mode: fd.get('kid_mode') === '1',
       }),
     });
     applyTheme(theme);
@@ -7523,6 +7711,111 @@ function openCardInspector(vaultId) {
   `, true);
 }
 
+function renderChoreScheduleEditorHtml(prefix, chore = null) {
+  const sType = chore?.schedule_type || 'interval';
+  const sDays = String(chore?.schedule_days || '');
+  const selectedWeekdays = sType === 'weekdays'
+    ? sDays.split(',').map(s => Number(s.trim())).filter(n => !Number.isNaN(n))
+    : [1, 4];
+  const mParts = sType === 'monthly_nth' ? sDays.split(':') : ['1', '6'];
+  const mNth = mParts[0] || '1';
+  const mDay = mParts[1] ?? '6';
+  const dayNames = [
+    { d: 1, lbl: 'Mon' }, { d: 2, lbl: 'Tue' }, { d: 3, lbl: 'Wed' },
+    { d: 4, lbl: 'Thu' }, { d: 5, lbl: 'Fri' }, { d: 6, lbl: 'Sat' }, { d: 0, lbl: 'Sun' },
+  ];
+
+  return `
+    <div class="form-group">
+      <label>Schedule Type</label>
+      <select name="schedule_type" id="${prefix}-sched-type" onchange="toggleChoreScheduleFields('${prefix}')">
+        <option value="interval" ${sType === 'interval' ? 'selected' : ''}>⏱️ Rolling Interval (Hours / Days)</option>
+        <option value="weekdays" ${sType === 'weekdays' ? 'selected' : ''}>📅 Specific Weekdays (e.g. Mon &amp; Thu)</option>
+        <option value="monthly_nth" ${sType === 'monthly_nth' ? 'selected' : ''}>🗓️ Monthly Pattern (e.g. 1st Saturday)</option>
+      </select>
+    </div>
+
+    <div id="${prefix}-sched-interval" style="${sType === 'interval' ? '' : 'display:none;'}">
+      <div class="form-group">
+        <label>Decay Interval (Hours until 0% HP)</label>
+        <input id="${prefix}-chore-interval" name="interval_hours" type="number" min="1" max="8760" value="${chore ? chore.interval_hours : 72}" required />
+        <div class="interval-presets">
+          <button type="button" class="btn btn-xs" onclick="document.getElementById('${prefix}-chore-interval').value='24'">Daily (24h)</button>
+          <button type="button" class="btn btn-xs" onclick="document.getElementById('${prefix}-chore-interval').value='48'">2 Days</button>
+          <button type="button" class="btn btn-xs" onclick="document.getElementById('${prefix}-chore-interval').value='72'">3 Days</button>
+          <button type="button" class="btn btn-xs" onclick="document.getElementById('${prefix}-chore-interval').value='168'">Weekly</button>
+          <button type="button" class="btn btn-xs" onclick="document.getElementById('${prefix}-chore-interval').value='336'">2 Weeks</button>
+          <button type="button" class="btn btn-xs" onclick="document.getElementById('${prefix}-chore-interval').value='720'">Monthly</button>
+          <button type="button" class="btn btn-xs" onclick="document.getElementById('${prefix}-chore-interval').value='2160'">3 Months</button>
+          <button type="button" class="btn btn-xs" onclick="document.getElementById('${prefix}-chore-interval').value='4320'">6 Months</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="${prefix}-sched-weekdays" class="form-group" style="${sType === 'weekdays' ? '' : 'display:none;'}">
+      <label>Pick Weekdays This Chore Is Due</label>
+      <div class="weekday-chip-row">
+        ${dayNames.map(x => `
+          <label class="weekday-chip ${selectedWeekdays.includes(x.d) ? 'active' : ''}" onclick="this.classList.toggle('active', this.querySelector('input').checked)">
+            <input type="checkbox" name="sched_weekday" value="${x.d}" ${selectedWeekdays.includes(x.d) ? 'checked' : ''} style="display:none;" />
+            ${x.lbl}
+          </label>
+        `).join('')}
+      </div>
+    </div>
+
+    <div id="${prefix}-sched-monthly" class="form-row" style="${sType === 'monthly_nth' ? '' : 'display:none;'}">
+      <div class="form-group">
+        <label>Which Week of the Month</label>
+        <select name="sched_monthly_nth">
+          <option value="1" ${mNth === '1' ? 'selected' : ''}>1st</option>
+          <option value="2" ${mNth === '2' ? 'selected' : ''}>2nd</option>
+          <option value="3" ${mNth === '3' ? 'selected' : ''}>3rd</option>
+          <option value="4" ${mNth === '4' ? 'selected' : ''}>4th</option>
+          <option value="last" ${mNth === 'last' ? 'selected' : ''}>Last</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Day of Week</label>
+        <select name="sched_monthly_day">
+          ${dayNames.map(x => `<option value="${x.d}" ${String(mDay) === String(x.d) ? 'selected' : ''}>${x.lbl}</option>`).join('')}
+        </select>
+      </div>
+    </div>
+
+    <label style="display:flex;align-items:center;gap:8px;font-size:0.84rem;font-weight:700;margin:6px 0 10px;cursor:pointer;">
+      <input type="checkbox" name="require_approval" value="1" ${Number(chore?.require_approval) === 1 ? 'checked' : ''} style="width:auto;" />
+      🛡️ Require Admin Approval before payout (Strict Mode)
+    </label>
+  `;
+}
+
+function toggleChoreScheduleFields(prefix) {
+  const val = document.getElementById(`${prefix}-sched-type`)?.value || 'interval';
+  const iEl = document.getElementById(`${prefix}-sched-interval`);
+  const wEl = document.getElementById(`${prefix}-sched-weekdays`);
+  const mEl = document.getElementById(`${prefix}-sched-monthly`);
+  if (iEl) iEl.style.display = val === 'interval' ? '' : 'none';
+  if (wEl) wEl.style.display = val === 'weekdays' ? '' : 'none';
+  if (mEl) mEl.style.display = val === 'monthly_nth' ? '' : 'none';
+}
+
+function extractChoreScheduleFromForm(formEl, fd) {
+  const schedule_type = String(fd.get('schedule_type') || 'interval');
+  let schedule_days = '';
+  if (schedule_type === 'weekdays') {
+    const checked = [...formEl.querySelectorAll('input[name="sched_weekday"]:checked')].map(el => el.value);
+    schedule_days = checked.length ? checked.join(',') : '1,4';
+  } else if (schedule_type === 'monthly_nth') {
+    schedule_days = `${fd.get('sched_monthly_nth') || '1'}:${fd.get('sched_monthly_day') ?? '6'}`;
+  }
+  return {
+    schedule_type,
+    schedule_days,
+    require_approval: fd.get('require_approval') === '1',
+  };
+}
+
 function openEditChoreModal(choreId) {
   if (!isAdmin()) return;
   const found = findChoreById(choreId);
@@ -7536,7 +7829,10 @@ function openEditChoreModal(choreId) {
     .join('');
 
   openModal(`
-    <h2 style="font-family:'Space Grotesk',sans-serif;margin-bottom:14px;">✏️ Edit Chore</h2>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:14px;">
+      <h2 style="font-family:'Space Grotesk',sans-serif;margin:0;">✏️ Edit Chore</h2>
+      <button type="button" class="btn btn-gold btn-xs" onclick="openChoreQrModal(${chore.id})">🏷️ QR / NFC Sticker</button>
+    </div>
     <form onsubmit="submitEditChore(event, ${chore.id})">
       <div class="form-row">
         <div class="form-group">
@@ -7569,21 +7865,7 @@ function openEditChoreModal(choreId) {
           <input name="xp_reward" type="number" min="5" value="${chore.xp_reward}" required />
         </div>
       </div>
-      <div class="form-group">
-        <label>Decay Interval (Hours until 0% HP)</label>
-        <input id="edit-chore-interval" name="interval_hours" type="number" min="1" max="8760" value="${chore.interval_hours}" required />
-        <div class="interval-presets">
-          <button type="button" class="btn btn-xs" onclick="setEditChoreInterval(24)">Daily (24h)</button>
-          <button type="button" class="btn btn-xs" onclick="setEditChoreInterval(48)">2 Days (48h)</button>
-          <button type="button" class="btn btn-xs" onclick="setEditChoreInterval(72)">3 Days (72h)</button>
-          <button type="button" class="btn btn-xs" onclick="setEditChoreInterval(96)">4 Days (96h)</button>
-          <button type="button" class="btn btn-xs" onclick="setEditChoreInterval(168)">Weekly (7d)</button>
-          <button type="button" class="btn btn-xs" onclick="setEditChoreInterval(336)">2 Weeks (14d)</button>
-          <button type="button" class="btn btn-xs" onclick="setEditChoreInterval(720)">Monthly (30d)</button>
-          <button type="button" class="btn btn-xs" onclick="setEditChoreInterval(2160)">3 Months (90d)</button>
-          <button type="button" class="btn btn-xs" onclick="setEditChoreInterval(4320)">6 Months (180d)</button>
-        </div>
-      </div>
+      ${renderChoreScheduleEditorHtml('edit', chore)}
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:16px;flex-wrap:wrap;">
         <button type="button" class="btn btn-danger btn-sm" onclick="closeModal(); deleteChore(${chore.id})">🗑️ Delete Chore</button>
         <div style="display:flex;gap:8px;">
@@ -7615,6 +7897,7 @@ function setEditChoreInterval(hours) {
 async function submitEditChore(e, choreId) {
   e.preventDefault();
   const fd = new FormData(e.target);
+  const sched = extractChoreScheduleFromForm(e.target, fd);
   try {
     await api(`/api/chores/${choreId}`, {
       method: 'PATCH',
@@ -7625,7 +7908,8 @@ async function submitEditChore(e, choreId) {
         description: fd.get('description'),
         reward_pence: Math.round(Number(fd.get('reward_gbp')) * 100),
         xp_reward: Number(fd.get('xp_reward')),
-        interval_hours: Number(fd.get('interval_hours')),
+        interval_hours: Number(fd.get('interval_hours') || 24),
+        ...sched,
       }),
     });
     closeModal();
@@ -7651,7 +7935,7 @@ function openAddChoreModal(defaultRoomId = null) {
       </div>
       <div class="form-group">
         <label>Chore Title</label>
-        <input name="title" placeholder="e.g. Mop kitchen floor" required />
+        <input name="title" placeholder="e.g. Put Bins Out, Mop Kitchen Floor" required />
       </div>
       <div class="form-group">
         <label>Description (optional)</label>
@@ -7667,19 +7951,7 @@ function openAddChoreModal(defaultRoomId = null) {
           <input name="xp_reward" type="number" min="5" value="45" required />
         </div>
       </div>
-      <div class="form-group">
-        <label>Decay Interval (Hours until 0% HP)</label>
-        <select name="interval_hours">
-          <option value="24">Daily (24 hours)</option>
-          <option value="48">Every 2 Days (48 hours)</option>
-          <option value="72" selected>Every 3 Days (72 hours)</option>
-          <option value="168">Weekly (7 days)</option>
-          <option value="336">Bi-Weekly (14 days)</option>
-          <option value="720">Monthly (30 days)</option>
-          <option value="2160">Every 3 Months (90 days)</option>
-          <option value="4320">Every 6 Months (180 days)</option>
-        </select>
-      </div>
+      ${renderChoreScheduleEditorHtml('add', null)}
       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
         <button type="button" class="btn" onclick="closeModal()">Cancel</button>
         <button type="submit" class="btn btn-primary">Save Chore</button>
@@ -7691,6 +7963,7 @@ function openAddChoreModal(defaultRoomId = null) {
 async function submitNewChore(e) {
   e.preventDefault();
   const fd = new FormData(e.target);
+  const sched = extractChoreScheduleFromForm(e.target, fd);
   try {
     await api('/api/chores', {
       method: 'POST',
@@ -7700,7 +7973,8 @@ async function submitNewChore(e) {
         description: fd.get('description'),
         reward_pence: Math.round(Number(fd.get('reward_gbp')) * 100),
         xp_reward: Number(fd.get('xp_reward')),
-        interval_hours: Number(fd.get('interval_hours')),
+        interval_hours: Number(fd.get('interval_hours') || 72),
+        ...sched,
       }),
     });
     closeModal();
@@ -7911,6 +8185,16 @@ function openAddRoomModal() {
           ${renderEmojiPickerField('icon', '🌿', 'rooms')}
         </div>
       </div>
+      <div class="form-group">
+        <label>Zone / Floor (optional)</label>
+        <input name="zone" list="hq-zone-presets" placeholder="e.g. Downstairs, Upstairs, Outdoors" maxlength="32" />
+        <datalist id="hq-zone-presets">
+          <option value="Downstairs"></option>
+          <option value="Upstairs"></option>
+          <option value="Outdoors"></option>
+          <option value="Utility"></option>
+        </datalist>
+      </div>
       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
         <button type="button" class="btn" onclick="closeModal()">Cancel</button>
         <button type="submit" class="btn btn-primary">Create Room</button>
@@ -7925,7 +8209,7 @@ async function submitNewRoom(e) {
   try {
     await api('/api/rooms', {
       method: 'POST',
-      body: JSON.stringify({ name: fd.get('name'), icon: fd.get('icon') }),
+      body: JSON.stringify({ name: fd.get('name'), icon: fd.get('icon'), zone: fd.get('zone') || '' }),
     });
     closeModal();
     toast('Room added!');
@@ -7953,6 +8237,16 @@ function openEditRoomModal(roomId) {
           ${renderEmojiPickerField('icon', room.icon || '🏠', 'rooms')}
         </div>
       </div>
+      <div class="form-group">
+        <label>Zone / Floor (optional)</label>
+        <input name="zone" list="hq-zone-presets-edit" value="${esc(room.zone || '')}" placeholder="e.g. Downstairs, Upstairs, Outdoors" maxlength="32" />
+        <datalist id="hq-zone-presets-edit">
+          <option value="Downstairs"></option>
+          <option value="Upstairs"></option>
+          <option value="Outdoors"></option>
+          <option value="Utility"></option>
+        </datalist>
+      </div>
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:16px;flex-wrap:wrap;">
         ${
           isAdmin()
@@ -7977,6 +8271,7 @@ async function submitEditRoom(e, roomId) {
       body: JSON.stringify({
         name: fd.get('name'),
         icon: fd.get('icon'),
+        zone: fd.get('zone') || '',
       }),
     });
     closeModal();

@@ -107,6 +107,9 @@ const BACKUP_TABLES = [
   'pulldex_entries',
   'card_trades',
   'activity_log',
+  'chore_submissions',
+  'activity_cheers',
+  'quest_trail_months',
 ];
 
 async function handleExtrasApi({
@@ -642,9 +645,11 @@ async function handleExtrasApi({
     const set = (k, v) => db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run(k, String(v));
     if (typeof body.enabled === 'boolean') set('webhook_enabled', body.enabled ? '1' : '0');
     if (body.url !== undefined) set('webhook_url', String(body.url).trim().slice(0, 500));
-    if (['discord', 'ntfy', 'pushover', 'generic'].includes(body.type)) set('webhook_type', body.type);
+    if (['discord', 'ntfy', 'pushover', 'telegram', 'generic'].includes(body.type)) set('webhook_type', body.type);
     if (body.pushover_token !== undefined) set('webhook_pushover_token', String(body.pushover_token).trim().slice(0, 120));
     if (body.pushover_user !== undefined) set('webhook_pushover_user', String(body.pushover_user).trim().slice(0, 120));
+    if (body.telegram_bot_token !== undefined) set('webhook_telegram_bot_token', String(body.telegram_bot_token).trim().slice(0, 180));
+    if (body.telegram_chat_id !== undefined) set('webhook_telegram_chat_id', String(body.telegram_chat_id).trim().slice(0, 120));
     if (body.due_soon_hp_threshold !== undefined) {
       const thresh = Math.max(5, Math.min(60, Math.round(Number(body.due_soon_hp_threshold) || 25)));
       set('webhook_due_soon_hp_threshold', String(thresh));

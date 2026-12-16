@@ -4,6 +4,14 @@ const crypto = require('node:crypto');
 
 const { getWebhookConfig, dispatchWebhookEvent } = require('./webhooks');
 const { recordPulldexEntry, handleExtrasApi } = require('./extrasRoutes');
+const {
+  getMascotState,
+  ensureMonthlyQuestTrail,
+  creditMascotAndTrail,
+  getDailySpotlightChore,
+  markSpotlightClaimed,
+  handleFeaturesApi,
+} = require('./featuresRoutes');
 
 const {
   db,
@@ -174,6 +182,7 @@ function enrichUser(rawUser, packsCache = null, milestonesCache = null) {
     perks,
     can_spin_today: perks.daily_spin_unlocked && user.last_spin_date !== today,
     can_claim_free_pack_today: perks.daily_free_pack_unlocked && user.last_free_pack_date !== today,
+    kid_mode: Boolean(user.kid_mode),
     spin_segments: perks.daily_spin_unlocked ? getDailySpinSegments(perks.spin_tier) : getDailySpinSegments(1),
     vault_stats: {
       card_count: vaultStats.card_count || 0,
@@ -369,18 +378,22 @@ function getBootstrapData(authUser) {
   ).all(...(authUser.role === 'admin' ? [] : [authUser.id]));
 
   const activity = db.prepare(`
-    SELECT a.*, u.name AS user_name, u.avatar AS user_avatar, u.color AS user_color, u.equipped_badge AS user_badge
+    SELECT a.*, u.name AS user_name, u.avatar AS user_avatar, u.color AS user_color, u.equipped_badge AS user_badge,
+           (SELECT COUNT(*) FROM activity_cheers ac WHERE ac.activity_id = a.id) AS cheer_count,
+           EXISTS(SELECT 1 FROM activity_cheers ac WHERE ac.activity_id = a.id AND ac.user_id = ?) AS cheered_by_me
     FROM activity_log a
     LEFT JOIN users u ON u.id = a.user_id
     ORDER BY a.id DESC
     LIMIT 80
-  `).all().map(row => {
+  `).all(authUser.id).map(row => {
     const meta = extractActivityMeta(row.meta_json);
     return {
       ...row,
       note: typeof meta.note === 'string' ? meta.note : '',
       can_undo: ['chore', 'todo'].includes(row.type) && !meta.undone,
       is_undone: Boolean(meta.undone),
+      cheer_count: Number(row.cheer_count || 0),
+      cheered_by_me: Boolean(row.cheered_by_me),
       user_badge_icon: row.user_badge ? (getBadgeById(db, row.user_badge)?.icon || '') : '',
     };
   });
@@ -460,12 +473,31 @@ function getBootstrapData(authUser) {
     ? 0
     : db.prepare(`SELECT COUNT(*) AS cnt FROM card_trades WHERE to_user_id = ? AND status = 'pending'`).get(authUser.id).cnt;
 
+  const allFlatChores = roomsWithChores.flatMap(r => r.chores);
+  const houseAvgHealth = allFlatChores.length
+    ? Math.round(allFlatChores.reduce((a, c) => a + c.health.hp, 0) / allFlatChores.length)
+    : 100;
+  const mascot = getMascotState(db, houseAvgHealth);
+  const questTrail = ensureMonthlyQuestTrail(db);
+  const spotlight = getDailySpotlightChore(db);
+  const strictModeChildren = getSetting('strict_mode_children', '0') === '1';
+  const pendingApprovalsCount = authUser.role === 'admin'
+    ? db.prepare(`SELECT COUNT(*) AS cnt FROM chore_submissions WHERE status = 'pending'`).get().cnt
+    : db.prepare(`SELECT COUNT(*) AS cnt FROM chore_submissions WHERE user_id = ? AND status = 'pending'`).get(authUser.id).cnt;
+  const pushDevicesCount = db.prepare(`SELECT COUNT(*) AS cnt FROM push_subscriptions WHERE user_id = ?`).get(authUser.id).cnt;
+
   return {
     household_name: getSetting('household_name', 'HouseQuest HQ'),
     registration_enabled: getSetting('registration_enabled', '1') !== '0',
     last_full_card_sync: getSetting('last_full_card_sync', ''),
     ha_api_key: authUser.role === 'admin' ? getSetting('ha_api_key', '') : '',
     webhook_config: authUser.role === 'admin' ? getWebhookConfig(db) : null,
+    strict_mode_children: strictModeChildren,
+    pending_approvals_count: pendingApprovalsCount,
+    push_devices_count: pushDevicesCount,
+    mascot,
+    quest_trail: questTrail,
+    spotlight,
     pending_trades_count: pendingTradesCount,
     shopping_shared_count: shoppingSharedCount,
     shopping_private_count: shoppingPrivateCount,
@@ -542,8 +574,20 @@ function resolveHaUser(body, idField = 'user_id', usernameField = 'username', la
   );
 }
 
-function performChoreCompletion(actorUser, choreId, { splitWithId = null, splitUserIds = null, splitHousehold = false, note = '' } = {}) {
+function performChoreCompletion(actorUser, choreId, {
+  splitWithId = null,
+  splitUserIds = null,
+  splitRatios = null,
+  splitHousehold = false,
+  note = '',
+  proofImageData = '',
+  bypassApproval = false,
+  isAdminActor = false,
+} = {}) {
   const completionNote = String(note || '').trim().slice(0, 240);
+  const safeProof = String(proofImageData || '').startsWith('data:image/')
+    ? String(proofImageData).slice(0, 650000)
+    : '';
 
   const chore = db.prepare('SELECT c.*, r.name AS room_name FROM chores c JOIN rooms r ON r.id = c.room_id WHERE c.id = ?').get(choreId);
   if (!chore) return { status: 404, body: { error: 'Chore not found' } };
@@ -578,6 +622,45 @@ function performChoreCompletion(actorUser, choreId, { splitWithId = null, splitU
   }
 
   const primaryUser = participants[0];
+
+  // Strict Mode check: require Admin approval before paying out coins/XP
+  const strictChildren = getSetting('strict_mode_children', '0') === '1';
+  const needsApproval =
+    !bypassApproval &&
+    !isAdminActor &&
+    primaryUser.role !== 'admin' &&
+    (Number(chore.require_approval) === 1 || (primaryUser.role === 'child' && strictChildren));
+
+  if (needsApproval) {
+    const subInfo = db.prepare(`
+      INSERT INTO chore_submissions (chore_id, user_id, split_user_ids_json, split_ratios_json, note, proof_image_data, status)
+      VALUES (?, ?, ?, ?, ?, ?, 'pending')
+    `).run(
+      choreId,
+      primaryUser.id,
+      JSON.stringify(participants.map(p => p.id)),
+      JSON.stringify(Array.isArray(splitRatios) ? splitRatios : []),
+      completionNote,
+      safeProof
+    );
+    const subId = Number(subInfo.lastInsertRowid);
+    dispatchWebhookEvent(db, 'task_completed', {
+      title: `🛡️ Approval Needed: ${chore.title}`,
+      message: `${primaryUser.avatar || '⚡'} **${primaryUser.name}** submitted **${chore.title}** (${chore.room_name}) for Admin approval${safeProof ? ' (📸 Photo attached)' : ''}${completionNote ? `\n📝 "${completionNote}"` : ''}`,
+      color: 0xf59e0b,
+      meta: { kind: 'approval_pending', submission_id: subId, chore_id: choreId, task_title: chore.title },
+    });
+    return {
+      status: 202,
+      body: {
+        pending_approval: true,
+        submission_id: subId,
+        chore_id: choreId,
+        message: `🛡️ Submitted "${chore.title}" for Admin approval! Coins & XP will arrive once approved.`,
+      },
+    };
+  }
+
   const householdHolidays = getHouseholdHolidays(db);
   const health = computeChoreHealth(chore, Date.now(), householdHolidays);
   const today = todayIsoDate();
@@ -588,8 +671,21 @@ function performChoreCompletion(actorUser, choreId, { splitWithId = null, splitU
   const rescueMult = health.rescue_bonus ? 1.15 : 1.0;
   const freshnessScale = health.hp >= 92 ? 0.35 : 1.0;
 
-  const totalCoins = Math.max(5, Math.round(chore.reward_pence * rescueMult * streakMult * freshnessScale));
-  const totalXp = Math.max(5, Math.round(chore.xp_reward * rescueMult * streakMult * freshnessScale));
+  // Daily Spotlight Mission bonus (+£0.25 & +20 XP once per day)
+  const spotlight = getDailySpotlightChore(db);
+  let spotlightBonus = false;
+  let spotCoins = 0;
+  let spotXp = 0;
+  if (spotlight && !spotlight.claimed && Number(spotlight.chore_id) === Number(choreId)) {
+    spotlightBonus = markSpotlightClaimed(db);
+    if (spotlightBonus) {
+      spotCoins = Number(spotlight.bonus_pence || 25);
+      spotXp = Number(spotlight.bonus_xp || 20);
+    }
+  }
+
+  const totalCoins = Math.max(5, Math.round(chore.reward_pence * rescueMult * streakMult * freshnessScale)) + spotCoins;
+  const totalXp = Math.max(5, Math.round(chore.xp_reward * rescueMult * streakMult * freshnessScale)) + spotXp;
 
   const prevLastCompletedAt = chore.last_completed_at || null;
   const prevLastCompletedBy = chore.last_completed_by || null;
@@ -602,18 +698,43 @@ function performChoreCompletion(actorUser, choreId, { splitWithId = null, splitU
 
   if (participants.length >= 2) {
     const n = participants.length;
-    const baseCoins = Math.floor(totalCoins / n);
-    let remCoins = totalCoins - baseCoins * n;
-    const baseXp = Math.floor(totalXp / n);
-    let remXp = totalXp - baseXp * n;
+    // Support custom split percentages (e.g. [70, 30]) or equal split
+    let ratios = null;
+    if (Array.isArray(splitRatios) && splitRatios.length === n) {
+      const nums = splitRatios.map(v => Math.max(5, Math.min(95, Number(v) || 0)));
+      const sum = nums.reduce((a, b) => a + b, 0);
+      if (sum > 0) ratios = nums.map(v => v / sum);
+    }
 
-    const shares = participants.map((pu, idx) => {
-      const c = baseCoins + (remCoins > 0 ? 1 : 0);
-      if (remCoins > 0) remCoins -= 1;
-      const x = baseXp + (remXp > 0 ? 1 : 0);
-      if (remXp > 0) remXp -= 1;
-      return { user: pu, coins: c, xp: x, idx };
-    });
+    let shares;
+    let pctLabel;
+    if (ratios) {
+      let coinsLeft = totalCoins;
+      let xpLeft = totalXp;
+      shares = participants.map((pu, idx) => {
+        const isLast = idx === n - 1;
+        const c = isLast ? Math.max(1, coinsLeft) : Math.max(1, Math.round(totalCoins * ratios[idx]));
+        const x = isLast ? Math.max(1, xpLeft) : Math.max(1, Math.round(totalXp * ratios[idx]));
+        coinsLeft -= c;
+        xpLeft -= x;
+        return { user: pu, coins: c, xp: x, idx, pct: Math.round(ratios[idx] * 100) };
+      });
+      pctLabel = shares.map(s => `${s.pct}`).join('/');
+    } else {
+      const baseCoins = Math.floor(totalCoins / n);
+      let remCoins = totalCoins - baseCoins * n;
+      const baseXp = Math.floor(totalXp / n);
+      let remXp = totalXp - baseXp * n;
+
+      shares = participants.map((pu, idx) => {
+        const c = baseCoins + (remCoins > 0 ? 1 : 0);
+        if (remCoins > 0) remCoins -= 1;
+        const x = baseXp + (remXp > 0 ? 1 : 0);
+        if (remXp > 0) remXp -= 1;
+        return { user: pu, coins: c, xp: x, idx, pct: Math.round(100 / n) };
+      });
+      pctLabel = n === 2 ? '50/50' : `${n}-way`;
+    }
 
     let primaryProgress = null;
     for (const s of shares) {
@@ -624,21 +745,21 @@ function performChoreCompletion(actorUser, choreId, { splitWithId = null, splitU
     const splitIds = participants.map(p => p.id);
     const namesJoined = participants.map(p => p.name).join(' & ');
     const shareSummary = shares.map(s => formatGbp(s.coins)).join(' / ');
-    const pctLabel = n === 2 ? '50/50' : `${n}-way`;
 
     logActivity(
       primaryUser.id,
       'chore',
-      `${namesJoined} split "${chore.title}" (${chore.room_name}) ${pctLabel} — ${shareSummary}${health.rescue_bonus ? ' 🛡️ Rescue Bonus!' : ''}`,
+      `${namesJoined} split "${chore.title}" (${chore.room_name}) ${pctLabel} — ${shareSummary}${health.rescue_bonus ? ' 🛡️ Rescue Bonus!' : ''}${spotlightBonus ? ' 🎯 Spotlight +25p!' : ''}`,
       shares[0].coins,
       {
         chore_id: choreId,
         xp: shares[0].xp,
         rescue_bonus: health.rescue_bonus,
+        spotlight_bonus: spotlightBonus,
         split_with_user_id: participants[1].id,
         split_with_name: participants[1].name,
         split_user_ids: splitIds,
-        split_shares: shares.map(s => ({ user_id: s.user.id, coins: s.coins, xp: s.xp })),
+        split_shares: shares.map(s => ({ user_id: s.user.id, coins: s.coins, xp: s.xp, pct: s.pct })),
         prev_last_completed_at: prevLastCompletedAt,
         prev_last_completed_by: prevLastCompletedBy,
         total_coins_pence: totalCoins,
@@ -668,10 +789,11 @@ function performChoreCompletion(actorUser, choreId, { splitWithId = null, splitU
       checkAchievementsForUser(db, p.id, logActivity);
     }
     evaluateMonthlyGoals(db, logActivity);
+    creditMascotAndTrail(db, 1);
 
     dispatchWebhookEvent(db, 'task_completed', {
       title: `✅ Chore Completed (${pctLabel} Split)`,
-      message: `**${namesJoined}** completed **${chore.title}** (${chore.room_name}) for **${formatGbp(totalCoins)}** (${shareSummary}, +${totalXp} XP)${health.rescue_bonus ? ' 🛡️ Rescue Bonus!' : ''}${completionNote ? `\n📝 "${completionNote}"` : ''}`,
+      message: `**${namesJoined}** completed **${chore.title}** (${chore.room_name}) for **${formatGbp(totalCoins)}** (${shareSummary}, +${totalXp} XP)${health.rescue_bonus ? ' 🛡️ Rescue Bonus!' : ''}${spotlightBonus ? ' 🎯 Spotlight Bonus!' : ''}${completionNote ? `\n📝 "${completionNote}"` : ''}`,
       color: 0x22c55e,
       meta: {
         kind: 'chore',
@@ -683,6 +805,7 @@ function performChoreCompletion(actorUser, choreId, { splitWithId = null, splitU
         coins_pence: totalCoins,
         xp: totalXp,
         rescue_bonus: Boolean(health.rescue_bonus),
+        spotlight_bonus: spotlightBonus,
         note: completionNote || null,
       },
     });
@@ -695,14 +818,16 @@ function performChoreCompletion(actorUser, choreId, { splitWithId = null, splitU
         chore_id: choreId,
         split: true,
         split_count: n,
+        split_label: pctLabel,
         split_with: { id: participants[1].id, name: participants[1].name, avatar: participants[1].avatar },
-        split_members: shares.map(s => ({ id: s.user.id, name: s.user.name, avatar: s.user.avatar, coins: s.coins, xp: s.xp })),
+        split_members: shares.map(s => ({ id: s.user.id, name: s.user.name, avatar: s.user.avatar, coins: s.coins, xp: s.xp, pct: s.pct })),
         coins_earned: shares[0].coins,
         partner_coins: shares[1].coins,
         total_coins: totalCoins,
         xp_earned: shares[0].xp,
         partner_xp: shares[1].xp,
         rescue_bonus: health.rescue_bonus,
+        spotlight_bonus: spotlightBonus,
         streak_mult: streakMult,
         maintenance_only: health.hp >= 92,
         unlocked_achievements: unlocked,
@@ -717,12 +842,13 @@ function performChoreCompletion(actorUser, choreId, { splitWithId = null, splitU
   logActivity(
     primaryUser.id,
     'chore',
-    `${primaryUser.name} completed "${chore.title}" (${chore.room_name}) for ${formatGbp(totalCoins)}${health.rescue_bonus ? ' 🛡️ Rescue Bonus!' : ''}`,
+    `${primaryUser.name} completed "${chore.title}" (${chore.room_name}) for ${formatGbp(totalCoins)}${health.rescue_bonus ? ' 🛡️ Rescue Bonus!' : ''}${spotlightBonus ? ' 🎯 Spotlight +25p!' : ''}`,
     totalCoins,
     {
       chore_id: choreId,
       xp: totalXp,
       rescue_bonus: health.rescue_bonus,
+      spotlight_bonus: spotlightBonus,
       prev_last_completed_at: prevLastCompletedAt,
       prev_last_completed_by: prevLastCompletedBy,
       ...(completionNote ? { note: completionNote } : {}),
@@ -731,10 +857,11 @@ function performChoreCompletion(actorUser, choreId, { splitWithId = null, splitU
 
   const unlocked = checkAchievementsForUser(db, primaryUser.id, logActivity);
   evaluateMonthlyGoals(db, logActivity);
+  creditMascotAndTrail(db, 1);
 
   dispatchWebhookEvent(db, 'task_completed', {
     title: `✅ Chore Completed: ${chore.title}`,
-    message: `${primaryUser.avatar || '⚡'} **${primaryUser.name}** completed **${chore.title}** (${chore.room_name}) for **${formatGbp(totalCoins)}** (+${totalXp} XP)${health.rescue_bonus ? ' 🛡️ Rescue Bonus!' : ''}${completionNote ? `\n📝 "${completionNote}"` : ''}`,
+    message: `${primaryUser.avatar || '⚡'} **${primaryUser.name}** completed **${chore.title}** (${chore.room_name}) for **${formatGbp(totalCoins)}** (+${totalXp} XP)${health.rescue_bonus ? ' 🛡️ Rescue Bonus!' : ''}${spotlightBonus ? ' 🎯 Spotlight Bonus!' : ''}${completionNote ? `\n📝 "${completionNote}"` : ''}`,
     color: 0x22c55e,
     meta: {
       kind: 'chore',
@@ -746,6 +873,7 @@ function performChoreCompletion(actorUser, choreId, { splitWithId = null, splitU
       coins_pence: totalCoins,
       xp: totalXp,
       rescue_bonus: Boolean(health.rescue_bonus),
+      spotlight_bonus: spotlightBonus,
       note: completionNote || null,
     },
   });
@@ -761,6 +889,7 @@ function performChoreCompletion(actorUser, choreId, { splitWithId = null, splitU
       coins_earned: totalCoins,
       xp_earned: totalXp,
       rescue_bonus: health.rescue_bonus,
+      spotlight_bonus: spotlightBonus,
       streak_mult: streakMult,
       maintenance_only: health.hp >= 92,
       unlocked_achievements: unlocked,
@@ -802,6 +931,7 @@ function performTodoCompletion(actorUser, todoId, { note = '' } = {}) {
 
   const unlocked = checkAchievementsForUser(db, actorUser.id, logActivity);
   evaluateMonthlyGoals(db, logActivity);
+  creditMascotAndTrail(db, 1);
 
   dispatchWebhookEvent(db, 'task_completed', {
     title: `✅ Quest Completed: ${todo.title}`,
@@ -1291,11 +1421,17 @@ async function handleApi(req, res, urlObj) {
       return json(res, 200, getBootstrapData(authUser));
     }
 
-    // === EXTRAS MODULE (Staples, Meals, Trades, Pulldex, Undo, Webhooks, Backups) ===
+    // === EXTRAS MODULE (Staples, Meals, Trades, Pulldex, Undo, Webhooks, Backups, Reset) ===
     const extrasHandled = await handleExtrasApi({
       req, res, method, pathname, urlObj, authUser, isAdmin, db, json, readJsonBody, logActivity, formatGbp, evaluateMonthlyGoals,
     });
     if (extrasHandled !== false) return extrasHandled;
+
+    // === EXTENDED FEATURES MODULE (Mascot, Quest Trail, Forge, Cheers, Approvals, Insights, Web Push) ===
+    const featuresHandled = await handleFeaturesApi(req, res, urlObj, {
+      db, authUser, isAdmin, isShared: authUser.role === 'household', json, readJsonBody, logActivity, performChoreCompletion,
+    });
+    if (featuresHandled !== false) return featuresHandled;
 
     // === FULL FILTERABLE HOUSEHOLD ACTIVITY LOG ===
     if (method === 'GET' && pathname === '/api/activity') {
@@ -1324,19 +1460,23 @@ async function handleApi(req, res, urlObj) {
 
       const sqlWhere = where.length ? `WHERE ${where.join(' AND ')}` : '';
       const rows = db.prepare(`
-        SELECT a.*, u.name AS user_name, u.avatar AS user_avatar, u.color AS user_color, u.equipped_badge AS user_badge
+        SELECT a.*, u.name AS user_name, u.avatar AS user_avatar, u.color AS user_color, u.equipped_badge AS user_badge,
+               (SELECT COUNT(*) FROM activity_cheers ac WHERE ac.activity_id = a.id) AS cheer_count,
+               EXISTS(SELECT 1 FROM activity_cheers ac WHERE ac.activity_id = a.id AND ac.user_id = ?) AS cheered_by_me
         FROM activity_log a
         LEFT JOIN users u ON u.id = a.user_id
         ${sqlWhere}
         ORDER BY a.id DESC
         LIMIT ?
-      `).all(...params, limit).map(row => {
+      `).all(authUser.id, ...params, limit).map(row => {
         const meta = extractActivityMeta(row.meta_json);
         return {
           ...row,
           note: typeof meta.note === 'string' ? meta.note : '',
           can_undo: ['chore', 'todo'].includes(row.type) && !meta.undone,
           is_undone: Boolean(meta.undone),
+          cheer_count: Number(row.cheer_count || 0),
+          cheered_by_me: Boolean(row.cheered_by_me),
           user_badge_icon: row.user_badge ? (getBadgeById(db, row.user_badge)?.icon || '') : '',
         };
       });
@@ -2064,6 +2204,7 @@ async function handleApi(req, res, urlObj) {
       let role = existing.role;
       let coinsPence = existing.coins_pence;
       let canLogin = existing.can_login;
+      let kidMode = typeof body.kid_mode === 'boolean' ? (body.kid_mode ? 1 : 0) : Number(existing.kid_mode || 0);
 
       if (isAdmin) {
         if (['admin', 'member', 'child', 'household'].includes(body.role)) {
@@ -2082,8 +2223,8 @@ async function handleApi(req, res, urlObj) {
         }
       }
 
-      db.prepare('UPDATE users SET name = ?, avatar = ?, color = ?, theme = ?, pack_style = ?, role = ?, coins_pence = ?, can_login = ? WHERE id = ?')
-        .run(name, avatar, color, theme, packStyle, role, coinsPence, canLogin, id);
+      db.prepare('UPDATE users SET name = ?, avatar = ?, color = ?, theme = ?, pack_style = ?, role = ?, coins_pence = ?, can_login = ?, kid_mode = ? WHERE id = ?')
+        .run(name, avatar, color, theme, packStyle, role, coinsPence, canLogin, kidMode, id);
 
       if (isAdmin && body.new_password && String(body.new_password).length >= 4) {
         db.prepare('UPDATE users SET password_hash = ?, must_change_password = 0, token_version = token_version + 1 WHERE id = ?')
@@ -2221,9 +2362,10 @@ async function handleApi(req, res, urlObj) {
       if (!name) return json(res, 400, { error: 'Room name is required' });
       const icon = String(body.icon || '🏠').slice(0, 8);
       const color = String(body.color || '#38bdf8').slice(0, 20);
+      const zone = String(body.zone || '').trim().slice(0, 32);
       const maxSort = db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM rooms').get().m;
-      const info = db.prepare('INSERT INTO rooms (name, icon, color, sort_order) VALUES (?, ?, ?, ?)')
-        .run(name, icon, color, maxSort + 1);
+      const info = db.prepare('INSERT INTO rooms (name, icon, color, zone, sort_order) VALUES (?, ?, ?, ?, ?)')
+        .run(name, icon, color, zone, maxSort + 1);
       return json(res, 201, { id: Number(info.lastInsertRowid) });
     }
 
@@ -2238,9 +2380,10 @@ async function handleApi(req, res, urlObj) {
       if (!name) return json(res, 400, { error: 'Room name is required' });
       const icon = String(body.icon !== undefined ? body.icon : existing.icon || '🏠').trim().slice(0, 8) || '🏠';
       const color = String(body.color !== undefined ? body.color : existing.color || '#38bdf8').slice(0, 20);
-      db.prepare('UPDATE rooms SET name = ?, icon = ?, color = ? WHERE id = ?')
-        .run(name, icon, color, roomId);
-      return json(res, 200, { ok: true, id: roomId, name, icon, color });
+      const zone = String(body.zone !== undefined ? body.zone : existing.zone || '').trim().slice(0, 32);
+      db.prepare('UPDATE rooms SET name = ?, icon = ?, color = ?, zone = ? WHERE id = ?')
+        .run(name, icon, color, zone, roomId);
+      return json(res, 200, { ok: true, id: roomId, name, icon, color, zone });
     }
 
     if (roomMatch && method === 'DELETE') {
@@ -2262,12 +2405,15 @@ async function handleApi(req, res, urlObj) {
       const xpReward = Math.max(5, Math.min(2000, Math.round(Number(body.xp_reward) || Math.round(rewardPence * 0.4))));
       const intervalHours = Math.max(1, Math.min(8760, Math.round(Number(body.interval_hours) || 24)));
       const assignedTo = body.assigned_to ? Number(body.assigned_to) : null;
+      const scheduleType = ['interval', 'weekdays', 'monthly_nth'].includes(body.schedule_type) ? body.schedule_type : 'interval';
+      const scheduleDays = String(body.schedule_days || '').trim().slice(0, 40);
+      const requireApproval = body.require_approval ? 1 : 0;
 
       const initialLastDone = new Date(Date.now() - intervalHours * 0.55 * 3600000).toISOString();
       const info = db.prepare(`
-        INSERT INTO chores (room_id, title, description, reward_pence, xp_reward, interval_hours, last_completed_at, assigned_to)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(roomId, title, description, rewardPence, xpReward, intervalHours, initialLastDone, assignedTo);
+        INSERT INTO chores (room_id, title, description, reward_pence, xp_reward, interval_hours, last_completed_at, assigned_to, schedule_type, schedule_days, require_approval)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(roomId, title, description, rewardPence, xpReward, intervalHours, initialLastDone, assignedTo, scheduleType, scheduleDays, requireApproval);
 
       return json(res, 201, { id: Number(info.lastInsertRowid) });
     }
@@ -2299,12 +2445,21 @@ async function handleApi(req, res, urlObj) {
       const assignedTo = body.assigned_to !== undefined
         ? (body.assigned_to ? Number(body.assigned_to) : null)
         : existing.assigned_to;
+      const scheduleType = body.schedule_type !== undefined && ['interval', 'weekdays', 'monthly_nth'].includes(body.schedule_type)
+        ? body.schedule_type
+        : (existing.schedule_type || 'interval');
+      const scheduleDays = body.schedule_days !== undefined
+        ? String(body.schedule_days || '').trim().slice(0, 40)
+        : (existing.schedule_days || '');
+      const requireApproval = body.require_approval !== undefined
+        ? (body.require_approval ? 1 : 0)
+        : Number(existing.require_approval || 0);
 
       db.prepare(`
         UPDATE chores
-        SET room_id = ?, title = ?, description = ?, reward_pence = ?, xp_reward = ?, interval_hours = ?, assigned_to = ?
+        SET room_id = ?, title = ?, description = ?, reward_pence = ?, xp_reward = ?, interval_hours = ?, assigned_to = ?, schedule_type = ?, schedule_days = ?, require_approval = ?
         WHERE id = ?
-      `).run(roomId, title, description, rewardPence, xpReward, intervalHours, assignedTo, choreId);
+      `).run(roomId, title, description, rewardPence, xpReward, intervalHours, assignedTo, scheduleType, scheduleDays, requireApproval, choreId);
 
       return json(res, 200, { ok: true, id: choreId });
     }
@@ -2327,12 +2482,16 @@ async function handleApi(req, res, urlObj) {
       }
       const splitWithId = body.split_with_user_id ? Number(body.split_with_user_id) : null;
       const splitUserIds = Array.isArray(body.split_user_ids) ? body.split_user_ids : null;
+      const splitRatios = Array.isArray(body.split_ratios) ? body.split_ratios : null;
       const splitHousehold = Boolean(body.split_household);
       const result = performChoreCompletion(targetActor, choreId, {
         splitWithId,
         splitUserIds,
+        splitRatios,
         splitHousehold,
         note: body.note || '',
+        proofImageData: body.proof_image_data || '',
+        isAdminActor: isAdmin,
       });
       return json(res, result.status, result.body);
     }

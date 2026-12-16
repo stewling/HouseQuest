@@ -681,6 +681,63 @@ function initSchema() {
   safeAddColumn(`ALTER TABLE shop_rewards ADD COLUMN protects_streak INTEGER NOT NULL DEFAULT 0`);
   safeAddColumn(`ALTER TABLE reward_redemptions ADD COLUMN scheduled_date TEXT`);
   safeAddColumn(`ALTER TABLE reward_redemptions ADD COLUMN protects_streak INTEGER NOT NULL DEFAULT 0`);
+  safeAddColumn(`ALTER TABLE users ADD COLUMN kid_mode INTEGER NOT NULL DEFAULT 0`);
+  safeAddColumn(`ALTER TABLE rooms ADD COLUMN zone TEXT NOT NULL DEFAULT ''`);
+  safeAddColumn(`ALTER TABLE chores ADD COLUMN schedule_type TEXT NOT NULL DEFAULT 'interval'`);
+  safeAddColumn(`ALTER TABLE chores ADD COLUMN schedule_days TEXT NOT NULL DEFAULT ''`);
+  safeAddColumn(`ALTER TABLE chores ADD COLUMN require_approval INTEGER NOT NULL DEFAULT 0`);
+
+  // New tables for Strict Mode approvals, Cheers, Monthly Quest Trail & Native Web Push
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS chore_submissions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      chore_id INTEGER NOT NULL REFERENCES chores(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      split_user_ids_json TEXT NOT NULL DEFAULT '[]',
+      split_ratios_json TEXT NOT NULL DEFAULT '[]',
+      note TEXT NOT NULL DEFAULT '',
+      proof_image_data TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'pending',
+      reviewed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      reviewed_at TEXT,
+      review_note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS activity_cheers (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      activity_id INTEGER NOT NULL REFERENCES activity_log(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE(activity_id, user_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS quest_trail_months (
+      month_key TEXT PRIMARY KEY,
+      theme_id TEXT NOT NULL,
+      theme_name TEXT NOT NULL,
+      total_spaces INTEGER NOT NULL DEFAULT 24,
+      current_space INTEGER NOT NULL DEFAULT 0,
+      stars_total INTEGER NOT NULL DEFAULT 0,
+      rolls_used INTEGER NOT NULL DEFAULT 0,
+      rolls_today_date TEXT NOT NULL DEFAULT '',
+      rolls_today_count INTEGER NOT NULL DEFAULT 0,
+      tiles_json TEXT NOT NULL DEFAULT '[]',
+      history_json TEXT NOT NULL DEFAULT '[]',
+      completed_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS push_subscriptions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      endpoint TEXT NOT NULL UNIQUE,
+      p256dh TEXT NOT NULL,
+      auth TEXT NOT NULL,
+      user_agent TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+  `);
 
   // Automatically enable streak & goal protection on existing Day Off / No-Chore passes
   db.exec(`
@@ -714,6 +771,9 @@ function initSchema() {
     CREATE INDEX IF NOT EXISTS idx_meal_plan_date ON meal_plan(plan_date);
     CREATE INDEX IF NOT EXISTS idx_trades_users ON card_trades(to_user_id, from_user_id, status);
     CREATE INDEX IF NOT EXISTS idx_pulldex_user ON pulldex_entries(user_id);
+    CREATE INDEX IF NOT EXISTS idx_submissions_status ON chore_submissions(status, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_cheers_activity ON activity_cheers(activity_id);
+    CREATE INDEX IF NOT EXISTS idx_push_user ON push_subscriptions(user_id);
   `);
 }
 
@@ -1007,6 +1067,10 @@ function seedDefaults() {
     GROUP BY user_id, catalog_id;
   `);
   db.prepare(`INSERT OR IGNORE INTO settings (key, value) VALUES ('registration_enabled', '1')`).run();
+  db.prepare(`INSERT OR IGNORE INTO settings (key, value) VALUES ('strict_mode_children', '0')`).run();
+  db.prepare(`INSERT OR IGNORE INTO settings (key, value) VALUES ('mascot_species', 'pikachu')`).run();
+  db.prepare(`INSERT OR IGNORE INTO settings (key, value) VALUES ('mascot_name', 'Sparky')`).run();
+  db.prepare(`INSERT OR IGNORE INTO settings (key, value) VALUES ('mascot_xp', '0')`).run();
 }
 
 initSchema();

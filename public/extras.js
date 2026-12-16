@@ -482,6 +482,7 @@ async function setVaultSubTab(sub) {
   state.vaultSubTab = sub;
   if (sub === 'pulldex') await fetchPulldex(state.pulldexSetId);
   if (sub === 'trades') await fetchTrades();
+  if (sub === 'forge' || sub === 'cards') await fetchVault();
   renderCurrentTab();
 }
 
@@ -513,7 +514,8 @@ function renderVaultSubTabBar() {
       <button class="btn ${sub === 'pulldex' ? 'btn-primary' : ''}" onclick="setVaultSubTab('pulldex')">📖 Set Binder (Pulldex)</button>
       ${
         !isHouseholdAccount()
-          ? `<button class="btn ${sub === 'trades' ? 'btn-primary' : ''}" onclick="setVaultSubTab('trades')">
+          ? `<button class="btn ${sub === 'forge' ? 'btn-primary' : ''}" onclick="setVaultSubTab('forge')">🔥 Trade-Up Forge</button>
+             <button class="btn ${sub === 'trades' ? 'btn-primary' : ''}" onclick="setVaultSubTab('trades')">
                🔄 Trades &amp; Gifts ${pendingTrades > 0 ? `<span class="nav-badge" style="position:static;margin-left:4px;">${pendingTrades}</span>` : ''}
              </button>`
           : ''
@@ -868,28 +870,54 @@ function renderAdminAlertsBackupTab() {
 
     <div class="two-col">
       <div class="card">
-        <h2 style="font-size:1.15rem;font-weight:800;margin-bottom:6px;">🔔 Push / Webhook Notifications</h2>
-        <p class="muted-xs" style="line-height:1.5;margin-bottom:14px;">
-          Send instant alerts to <strong>Discord</strong>, <strong>ntfy.sh</strong>, <strong>Pushover</strong>, or a <strong>Home Assistant Webhook</strong> when tasks are completed, chores/quests are due soon, Monthly Pacts break, Rewards are redeemed, Chase/GRAIL cards are pulled, or Trades are offered.
+        <h2 style="font-size:1.15rem;font-weight:800;margin-bottom:6px;">🔔 Push / Webhook &amp; Telegram Notifications</h2>
+        <p class="muted-xs" style="line-height:1.5;margin-bottom:12px;">
+          Send instant alerts to <strong>Discord</strong>, <strong>Telegram</strong>, <strong>ntfy.sh</strong>, <strong>Pushover</strong>, <strong>Home Assistant</strong>, or directly to phones via <strong>Native PWA Push</strong>.
         </p>
+
+        <div style="padding:10px 12px;border-radius:12px;background:var(--surface-inset);border:1px solid var(--border-strong);margin-bottom:14px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <div>
+              <div style="font-weight:800;font-size:0.86rem;">📱 Native Phone / Browser Push (No App Needed)</div>
+              <div class="muted-xs">Subscribed on this account: <strong>${Number(state.data?.push_devices_count || 0)}</strong> device(s)</div>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-primary btn-xs" onclick="enableNativeWebPush()">📱 Enable This Device</button>
+              <button type="button" class="btn btn-gold btn-xs" onclick="sendTestNativePush()">Test Push</button>
+              <button type="button" class="btn btn-xs" onclick="disableNativeWebPush()">Disable</button>
+            </div>
+          </div>
+        </div>
+
         <form onsubmit="saveWebhookSettings(event)">
           <label style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:0.88rem;margin-bottom:12px;cursor:pointer;">
             <input type="checkbox" name="enabled" value="1" ${wh.enabled ? 'checked' : ''} style="width:auto;" />
-            Enable Webhook Notifications
+            Enable External Webhook / Telegram Notifications
           </label>
           <div class="form-row">
             <div class="form-group">
               <label>Provider Type</label>
               <select name="type">
                 <option value="discord" ${wh.type === 'discord' ? 'selected' : ''}>Discord Webhook</option>
+                <option value="telegram" ${wh.type === 'telegram' ? 'selected' : ''}>Telegram Bot</option>
                 <option value="ntfy" ${wh.type === 'ntfy' ? 'selected' : ''}>ntfy Topic URL</option>
                 <option value="pushover" ${wh.type === 'pushover' ? 'selected' : ''}>Pushover</option>
                 <option value="generic" ${wh.type === 'generic' ? 'selected' : ''}>Home Assistant / Generic JSON</option>
               </select>
             </div>
             <div class="form-group">
-              <label>Webhook URL</label>
+              <label>Webhook URL (Discord / ntfy / HA)</label>
               <input name="url" value="${esc(wh.url || '')}" placeholder="https://discord.com/api/webhooks/... or https://ntfy.sh/myhouse" />
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label>Telegram Bot Token (Telegram only)</label>
+              <input name="telegram_bot_token" value="${esc(wh.telegram_bot_token || '')}" placeholder="123456:ABC-DEF..." />
+            </div>
+            <div class="form-group">
+              <label>Telegram Chat ID (Telegram only)</label>
+              <input name="telegram_chat_id" value="${esc(wh.telegram_chat_id || '')}" placeholder="-100123456789" />
             </div>
           </div>
           <div class="form-row">
@@ -971,6 +999,8 @@ async function saveWebhookSettings(e) {
         url: fd.get('url'),
         pushover_token: fd.get('pushover_token'),
         pushover_user: fd.get('pushover_user'),
+        telegram_bot_token: fd.get('telegram_bot_token'),
+        telegram_chat_id: fd.get('telegram_chat_id'),
         due_soon_hp_threshold: Number(fd.get('due_soon_hp_threshold') || 25),
         events: {
           task_completed: fd.get('ev_task_completed') === '1',

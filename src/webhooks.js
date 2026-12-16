@@ -6,6 +6,7 @@
 // ============================================================================
 
 const { computeChoreHealth, getHouseholdHolidays, todayIsoDate } = require('./economy');
+const { broadcastWebPush } = require('./webpush');
 
 function getWebhookConfig(db) {
   const get = (k, def = '') => {
@@ -36,13 +37,15 @@ function getWebhookConfig(db) {
     type: get('webhook_type', 'discord') || 'discord',
     pushover_token: get('webhook_pushover_token', '').trim(),
     pushover_user: get('webhook_pushover_user', '').trim(),
+    telegram_bot_token: get('webhook_telegram_bot_token', '').trim(),
+    telegram_chat_id: get('webhook_telegram_chat_id', '').trim(),
     due_soon_hp_threshold: dueSoonHpThreshold,
     events,
   };
 }
 
 async function sendWebhookMessage(cfg, { event = 'test', title = 'HouseQuest Alert', message = '', color = 0xf59e0b, meta = {} } = {}) {
-  if (!cfg.url && cfg.type !== 'pushover') {
+  if (!cfg.url && cfg.type !== 'pushover' && cfg.type !== 'telegram') {
     throw new Error('Webhook URL is not configured');
   }
 
@@ -80,6 +83,26 @@ async function sendWebhookMessage(cfg, { event = 'test', title = 'HouseQuest Ale
         signal: controller.signal,
       });
       if (!res.ok) throw new Error(`ntfy HTTP ${res.status}`);
+      return { ok: true, status: res.status };
+    }
+
+    if (cfg.type === 'telegram') {
+      if (!cfg.telegram_bot_token || !cfg.telegram_chat_id) {
+        throw new Error('Telegram Bot Token and Chat ID are required');
+      }
+      const endpoint = `https://api.telegram.org/bot${cfg.telegram_bot_token}/sendMessage`;
+      const cleanText = `${title}\n${String(message || '').replace(/\*\*/g, '')}`.trim();
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chat_id: cfg.telegram_chat_id,
+          text: cleanText,
+          disable_web_page_preview: true,
+        }),
+        signal: controller.signal,
+      });
+      if (!res.ok) throw new Error(`Telegram API HTTP ${res.status}`);
       return { ok: true, status: res.status };
     }
 
@@ -121,12 +144,24 @@ async function sendWebhookMessage(cfg, { event = 'test', title = 'HouseQuest Ale
   }
 }
 
-function dispatchWebhookEvent(db, eventKey, payload) {
+function dispatchWebhookEvent(db, eventKey, payload, { onlyUserId = null } = {}) {
   try {
     const cfg = getWebhookConfig(db);
-    if (!cfg.enabled) return;
-    if (eventKey !== 'test' && !cfg.events[eventKey]) return;
-    if (!cfg.url && cfg.type !== 'pushover') return;
+    const eventAllowed = eventKey === 'test' || cfg.events[eventKey] !== false;
+
+    // Fan out to Native PWA Web Push subscribers independently of external webhook URL
+    if (eventAllowed) {
+      const plainBody = String(payload?.message || '').replace(/\*\*/g, '');
+      broadcastWebPush(db, {
+        title: payload?.title || 'HouseQuest Alert',
+        body: plainBody,
+        tag: `housequest-${eventKey}`,
+        url: '/',
+      }, { onlyUserId }).catch(() => {});
+    }
+
+    if (!cfg.enabled || !eventAllowed) return;
+    if (!cfg.url && cfg.type !== 'pushover' && cfg.type !== 'telegram') return;
     sendWebhookMessage(cfg, { event: eventKey, ...payload }).catch(() => {
       // Never crash or block gameplay on unreachable external webhook
     });
@@ -145,14 +180,14 @@ function formatHoursRemaining(hours) {
 
 async function checkDueSoonAlerts(db, { force = false } = {}) {
   const cfg = getWebhookConfig(db);
-  if (!cfg.enabled) {
-    return { checked: false, sent: false, reason: 'Webhook notifications are disabled', due_count: 0, alerted_count: 0, items: [] };
+  const pushCount = db.prepare('SELECT COUNT(*) AS cnt FROM push_subscriptions').get()?.cnt || 0;
+  const webhookReady = cfg.enabled && (cfg.url || cfg.type === 'pushover' || cfg.type === 'telegram');
+
+  if (!webhookReady && pushCount === 0) {
+    return { checked: false, sent: false, reason: 'No webhooks or PWA push devices enabled', due_count: 0, alerted_count: 0, items: [] };
   }
   if (!force && !cfg.events.task_due_soon) {
     return { checked: false, sent: false, reason: 'Task Due Soon alerts are disabled', due_count: 0, alerted_count: 0, items: [] };
-  }
-  if (!cfg.url && cfg.type !== 'pushover') {
-    return { checked: false, sent: false, reason: 'Webhook URL is not configured', due_count: 0, alerted_count: 0, items: [] };
   }
 
   const nowMs = Date.now();
@@ -312,17 +347,27 @@ async function checkDueSoonAlerts(db, { force = false } = {}) {
     message = lines.join('\n');
   }
 
-  await sendWebhookMessage(cfg, {
-    event: 'task_due_soon',
-    title,
-    message,
-    color: hasCritical ? 0xef4444 : 0xf59e0b,
-    meta: {
-      threshold_hp: threshold,
-      count: toAlert.length,
-      items: toAlert.map(({ key, cycle, should_alert, ...rest }) => rest),
-    },
-  });
+  if (webhookReady) {
+    await sendWebhookMessage(cfg, {
+      event: 'task_due_soon',
+      title,
+      message,
+      color: hasCritical ? 0xef4444 : 0xf59e0b,
+      meta: {
+        threshold_hp: threshold,
+        count: toAlert.length,
+        items: toAlert.map(({ key, cycle, should_alert, ...rest }) => rest),
+      },
+    });
+  }
+  if (pushCount > 0) {
+    await broadcastWebPush(db, {
+      title,
+      body: message.replace(/\*\*/g, ''),
+      tag: 'housequest-due-soon',
+      url: '/',
+    });
+  }
 
   for (const it of toAlert) {
     if (it.kind === 'chore') {

@@ -558,11 +558,104 @@ function advanceSkippingHolidays(fromMs, activeDurationMs, householdHolidays = [
   return cursor + remaining;
 }
 
+const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const ORDINAL_LABELS = { '1': '1st', '2': '2nd', '3': '3rd', '4': '4th', last: 'Last' };
+
+function parseScheduleWeekdays(scheduleDays) {
+  return [...new Set(
+    String(scheduleDays || '')
+      .split(',')
+      .map(s => Number(s.trim()))
+      .filter(n => Number.isInteger(n) && n >= 0 && n <= 6)
+  )].sort((a, b) => a - b);
+}
+
+function getMonthlyNthDateUtc(year, monthIndex, nthToken, weekday) {
+  if (nthToken === 'last') {
+    const lastDay = new Date(Date.UTC(year, monthIndex + 1, 0));
+    const diff = (lastDay.getUTCDay() - weekday + 7) % 7;
+    lastDay.setUTCDate(lastDay.getUTCDate() - diff);
+    return lastDay;
+  }
+  const nth = Math.max(1, Math.min(4, Number(nthToken) || 1));
+  const firstDay = new Date(Date.UTC(year, monthIndex, 1));
+  const offset = (weekday - firstDay.getUTCDay() + 7) % 7;
+  const dayNum = 1 + offset + (nth - 1) * 7;
+  const candidate = new Date(Date.UTC(year, monthIndex, dayNum));
+  if (candidate.getUTCMonth() !== monthIndex) {
+    return getMonthlyNthDateUtc(year, monthIndex, 'last', weekday);
+  }
+  return candidate;
+}
+
+function computeNextScheduledDueEndMs(chore, fromMs) {
+  const sType = chore.schedule_type || 'interval';
+  const fromDate = new Date(fromMs);
+
+  if (sType === 'weekdays') {
+    const days = parseScheduleWeekdays(chore.schedule_days);
+    if (!days.length) return null;
+    const cursor = new Date(Date.UTC(fromDate.getUTCFullYear(), fromDate.getUTCMonth(), fromDate.getUTCDate()));
+    for (let add = 1; add <= 14; add++) {
+      cursor.setUTCDate(cursor.getUTCDate() + 1);
+      if (days.includes(cursor.getUTCDay())) {
+        return Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth(), cursor.getUTCDate(), 23, 59, 59, 999);
+      }
+    }
+    return null;
+  }
+
+  if (sType === 'monthly_nth') {
+    const parts = String(chore.schedule_days || '').split(':');
+    const nthToken = parts[0] === 'last' ? 'last' : String(Math.max(1, Math.min(4, Number(parts[0]) || 1)));
+    const weekday = Math.max(0, Math.min(6, Number(parts[1] ?? 6)));
+    const fromDayStr = fromDate.toISOString().slice(0, 10);
+    for (let mOff = 0; mOff <= 3; mOff++) {
+      const y = fromDate.getUTCFullYear();
+      const m = fromDate.getUTCMonth() + mOff;
+      const d = getMonthlyNthDateUtc(y, m, nthToken, weekday);
+      const dStr = d.toISOString().slice(0, 10);
+      if (dStr > fromDayStr) {
+        return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 23, 59, 59, 999);
+      }
+    }
+    return null;
+  }
+
+  return null;
+}
+
+function formatChoreScheduleLabel(chore) {
+  const sType = chore.schedule_type || 'interval';
+  if (sType === 'weekdays') {
+    const days = parseScheduleWeekdays(chore.schedule_days);
+    if (days.length === 7) return 'Every Day';
+    if (days.length) return `Every ${days.map(d => WEEKDAY_SHORT[d]).join(', ')}`;
+  }
+  if (sType === 'monthly_nth') {
+    const parts = String(chore.schedule_days || '').split(':');
+    const nthToken = parts[0] === 'last' ? 'last' : String(Math.max(1, Math.min(4, Number(parts[0]) || 1)));
+    const weekday = Math.max(0, Math.min(6, Number(parts[1] ?? 6)));
+    return `${ORDINAL_LABELS[nthToken] || '1st'} ${WEEKDAY_SHORT[weekday]} monthly`;
+  }
+  const h = Number(chore.interval_hours) || 24;
+  if (h <= 24) return 'Daily';
+  if (h === 48) return 'Every 2 Days';
+  if (h === 72) return 'Every 3 Days';
+  if (h === 168) return 'Weekly';
+  if (h === 336) return 'Every 2 Weeks';
+  if (h === 720) return 'Monthly';
+  if (h === 2160) return 'Every 3 Months';
+  if (h === 4320) return 'Every 6 Months';
+  return h % 24 === 0 ? `Every ${h / 24} Days` : `Every ${h}h`;
+}
+
 function computeChoreHealth(chore, nowMs = Date.now(), householdHolidays = []) {
   const todayStr = new Date(nowMs).toISOString().slice(0, 10);
   const activeHolidayNow = (householdHolidays || []).some(
     h => h.start_date <= todayStr && h.end_date >= todayStr
   );
+  const scheduleLabel = formatChoreScheduleLabel(chore);
 
   if (!chore.last_completed_at) {
     return {
@@ -571,13 +664,29 @@ function computeChoreHealth(chore, nowMs = Date.now(), householdHolidays = []) {
       hours_elapsed: chore.interval_hours,
       rescue_bonus: !activeHolidayNow,
       paused: activeHolidayNow,
+      schedule_label: scheduleLabel,
+      next_due_at: null,
     };
   }
   const lastMs = Date.parse(chore.last_completed_at);
   const pausedMs = computeHolidayPausedMs(lastMs, nowMs, householdHolidays);
   const elapsedHours = Math.max(0, (nowMs - lastMs - pausedMs) / 3600000);
-  const interval = Math.max(1, chore.interval_hours || 24);
-  const rawHp = Math.max(0, Math.min(100, Math.round(100 * (1 - elapsedHours / interval))));
+
+  let effectiveIntervalHours = Math.max(1, chore.interval_hours || 24);
+  let nextDueAt = null;
+
+  const sType = chore.schedule_type || 'interval';
+  if (sType === 'weekdays' || sType === 'monthly_nth') {
+    const nextDueEndMs = computeNextScheduledDueEndMs(chore, lastMs);
+    if (nextDueEndMs) {
+      effectiveIntervalHours = Math.max(12, (nextDueEndMs - lastMs) / 3600000);
+      nextDueAt = new Date(nextDueEndMs).toISOString();
+    }
+  } else {
+    nextDueAt = new Date(lastMs + effectiveIntervalHours * 3600000).toISOString();
+  }
+
+  const rawHp = Math.max(0, Math.min(100, Math.round(100 * (1 - elapsedHours / effectiveIntervalHours))));
 
   let status = 'healthy';
   if (rawHp <= 25) status = 'critical';
@@ -587,8 +696,11 @@ function computeChoreHealth(chore, nowMs = Date.now(), householdHolidays = []) {
     hp: rawHp,
     status,
     hours_elapsed: Number(elapsedHours.toFixed(1)),
+    effective_interval_hours: Number(effectiveIntervalHours.toFixed(1)),
     rescue_bonus: rawHp <= 25,
     paused: activeHolidayNow,
+    schedule_label: scheduleLabel,
+    next_due_at: nextDueAt,
   };
 }
 
@@ -781,6 +893,7 @@ module.exports = {
   computeHolidayPausedMs,
   advanceSkippingHolidays,
   computeChoreHealth,
+  formatChoreScheduleLabel,
   getStreakMultiplier,
   todayIsoDate,
   yesterdayIsoDate,
