@@ -15,7 +15,7 @@ Complete decaying room chores, recurring quests, and breakable Monthly Co-Op Hou
 - **Personal Profile & Defaults Popup**: Click your account pill top-right anytime to change your **Display Name**, pick your **Account Emoji** (categorized emoji picker), choose your **Default App Theme** (8 General & Pokémon themes), and pick your **Default Pack Theme** (saved automatically across devices).
 - **Strict Role-Based Permissions (**Admin / Parent**, **Member**, **Child**, **🏠 Shared Household Kiosk**)**: Adding/editing/deleting Rooms, Chores, and To-Dos/Quests is Admin-only, while all household members can complete tasks, split chores, rip packs, trade cards, and redeem rewards.
 - **🏘️ Multi-Household Hosting (1 Server, Unlimited Isolated Families)**: The primary household's **Server Admin** can create, rename, or remove separate households right inside **Admin Studio → 🏘️ Households**. Each household runs on its own isolated SQLite database (`data/households/<slug>.db`) with separate accounts, rooms, chores, card vaults, Mascot, Quest Trail, webhooks, and Home Assistant API keys — automatically pre-loaded with your synced Pokémon card catalog! Family members simply pick their household on the **Login Screen** or bookmark their direct link (`/?h=<slug>`).
-- **🧹 Independent Mode Toggles (Pack Arena, Virtual Casino, Both, or Chores-Only)**: Any Household Admin can independently toggle **🎴 Pack Arena & Pokémon Card System** and **🎰 Virtual Casino** in **Admin Studio → Accounts & Settings** (or choose them when creating a new household). Run **Both** together, **Pack Arena Only**, **Virtual Casino Only**, or **Chores-Only Mode** while keeping chores, streaks, Daily Wheel, Mascot, Quest Trail, Calendar, Shopping, Meal Planner, and the Real-Life Reward Shop!
+- **🧹 Independent Mode Toggles (Pack Arena, Casino, Both, or Chores-Only)**: Any Household Admin can independently toggle **🎴 Pack Arena & Pokémon Card System** and **🎰 Casino** in **Admin Studio → Accounts & Settings** (or choose them when creating a new household). Run **Both** together, **Pack Arena Only**, **Casino Only**, or **Chores-Only Mode** while keeping chores, streaks, Daily Wheel, Mascot, Quest Trail, Calendar, Shopping, Meal Planner, and the Real-Life Reward Shop!
 - **🏠 Shared Household (Kiosk) Login**: Create a shared single login in **Admin Studio → Accounts** for a wall tablet, kitchen iPad, or shared phone — tap **✓ Done** on any task to pick who completed it with 1 tap (with optional completion note), or tap **🤝 Split All** to auto-split coins, XP, streaks, and Monthly Co-Op credit evenly across the whole household (while keeping personal Pack Arena / Vault / Coin wallets protected behind individual logins).
 
 ![Multi-Household Login Screen & Household Picker](docs/screenshots/01-login.png)
@@ -77,7 +77,7 @@ Complete decaying room chores, recurring quests, and breakable Monthly Co-Op Hou
   - 🔷 **Cyber-Hex Neon**, 📼 **1999 Comic Halftone**, 👑 **Art Deco Royal Vault**, 🌌 **Starfield Starmap**, 🇯🇵 **Japanese Manga Pop**, 🕹️ **8-Bit Pop Arcade**, and 🔥 **Tribal Elemental**.
 - **Crisp Glossy Mylar Booster Packs**: Full unclipped serrated zig-zag foil edges, vertical fluted factory crimp ridges, smooth cylindrical gloss contours (zero wavy noise), crisp inline SVG vector patterns, and interactive dynamic light glare.
 - **3D Spinning Pack Selector Carousel**: Drag, swipe, or click through all 10 booster packs in a focused 3D circular carousel with no clutter above the stage.
-- **CrownCards Volatility Selector (`Normal` / `High` / `Ultra`)**: True casino-style house edge (~75%–90% losing pulls, ~45%–55% cash-out EV) with tiered value-capped pools (`tier:basic` → `tier:grail`) so lower packs stay basic and chores always remain the core way to earn money.
+- **CrownCards Volatility Selector (`Normal` / `High` / `Ultra`)**: Pick your risk appetite across tiered value-capped pools (`tier:basic` → `tier:grail`) so lower packs stay balanced and chores always remain the core way to earn coins.
 - **Collapsible Live Odds & Featured Cards**: Expand **📊 View Odds** for exact 6-band probability bars (`Floor` → `GRAIL`) and **💎 Featured Cards** to preview real Pokémon cards seeded inside each pack's pool across **22,137+ English Pokémon cards (165 sets / 23 eras)**.
 
 ![Pack Arena 3D Booster Carousel](docs/screenshots/03-pack-arena.png)
@@ -98,21 +98,21 @@ Complete decaying room chores, recurring quests, and breakable Monthly Co-Op Hou
 
 ---
 
-### 🎰 Virtual Casino (8 House-Edged Games — Optional & Toggleable)
-- **Run Alongside Pack Arena or Standalone**: Enable or disable the **🎰 Virtual Casino** independently per household in **Admin Studio → Accounts & Settings**.
+### 🎰 Casino (8 Games — Optional & Toggleable)
+- **Run Alongside Pack Arena or Standalone**: Enable or disable the **🎰 Casino** independently per household in **Admin Studio → Accounts & Settings**.
 - **8 Server-Side Casino Games** (all RNG, decks, bomb maps, and crash points stay strictly server-side):
-  - **🃏 Blackjack (21)** — Hit, Stand, Double Down, dealer hits soft 17, 6:5 Blackjack + house table rake.
-  - **🎡 House Roulette** — Double-Zero (`0`/`00`) wheel (`0`/`00`/`000` in Brutal mode) with Red/Black, Odd/Even, Low/High, Dozens, and Straight `#0–36`.
-  - **🎰 777 Slots** — 3-reel animated slot machine with calibrated house-edge payout table.
+  - **🃏 Blackjack (21)** — Hit, Stand, Double Down, dealer hits soft 17, 6:5 Blackjack.
+  - **🎡 Roulette** — Double-Zero (`0`/`00`) wheel with Red/Black, Odd/Even, Low/High, Dozens, and Straight `#0–36`.
+  - **🎰 777 Slots** — 3-reel animated slot machine with classic multiplier payouts.
   - **💣 Mines (5×5 Grid)** — Choose `3`, `5`, `10`, or `15` bombs, reveal gems for rising multipliers, and Cash Out anytime.
   - **🚀 Crash Rocket** — Live climbing multiplier with manual Cash Out or optional Auto Cash-Out target.
   - **📍 Plinko Pyramid** — `8` or `12` rows × `Low / Medium / High` risk with live SVG peg board & trajectory.
-  - **🃏 Hi-Lo Card Streak** — Chain Higher/Lower guesses (ties go to the House!) and Cash Out anytime.
+  - **🃏 Hi-Lo Card Streak** — Chain Higher/Lower guesses and Cash Out anytime.
   - **🎫 Instant Scratch Cards** — `£0.50 Bronze`, `£1.00 Silver`, and `£2.00 Gold` interactive 6-panel match-3 foil scratch tickets.
-- **House Always Wins (Economy Safeguards)**: Configurable **House Edge Profile** (`Standard ~92% RTP`, `Casino Default ~88% RTP`, `Brutal ~82% RTP`), **Max Bet** cap (`£5.00` default), and **Daily Wager Limit** (`£25.00` default) so chores always remain the real way to earn coins. Lifetime casino stats & actual RTP appear in **Household → 📊 Insights & Analytics**.
+- **Economy Controls**: Configurable **Casino Difficulty** (`Standard`, `Balanced`, `Tough`), **Max Bet** cap (`£5.00` default), and **Daily Wager Limit** (`£25.00` default) so chores stay front and center. Lifetime Casino stats appear in **Household → 📊 Insights & Analytics**.
 
-![Virtual Casino — Plinko Pyramid & 8 House-Edged Games](docs/screenshots/38-virtual-casino.png)
-![Admin Studio — Independent Pack Arena & Virtual Casino Toggles](docs/screenshots/39-admin-modes-casino.png)
+![Casino — Plinko Pyramid & 8 Games](docs/screenshots/38-virtual-casino.png)
+![Admin Studio — Independent Pack Arena & Casino Toggles](docs/screenshots/39-admin-modes-casino.png)
 
 ---
 
@@ -131,7 +131,7 @@ Complete decaying room chores, recurring quests, and breakable Monthly Co-Op Hou
 - Collect **Raw**, **PSA 9**, **PSA 10**, and **BGS 10 Black Label** slabs with holographic foil shimmer and a full-screen card inspector.
 - Filter by search, grade, or pull tier; **🔒 Lock** prized cards against accidental sale; bulk-sell Floor/Sub-Break pulls, duplicates, or cards under £2; and switch to **Household Showcase** to view the top pulls across the house.
 - **📖 Lifetime Set Binder (Pulldex)**: Permanently tracks every unique Pokémon card you've ever pulled across all 165 sets (even if you later sell it back to keep ripping!), showing set completion progress bars and interactive pulled vs. silhouette binder slots.
-- **🔥 Vault Card "Trade-Up Forge"**: Sacrifice **5 unlocked duplicate Vault cards** into the forge to gamble for **1 mystery Pokémon card** (house-edged ~68% EV with exciting rare **1.5×–4.5× Upgrade** & graded **PSA 9 / PSA 10** hits).
+- **🔥 Vault Card "Trade-Up Forge"**: Sacrifice **5 unlocked duplicate Vault cards** into the forge to craft **1 mystery Pokémon card** with exciting rare **1.5×–4.5× Upgrade** & graded **PSA 9 / PSA 10** hits.
 - **🔄 Player-to-Player Card Trading & Gifting**: Propose card-for-card trades (with optional coin sweeteners) or send **🎁 Free Gifts** directly to another household member's Vault — atomic swaps with zero economy inflation.
 
 ![Card Vault](docs/screenshots/09-vault.png)
@@ -155,7 +155,7 @@ Complete decaying room chores, recurring quests, and breakable Monthly Co-Op Hou
 ### 🏆 Household Leaderboard, Lifetime Totals, Complete Log & Player Vaults
 - **Combined Household Banner & Lifetime Player Ledger**: Track every player's Chores Done, Packs Opened, Pack Spend (£), Total Card Value Pulled (£), Net Pack P&L, and Real-Life Rewards Bought.
 - **Complete Filterable Household Log with 👏 Cheers, Notes & ↩️ Admin Undo**: Logs every chore (including optional `📝` completion notes), quest, forge, trail roll, pack bought, card pulled, whether each card was **Sold** or **Vaulted**, card trades, spins, reward redemptions, badge unlocks, and monthly goal outcomes — with 1-tap **👏 Cheers** for teammates and Admin **↩️ Undo** on chore/quest completions.
-- **📊 Household Insights & Analytics**: 30-day per-player chore contribution bars, Mon–Sun busiest cleaning days chart, **Most Frequently Slipping Chores** tracker, and lifetime Pack Arena spend vs. actual RTP house edge.
+- **📊 Household Insights & Analytics**: 30-day per-player chore contribution bars, Mon–Sun busiest cleaning days chart, **Most Frequently Slipping Chores** tracker, and lifetime Pack Arena & Casino stats.
 - **Player Vault Showcase**: Preview every member's top 3 pulls on the leaderboard and browse any player's full Card Vault right on the Household page.
 
 ![Household Leaderboard, Totals, Log & Vault Showcase](docs/screenshots/12-household.png)

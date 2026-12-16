@@ -136,20 +136,20 @@ function renderStakeBarHtml(disabled = false) {
 
 function renderCasinoView() {
   if (!isCasinoEnabled()) {
-    return `<div class="card" style="padding:36px;text-align:center;">Virtual Casino is disabled for this household.</div>`;
+    return `<div class="card" style="padding:36px;text-align:center;">Casino is disabled for this household.</div>`;
   }
   if (isHouseholdAccount()) {
     return `
       <div class="card" style="padding:36px;text-align:center;">
         <div style="font-size:2.2rem;margin-bottom:8px;">🎰</div>
-        <h2>Sign In to Play Virtual Casino</h2>
-        <p class="muted-xs" style="margin:6px auto 14px;max-width:380px;">Virtual Casino uses your personal chore coins — switch from the Shared Household login to your own account to play!</p>
+        <h2>Sign In to Play Casino</h2>
+        <p class="muted-xs" style="margin:6px auto 14px;max-width:380px;">Casino uses your personal chore coins — switch from the Shared Household login to your own account to play!</p>
         <button class="btn btn-primary" onclick="logout()">Switch to Personal Account</button>
       </div>`;
   }
   if (!casinoState.data) {
     fetchCasinoState().then(() => renderCurrentTab());
-    return `<div class="card" style="padding:36px;text-align:center;">Loading Virtual Casino…</div>`;
+    return `<div class="card" style="padding:36px;text-align:center;">Loading Casino…</div>`;
   }
 
   const cd = casinoState.data;
@@ -182,8 +182,8 @@ function renderCasinoView() {
   return `
     <div class="section-head">
       <div>
-        <h1 class="section-title">🎰 Virtual Casino</h1>
-        <p class="section-sub">Gamble chore coins across 8 classic casino games — strictly house-edged (${esc(cfg.edge_profile.label)}) so chores always rule!</p>
+        <h1 class="section-title">🎰 Casino</h1>
+        <p class="section-sub">Try your luck across 8 classic casino games using your chore coins!</p>
       </div>
     </div>
 
@@ -195,7 +195,6 @@ function renderCasinoView() {
           <span class="q-stat-pill">📊 Net P&amp;L: <strong class="mono" style="color:${net >= 0 ? 'var(--text-green)' : 'var(--text-red)'};">${net >= 0 ? '+' : ''}${gbp(net)}</strong></span>
           ${st.biggest_win_pence ? `<span class="q-stat-pill">🏆 Best Win: <strong class="mono text-gold">${gbp(st.biggest_win_pence)}</strong></span>` : ''}
         </div>
-        <span class="zone-tag">🏛️ ${esc(cfg.edge_profile.label)}</span>
       </div>
     </div>
 
@@ -243,7 +242,7 @@ function renderCasinoBlackjack() {
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
         <div>
           <h2 style="font-size:1.15rem;font-weight:800;margin:0;">🃏 Blackjack (21)</h2>
-          <div class="muted-xs">Dealer hits soft 17 • Blackjack pays 6:5 • House table rake active</div>
+          <div class="muted-xs">Dealer hits soft 17 • Blackjack pays 6:5</div>
         </div>
       </div>
 
@@ -368,7 +367,7 @@ function renderCasinoRoulette() {
     <div class="card casino-table-card">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
         <div>
-          <h2 style="font-size:1.15rem;font-weight:800;margin:0;">🎡 House Roulette</h2>
+          <h2 style="font-size:1.15rem;font-weight:800;margin:0;">🎡 Roulette</h2>
           <div class="muted-xs">Double-Zero wheel (0 &amp; 00) • Pick a bet and spin!</div>
         </div>
         ${r.history.length ? `
@@ -394,7 +393,7 @@ function renderCasinoRoulette() {
         ${r.lastResult && !r.spinning ? `
           <div class="casino-result-banner ${r.lastResult.won ? 'is-win' : 'is-lose'}" style="margin-top:10px;">
             Landed <strong>${esc(r.lastResult.pocket)} (${esc(r.lastResult.color.toUpperCase())})</strong> —
-            ${r.lastResult.won ? `🎉 Won <strong class="mono">${gbp(r.lastResult.payout_pence)}</strong>!` : 'House wins.'}
+            ${r.lastResult.won ? `🎉 Won <strong class="mono">${gbp(r.lastResult.payout_pence)}</strong>!` : 'No win this spin.'}
           </div>
         ` : ''}
 
@@ -503,7 +502,7 @@ async function spinSlots() {
     casinoState.slots.lastWin = res.payout_pence >= res.stake_pence;
     casinoState.slots.lastMsg = res.payout_pence > 0
       ? `${res.label} — Won ${gbp(res.payout_pence)} (${res.mult}×)!`
-      : `House wins (-${gbp(res.stake_pence)})`;
+      : `No match (-${gbp(res.stake_pence)})`;
     syncCoinsFromCasino(res);
     playCasinoBeep(res.payout_pence >= res.stake_pence ? 'win' : 'lose');
     await fetchCasinoState();
@@ -570,7 +569,7 @@ function renderCasinoMines() {
         ${!active && fin ? `
           <div class="casino-result-banner ${fin.hit_mine ? 'is-lose' : 'is-win'}" style="margin-top:12px;">
             ${fin.hit_mine
-              ? `💥 BOOM! Hit a mine — House wins (-${gbp(fin.stake_pence)}).`
+              ? `💥 BOOM! Hit a mine (-${gbp(fin.stake_pence)}).`
               : `💎 Cashed out at ${fin.current_mult}× for <strong class="mono">${gbp(fin.payout_pence)}</strong>!`}
           </div>
         ` : ''}
@@ -676,7 +675,7 @@ function renderCasinoCrash() {
             : c.lastResult
             ? (c.lastResult.won
                 ? `🎉 Cashed out at <strong>${c.lastResult.cash_mult || c.lastResult.target_mult}×</strong> for <strong class="mono text-gold">${gbp(c.lastResult.payout_pence)}</strong>! (Rocket crashed at ${c.lastResult.crash_point}×)`
-                : `💥 CRASHED at <strong>${c.lastResult.crash_point}×</strong>! House wins (-${gbp(c.lastResult.stake_pence)}).`)
+                : `💥 CRASHED at <strong>${c.lastResult.crash_point}×</strong>! (-${gbp(c.lastResult.stake_pence)}).`)
             : 'Optionally set an Auto Cash-Out target (e.g. 2.00×) or fly manually!'}
         </div>
 
@@ -927,7 +926,7 @@ function renderCasinoHiLo() {
     <div class="card casino-table-card">
       <div style="margin-bottom:10px;">
         <h2 style="font-size:1.15rem;font-weight:800;margin:0;">🃏 Hi-Lo Card Streak</h2>
-        <div class="muted-xs">Guess Higher or Lower (Ace = low, King = high; ties go to the House!) — chain streaks and cash out!</div>
+        <div class="muted-xs">Guess Higher or Lower (Ace = low, King = high; ties end the streak) — chain streaks and cash out!</div>
       </div>
 
       ${renderStakeBarHtml(Boolean(active))}
@@ -962,7 +961,7 @@ function renderCasinoHiLo() {
             <div class="casino-result-banner ${fin.cashed_out ? 'is-win' : 'is-lose'}" style="margin-bottom:12px;">
               ${fin.cashed_out
                 ? `🎉 Cashed out Hi-Lo (${fin.streak} streak) for <strong class="mono">${gbp(fin.payout_pence)}</strong>!`
-                : `💥 Missed on ${esc(fin.next_card?.rank || '')}${esc(fin.next_card?.suit || '')}! House wins (-${gbp(fin.stake_pence)}).`}
+                : `💥 Missed on ${esc(fin.next_card?.rank || '')}${esc(fin.next_card?.suit || '')}! (-${gbp(fin.stake_pence)}).`}
             </div>
           ` : `
             <div style="padding:20px 10px;">
@@ -1095,7 +1094,7 @@ function renderCasinoScratch() {
             <div class="casino-result-banner ${card.payout_pence > 0 ? 'is-win' : 'is-lose'}" style="margin-top:12px;">
               ${card.payout_pence > 0
                 ? `🎉 Matched 3× ${card.win_symbol} (${card.mult}×) — Won <strong class="mono">${gbp(card.payout_pence)}</strong>!`
-                : 'No 3-of-a-kind this time — House wins!'}
+                : 'No 3-of-a-kind this time — try again!'}
             </div>
           ` : `
             <div style="margin-top:10px;">
@@ -1173,8 +1172,8 @@ async function toggleVirtualCasino(enabled) {
     }
     toast(
       enabled
-        ? '🎰 Virtual Casino enabled for this household!'
-        : 'Virtual Casino disabled for this household.',
+        ? '🎰 Casino enabled for this household!'
+        : 'Casino disabled for this household.',
       'gold'
     );
     await refreshAll();
@@ -1195,7 +1194,7 @@ async function saveAdminCasinoSettings(e) {
         casino_daily_limit_pence: Math.round(Number(fd.get('casino_daily_limit_gbp') || 0) * 100),
       }),
     });
-    toast('🎰 Virtual Casino settings saved!', 'gold');
+    toast('🎰 Casino settings saved!', 'gold');
     await refreshAll();
   } catch (err) {
     toast(err.message, 'error');

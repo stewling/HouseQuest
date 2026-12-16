@@ -275,21 +275,21 @@ const DEFAULT_VOLATILITY_CONFIGS = [
   {
     id: 'normal',
     name: 'Normal',
-    tagline: 'House Edge • ~75% Lose / 25% Break-Even+ • Steady Grind',
+    tagline: 'Balanced odds • Steady classic pulls',
     weights: { floor: 44.0, sub: 31.0, breakeven: 17.0, hit: 6.2, chase: 1.55, grail: 0.25 },
     multipliers: DEFAULT_BAND_MULTIPLIERS,
   },
   {
     id: 'high',
     name: 'High',
-    tagline: 'High Risk • ~80% Lose • 2x Grail Shot, Steeper Floor',
+    tagline: 'Higher variance • 2× Grail chance',
     weights: { floor: 56.0, sub: 24.0, breakeven: 10.5, hit: 6.6, chase: 2.4, grail: 0.5 },
     multipliers: DEFAULT_BAND_MULTIPLIERS,
   },
   {
     id: 'ultra',
     name: 'Ultra',
-    tagline: 'Brutal Variance • ~86.5% Lose • 3.2x Grail Shot',
+    tagline: 'Maximum thrill • 3.2× Grail chance',
     weights: { floor: 70.0, sub: 16.5, breakeven: 5.0, hit: 4.7, chase: 3.0, grail: 0.8 },
     multipliers: DEFAULT_BAND_MULTIPLIERS,
   },
@@ -899,6 +899,12 @@ function seedPackAndVolatilityDefaults() {
     `);
     for (const v of DEFAULT_VOLATILITY_CONFIGS) {
       insV.run(v.id, v.name, v.tagline, JSON.stringify(v.weights), JSON.stringify(v.multipliers));
+    }
+  } else {
+    // Refresh legacy "House Edge / % Lose" taglines in existing DBs
+    const updV = db.prepare(`UPDATE volatility_configs SET tagline = ? WHERE id = ? AND (tagline LIKE '%House Edge%' OR tagline LIKE '%Lose%')`);
+    for (const v of DEFAULT_VOLATILITY_CONFIGS) {
+      updV.run(v.tagline, v.id);
     }
   }
 }

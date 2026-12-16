@@ -1404,7 +1404,7 @@ function renderCurrentTab() {
   else if (state.tab === 'shopping') main.innerHTML = renderShoppingView();
   else if (state.tab === 'meals') main.innerHTML = renderMealsView();
   else if (state.tab === 'packs') main.innerHTML = (shared ? renderSharedPersonalTabNotice('open Pokémon packs') : '') + renderPacksView();
-  else if (state.tab === 'casino') main.innerHTML = (shared ? renderSharedPersonalTabNotice('play the Virtual Casino') : '') + (typeof renderCasinoView === 'function' ? renderCasinoView() : '');
+  else if (state.tab === 'casino') main.innerHTML = (shared ? renderSharedPersonalTabNotice('play the Casino') : '') + (typeof renderCasinoView === 'function' ? renderCasinoView() : '');
   else if (state.tab === 'shop') main.innerHTML = (shared ? renderSharedPersonalTabNotice('redeem real-life rewards') : '') + renderShopView();
   else if (state.tab === 'vault') main.innerHTML = (shared ? renderSharedPersonalTabNotice('manage your personal Card Vault') : '') + renderVaultView();
   else if (state.tab === 'rewards') main.innerHTML = (shared ? renderSharedPersonalTabNotice('spin your Daily Wheel & claim free packs') : '') + renderRewardsView();
@@ -3199,8 +3199,6 @@ function renderArenaDrawersInner() {
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
             <strong style="font-size:0.95rem;">📊 ${esc(pack.name)} Odds (${esc(state.volatility.toUpperCase())})</strong>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <span class="status-badge" style="background:var(--chip-red-bg);color:var(--text-red);">Lose ${odds.lose_chance_pct}%</span>
-              <span class="status-badge status-fulfilled">Break-Even+ ${odds.break_even_pct}%</span>
               <span class="status-badge status-pending">Buyback ${Math.round(u.perks.sell_back_rate * 100)}%</span>
             </div>
           </div>
@@ -4107,7 +4105,7 @@ function renderHouseholdView() {
       <div class="section-head">
         <div>
           <h1 class="section-title">📊 Household Insights &amp; Analytics</h1>
-          <p class="section-sub">30-day chore splits, busiest cleaning days, frequently slipping chores, and Pack Arena house edge stats.</p>
+          <p class="section-sub">30-day chore splits, busiest cleaning days, frequently slipping chores, and household activity stats.</p>
         </div>
       </div>
       ${hhSubBar}
@@ -5345,11 +5343,11 @@ function renderAdminAccountsTab() {
           <div style="padding:12px 14px;border-radius:12px;background:var(--surface-inset);border:1px solid var(--border-strong);">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
               <div style="flex:1;min-width:200px;">
-                <div style="font-weight:800;font-size:0.92rem;">🎰 Virtual Casino (8 House-Edged Games)</div>
+                <div style="font-weight:800;font-size:0.92rem;">🎰 Casino (8 Games)</div>
                 <div class="muted-xs" style="margin-top:2px;line-height:1.45;">
                   ${cOn
                     ? 'Enabled — Blackjack, Roulette, Slots, Mines, Crash, Plinko, Hi-Lo &amp; Scratch Cards. Can run alongside Pack Arena or standalone!'
-                    : 'Disabled — Virtual Casino tab and endpoints are hidden for this household.'}
+                    : 'Disabled — Casino tab and games are hidden for this household.'}
                 </div>
               </div>
               <button class="btn ${cOn ? 'btn-danger' : 'btn-green'} btn-sm" onclick="toggleVirtualCasino(${!cOn})">
@@ -5360,11 +5358,11 @@ function renderAdminAccountsTab() {
             <form onsubmit="saveAdminCasinoSettings(event)" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border);display:grid;gap:10px;">
               <div class="form-row">
                 <div class="form-group" style="margin:0;">
-                  <label>House Edge Profile</label>
+                  <label>Casino Difficulty</label>
                   <select name="casino_edge_mode">
-                    <option value="standard" ${cfg.edge_mode === 'standard' ? 'selected' : ''}>Standard (~92% RTP / 8% Edge)</option>
-                    <option value="casino" ${!cfg.edge_mode || cfg.edge_mode === 'casino' ? 'selected' : ''}>Casino Default (~88% RTP / 12% Edge)</option>
-                    <option value="brutal" ${cfg.edge_mode === 'brutal' ? 'selected' : ''}>Brutal Grind (~82% RTP / 18% Edge)</option>
+                    <option value="standard" ${cfg.edge_mode === 'standard' ? 'selected' : ''}>Standard</option>
+                    <option value="casino" ${!cfg.edge_mode || cfg.edge_mode === 'casino' ? 'selected' : ''}>Balanced (Recommended)</option>
+                    <option value="brutal" ${cfg.edge_mode === 'brutal' ? 'selected' : ''}>Tough</option>
                   </select>
                 </div>
                 <div class="form-group" style="margin:0;">
@@ -5414,11 +5412,11 @@ function renderAdminAccountsTab() {
       ` : `
       <div class="card" style="display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:30px;">
         <div style="font-size:2.4rem;margin-bottom:8px;">${typeof isCasinoEnabled === 'function' && isCasinoEnabled() ? '🎰' : '🧹'}</div>
-        <h2 style="font-size:1.15rem;font-weight:800;margin-bottom:6px;">${typeof isCasinoEnabled === 'function' && isCasinoEnabled() ? 'Virtual Casino Mode Active' : 'Chores-Only Mode Active'}</h2>
+        <h2 style="font-size:1.15rem;font-weight:800;margin-bottom:6px;">${typeof isCasinoEnabled === 'function' && isCasinoEnabled() ? 'Casino Mode Active' : 'Chores-Only Mode Active'}</h2>
         <p class="muted-xs" style="max-width:340px;line-height:1.5;margin-bottom:14px;">
           ${typeof isCasinoEnabled === 'function' && isCasinoEnabled()
-            ? 'Pack Arena &amp; Pokémon Cards are hidden, while the Virtual Casino is live! Members earn coins from chores to wager on 8 house-edged casino games or buy Real-Life Rewards.'
-            : 'Pack Arena, Pokémon Cards, and Virtual Casino are currently hidden for this household. Your chores, calendar, shopping lists, meal planner, Mascot, Quest Trail, Daily Wheel &amp; Real-Life Reward Shop all work seamlessly!'}
+            ? 'Pack Arena &amp; Pokémon Cards are hidden, while the Casino is live! Members earn coins from chores to play 8 casino games or buy Real-Life Rewards.'
+            : 'Pack Arena, Pokémon Cards, and Casino are currently hidden for this household. Your chores, calendar, shopping lists, meal planner, Mascot, Quest Trail, Daily Wheel &amp; Real-Life Reward Shop all work seamlessly!'}
         </p>
         <button class="btn btn-gold btn-sm" onclick="togglePackArena(true)">🎴 Re-Enable Pack Arena Anytime</button>
       </div>
@@ -7872,10 +7870,7 @@ async function openOddsModal(packId) {
       <div class="muted-xs" style="margin-bottom:12px;line-height:1.5;">
         Pack Cost: <strong class="mono">${gbp(pack.price_pence)}</strong> •
         Tier: <strong>${esc(odds.pull_tier_label || odds.pull_tier)}</strong> •
-        Mode: <strong>${esc(state.volatility.toUpperCase())}</strong><br/>
-        Lose Chance: <strong style="color:var(--text-red);">${odds.lose_chance_pct}%</strong> •
-        Break-Even+: <strong style="color:var(--text-green);">${odds.break_even_pct}%</strong> •
-        Expected Return: <strong class="mono" style="color:var(--text-gold);">${odds.market_return_pct}%</strong> (Cash-out EV: <strong class="mono">${odds.cash_return_pct}%</strong>)
+        Mode: <strong>${esc(state.volatility.toUpperCase())}</strong>
       </div>
       <table class="odds-table">
         <thead>

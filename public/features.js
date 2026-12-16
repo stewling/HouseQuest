@@ -233,8 +233,7 @@ function renderVaultForgeSubTab() {
         <div>
           <h2 style="font-size:1.2rem;font-weight:800;margin-bottom:4px;">🔥 Vault Trade-Up Forge</h2>
           <p class="muted-xs" style="max-width:680px;line-height:1.5;">
-            Sacrifice <strong>5 unlocked Vault cards</strong> to forge <strong>1 mystery Pokémon card</strong>!
-            House-edged gamble (~68% average return) — great way to turn bulk duplicates into a shot at a <strong>1.5×–4.5× Upgrade</strong> or graded <strong>PSA 9 / PSA 10</strong> hit!
+            Sacrifice <strong>5 unlocked Vault cards</strong> to forge <strong>1 mystery Pokémon card</strong> — turn bulk duplicates into a shot at a <strong>1.5×–4.5× Upgrade</strong> or graded <strong>PSA 9 / PSA 10</strong> hit!
           </p>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
@@ -457,9 +456,9 @@ function renderHouseholdInsightsSubTab() {
 
       ${(typeof isPackArenaEnabled !== 'function' || isPackArenaEnabled()) ? `
       <div class="card">
-        <h3 style="font-size:1.05rem;font-weight:800;margin-bottom:4px;">🎴 Pack Arena Economy &amp; House Edge</h3>
-        <div class="muted-xs" style="margin-bottom:14px;">Lifetime household pack spend vs pulled card value</div>
-        <div class="insights-econ-grid">
+        <h3 style="font-size:1.05rem;font-weight:800;margin-bottom:4px;">🎴 Pack Arena Stats</h3>
+        <div class="muted-xs" style="margin-bottom:14px;">Lifetime household packs opened &amp; card value pulled</div>
+        <div class="insights-econ-grid" style="grid-template-columns:repeat(3,1fr);">
           <div class="insights-econ-box">
             <div class="muted-xs">Packs Opened</div>
             <div style="font-size:1.35rem;font-weight:900;">${econ.packs_opened || 0}</div>
@@ -472,10 +471,6 @@ function renderHouseholdInsightsSubTab() {
             <div class="muted-xs">Total Card Value</div>
             <div style="font-size:1.35rem;font-weight:900;color:var(--green);">${gbp(econ.total_value_pence || 0)}</div>
           </div>
-          <div class="insights-econ-box">
-            <div class="muted-xs">Actual Return (RTP)</div>
-            <div style="font-size:1.35rem;font-weight:900;color:${(econ.rtp_pct || 0) >= 100 ? 'var(--green)' : 'var(--amber)'};">${econ.rtp_pct || 0}%</div>
-          </div>
         </div>
         ${econ.top_card ? `
           <div style="margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--surface-inset);border:1px solid var(--border);font-size:0.84rem;">
@@ -486,7 +481,7 @@ function renderHouseholdInsightsSubTab() {
       ` : `
       <div class="card">
         <h3 style="font-size:1.05rem;font-weight:800;margin-bottom:4px;">🏆 30-Day Household Highlights</h3>
-        <div class="muted-xs" style="margin-bottom:14px;">${typeof isCasinoEnabled === 'function' && isCasinoEnabled() ? 'Virtual Casino Mode active — chores fund games &amp; Real-Life Rewards!' : 'Chores-Only Mode active — earning coins for Real-Life Rewards!'}</div>
+        <div class="muted-xs" style="margin-bottom:14px;">${typeof isCasinoEnabled === 'function' && isCasinoEnabled() ? 'Casino Mode active — chores fund games &amp; Real-Life Rewards!' : 'Chores-Only Mode active — earning coins for Real-Life Rewards!'}</div>
         <div class="insights-econ-grid">
           <div class="insights-econ-box">
             <div class="muted-xs">Tasks Done (30d)</div>
@@ -510,8 +505,8 @@ function renderHouseholdInsightsSubTab() {
     <div class="card" style="margin-top:16px;">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
         <div>
-          <h3 style="font-size:1.05rem;font-weight:800;margin-bottom:2px;">🎰 Virtual Casino Economy &amp; House Edge</h3>
-          <div class="muted-xs">Lifetime household wagers across all 8 casino games vs payouts (House Always Wins!)</div>
+          <h3 style="font-size:1.05rem;font-weight:800;margin-bottom:2px;">🎰 Casino Stats</h3>
+          <div class="muted-xs">Lifetime household plays &amp; payouts across all 8 casino games</div>
         </div>
         ${cEcon.biggest_win_pence ? `<span class="q-stat-pill">🏆 Biggest Win: <strong class="mono text-gold">${gbp(cEcon.biggest_win_pence)}</strong></span>` : ''}
       </div>
@@ -531,10 +526,6 @@ function renderHouseholdInsightsSubTab() {
         <div class="insights-econ-box">
           <div class="muted-xs">Player Net P&amp;L</div>
           <div style="font-size:1.3rem;font-weight:900;color:${net >= 0 ? 'var(--green)' : 'var(--text-red)'};">${net >= 0 ? '+' : '-'}${gbp(Math.abs(net))}</div>
-        </div>
-        <div class="insights-econ-box">
-          <div class="muted-xs">Actual Return (RTP)</div>
-          <div style="font-size:1.3rem;font-weight:900;color:${(cEcon.rtp_pct || 0) >= 100 ? 'var(--green)' : 'var(--amber)'};">${cEcon.rtp_pct || 0}%</div>
         </div>
       </div>
     </div>`;
@@ -1266,7 +1257,7 @@ function renderAdminHouseholdsTab() {
           </label>
           <label style="display:flex;align-items:center;gap:8px;font-size:0.84rem;font-weight:700;margin:0 0 14px;cursor:pointer;">
             <input type="checkbox" name="casino_enabled" value="1" checked style="width:auto;" />
-            🎰 Enable Virtual Casino (8 House-Edged Games)
+            🎰 Enable Casino (8 Games)
           </label>
           <button type="submit" class="btn btn-primary">🏘️ Create Household</button>
         </form>

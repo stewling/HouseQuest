@@ -12,9 +12,9 @@ const { formatGbp, todayIsoDate } = require('./economy');
 const { dispatchWebhookEvent } = require('./webhooks');
 
 const EDGE_PROFILES = {
-  standard: { id: 'standard', label: 'Tough Casino (~92% RTP)', edge: 0.08, rtpScale: 0.92, bjRake: 0.03 },
-  casino:   { id: 'casino',   label: 'House Wins (~88% RTP — Recommended)', edge: 0.12, rtpScale: 0.88, bjRake: 0.06 },
-  brutal:   { id: 'brutal',   label: 'Brutal Grind (~82% RTP)', edge: 0.18, rtpScale: 0.82, bjRake: 0.10 },
+  standard: { id: 'standard', label: 'Standard', edge: 0.08, rtpScale: 0.92, bjRake: 0.03 },
+  casino:   { id: 'casino',   label: 'Balanced', edge: 0.12, rtpScale: 0.88, bjRake: 0.06 },
+  brutal:   { id: 'brutal',   label: 'Tough', edge: 0.18, rtpScale: 0.82, bjRake: 0.10 },
 };
 
 const RED_NUMBERS = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]);
@@ -201,7 +201,7 @@ function playSlots(stake, cfg) {
     } while ((a === b && b === c) || (a === b && ['💎', '👑', '🔔'].includes(a)) || (b === c && ['💎', '👑', '🔔'].includes(b)));
     reels = [a, b, c];
     mult = 0;
-    label = 'House Wins';
+    label = 'No Match';
   }
 
   const payout = Math.round(stake * mult);
@@ -369,7 +369,7 @@ function resolveBlackjackHand(state, cfg) {
   const rake = 1 - (cfg.edge_profile.bjRake || 0.06);
 
   if (player.total > 21) {
-    return { result: 'bust', label: 'Busted! House wins.', payout: 0 };
+    return { result: 'bust', label: 'Busted!', payout: 0 };
   }
   const playerBj = state.player.length === 2 && player.total === 21;
   const dealerBj = state.dealer.length === 2 && dealer.total === 21;
@@ -377,7 +377,7 @@ function resolveBlackjackHand(state, cfg) {
     return { result: 'blackjack', label: '🃏 BLACKJACK! (6:5)', payout: Math.round(stake * 2.2 * rake) };
   }
   if (dealerBj && !playerBj) {
-    return { result: 'dealer_bj', label: 'Dealer Blackjack! House wins.', payout: 0 };
+    return { result: 'dealer_bj', label: 'Dealer Blackjack!', payout: 0 };
   }
   if (dealer.total > 21) {
     return { result: 'win', label: 'Dealer busted! You win!', payout: Math.round(stake * 2 * rake) };
@@ -463,10 +463,10 @@ async function handleCasinoApi(req, res, urlObj, ctx) {
 
   const cfg = getCasinoConfig(db);
   if (!cfg.enabled) {
-    return json(res, 403, { error: 'Virtual Casino is disabled for this household' });
+    return json(res, 403, { error: 'Casino is disabled for this household' });
   }
   if (isShared) {
-    return json(res, 403, { error: 'Sign into your personal account to play Virtual Casino games!' });
+    return json(res, 403, { error: 'Sign into your personal account to play Casino games!' });
   }
 
   // GET /api/casino/state
