@@ -1,4 +1,4 @@
-# ⚡ HouseQuest — Household Chores × Pokémon Pack Ripper
+# ⚡ HouseQuest — Household Chores × Pokémon Pack Ripper x Casino
 
 A self-hosted, multi-user household cleaning, chores, and to-do web application **based on [TidyQuest](https://github.com/TidyQuest/TidyQuest)**, supercharged with a **CrownCards**-style casino-odds Pokémon TCG pack-ripping economy powered by the free public **[TCGdex API v2](https://tcgdex.dev/)**.
 
