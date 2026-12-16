@@ -110,6 +110,7 @@ const BACKUP_TABLES = [
   'chore_submissions',
   'activity_cheers',
   'quest_trail_months',
+  'casino_history',
 ];
 
 async function handleExtrasApi({
@@ -728,6 +729,7 @@ async function handleExtrasApi({
     const dateTag = new Date().toISOString().slice(0, 10);
     const out = JSON.stringify(payload, null, 2);
     res.writeHead(200, {
+      ...(res._hqSecHeaders || {}),
       'Content-Type': 'application/json; charset=utf-8',
       'Content-Disposition': `attachment; filename="housequest-backup-${dateTag}.json"`,
       'Cache-Control': 'no-store',

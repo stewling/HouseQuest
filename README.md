@@ -15,7 +15,7 @@ Complete decaying room chores, recurring quests, and breakable Monthly Co-Op Hou
 - **Personal Profile & Defaults Popup**: Click your account pill top-right anytime to change your **Display Name**, pick your **Account Emoji** (categorized emoji picker), choose your **Default App Theme** (8 General & Pokémon themes), and pick your **Default Pack Theme** (saved automatically across devices).
 - **Strict Role-Based Permissions (**Admin / Parent**, **Member**, **Child**, **🏠 Shared Household Kiosk**)**: Adding/editing/deleting Rooms, Chores, and To-Dos/Quests is Admin-only, while all household members can complete tasks, split chores, rip packs, trade cards, and redeem rewards.
 - **🏘️ Multi-Household Hosting (1 Server, Unlimited Isolated Families)**: The primary household's **Server Admin** can create, rename, or remove separate households right inside **Admin Studio → 🏘️ Households**. Each household runs on its own isolated SQLite database (`data/households/<slug>.db`) with separate accounts, rooms, chores, card vaults, Mascot, Quest Trail, webhooks, and Home Assistant API keys — automatically pre-loaded with your synced Pokémon card catalog! Family members simply pick their household on the **Login Screen** or bookmark their direct link (`/?h=<slug>`).
-- **🧹 Optional Chores-Only Mode (Toggleable Pack Arena)**: Don't want the Pokémon pack-ripping / card side for a specific household? Any Household Admin can toggle **🎴 Pack Arena & Pokémon Card System** off (or uncheck it when creating a new household) — cleanly hiding Pack Arena, Card Vault, Pulldex, Trade-Up Forge, card stats, and pack odds while keeping chores, streaks, Daily Wheel (coins/XP), Mascot, Quest Trail, Calendar, Shopping, Meal Planner, and the Real-Life Reward Shop!
+- **🧹 Independent Mode Toggles (Pack Arena, Virtual Casino, Both, or Chores-Only)**: Any Household Admin can independently toggle **🎴 Pack Arena & Pokémon Card System** and **🎰 Virtual Casino** in **Admin Studio → Accounts & Settings** (or choose them when creating a new household). Run **Both** together, **Pack Arena Only**, **Virtual Casino Only**, or **Chores-Only Mode** while keeping chores, streaks, Daily Wheel, Mascot, Quest Trail, Calendar, Shopping, Meal Planner, and the Real-Life Reward Shop!
 - **🏠 Shared Household (Kiosk) Login**: Create a shared single login in **Admin Studio → Accounts** for a wall tablet, kitchen iPad, or shared phone — tap **✓ Done** on any task to pick who completed it with 1 tap (with optional completion note), or tap **🤝 Split All** to auto-split coins, XP, streaks, and Monthly Co-Op credit evenly across the whole household (while keeping personal Pack Arena / Vault / Coin wallets protected behind individual logins).
 
 ![Multi-Household Login Screen & Household Picker](docs/screenshots/01-login.png)
@@ -95,6 +95,24 @@ Complete decaying room chores, recurring quests, and breakable Monthly Co-Op Hou
 ![20-Pack 3D Mystery Ring](docs/screenshots/05-pack-3d-carousel.png)
 ![Interactive Foil Tear-Open Stage](docs/screenshots/06-pack-tear.png)
 ![Card Reveal with Sell and Vault Options](docs/screenshots/07-pack-reveal.png)
+
+---
+
+### 🎰 Virtual Casino (8 House-Edged Games — Optional & Toggleable)
+- **Run Alongside Pack Arena or Standalone**: Enable or disable the **🎰 Virtual Casino** independently per household in **Admin Studio → Accounts & Settings**.
+- **8 Server-Side Casino Games** (all RNG, decks, bomb maps, and crash points stay strictly server-side):
+  - **🃏 Blackjack (21)** — Hit, Stand, Double Down, dealer hits soft 17, 6:5 Blackjack + house table rake.
+  - **🎡 House Roulette** — Double-Zero (`0`/`00`) wheel (`0`/`00`/`000` in Brutal mode) with Red/Black, Odd/Even, Low/High, Dozens, and Straight `#0–36`.
+  - **🎰 777 Slots** — 3-reel animated slot machine with calibrated house-edge payout table.
+  - **💣 Mines (5×5 Grid)** — Choose `3`, `5`, `10`, or `15` bombs, reveal gems for rising multipliers, and Cash Out anytime.
+  - **🚀 Crash Rocket** — Live climbing multiplier with manual Cash Out or optional Auto Cash-Out target.
+  - **📍 Plinko Pyramid** — `8` or `12` rows × `Low / Medium / High` risk with live SVG peg board & trajectory.
+  - **🃏 Hi-Lo Card Streak** — Chain Higher/Lower guesses (ties go to the House!) and Cash Out anytime.
+  - **🎫 Instant Scratch Cards** — `£0.50 Bronze`, `£1.00 Silver`, and `£2.00 Gold` interactive 6-panel match-3 foil scratch tickets.
+- **House Always Wins (Economy Safeguards)**: Configurable **House Edge Profile** (`Standard ~92% RTP`, `Casino Default ~88% RTP`, `Brutal ~82% RTP`), **Max Bet** cap (`£5.00` default), and **Daily Wager Limit** (`£25.00` default) so chores always remain the real way to earn coins. Lifetime casino stats & actual RTP appear in **Household → 📊 Insights & Analytics**.
+
+![Virtual Casino — Plinko Pyramid & 8 House-Edged Games](docs/screenshots/38-virtual-casino.png)
+![Admin Studio — Independent Pack Arena & Virtual Casino Toggles](docs/screenshots/39-admin-modes-casino.png)
 
 ---
 
@@ -245,7 +263,18 @@ To update manually anytime (or let **Watchtower** / **Diun** / **Portainer** upd
 docker compose pull && docker compose up -d
 ```
 
-All household data, vaults, logs, and synced Pokémon cards persist in `./data/housequest.db`.
+All household data, vaults, logs, and synced Pokémon cards persist in `./data/housequest.db` (plus `./data/households/<slug>.db` for additional households).
+
+### 🔒 Exposing Behind an HTTPS Reverse Proxy (Friends & Family)
+
+HouseQuest is designed to run safely behind Nginx Proxy Manager, Caddy, Traefik, or Cloudflare Tunnel:
+- **Automatic HTTPS Hardening**: When your reverse proxy forwards `X-Forwarded-Proto: https`, HouseQuest automatically attaches `; Secure` to all `HttpOnly; SameSite=Lax` session cookies and emits `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: same-origin`, and `Permissions-Policy`.
+- **Before going public, check the built-in 🔒 Security Checklist in Admin Studio → Accounts & Settings**:
+  1. **Change every default `housequest` password** across every account and every household.
+  2. **Keep Self-Registration OFF** (default on new installs) — create family/friend accounts or new households as Admin so strangers cannot sign up and view your household or holiday dates.
+  3. **Forward Real Client IPs**: Ensure your proxy passes `X-Forwarded-For` and `X-Forwarded-Proto` so brute-force login, registration, and Home Assistant API rate limits track each visitor individually.
+  4. **Bind Locally (Optional)**: If your reverse proxy runs on the same host, bind Docker to loopback (`"127.0.0.1:3000:3000"`) so port 3000 isn't directly reachable without TLS.
+  5. **Home Assistant Iframe**: If embedding HouseQuest in a cross-origin Home Assistant Lovelace iframe, set `ALLOW_IFRAME=1` in your container environment.
 
 ---
 

@@ -2,6 +2,21 @@
 
 All notable changes to **HouseQuest** are documented in this file.
 
+## [1.7.0] - 2026-12-16 — Virtual Casino (8 House-Edged Games)
+### Added
+- **🎰 Toggleable Virtual Casino (Independent from Pack Arena)**: Run **Both** (Pack Arena + Virtual Casino), **Pack Arena Only**, **Virtual Casino Only**, or **Chores-Only** per household! Toggleable anytime in **Admin Studio → Accounts & Settings** and selectable when creating new households.
+- **8 Server-Side House-Edged Casino Games**:
+  - **🃏 Blackjack (21)**: Hit, Stand, Double Down, Dealer hits soft 17, 6:5 Blackjack + house table rake.
+  - **🎡 House Roulette**: Double-Zero (`0`/`00`) wheel (Triple-Zero in `Brutal` mode) with Red/Black, Odd/Even, 1–18/19–36, Dozens, and Straight `#0–36`.
+  - **🎰 HouseQuest 777 Slots**: 3-reel animated slot machine with calibrated ~88% RTP payout table.
+  - **💣 Mines (5×5 Grid)**: Pick `3`, `5`, `10`, or `15` bombs, uncover gems for rising combinatorial multipliers (with house edge), and Cash Out anytime.
+  - **🚀 Crash Rocket**: Pre-rolled server-side inverse-exponential crash point with live manual Cash Out or optional Auto Cash-Out.
+  - **📍 Plinko Pyramid**: `8` or `12` rows with `Low / Medium / High` risk, live SVG peg board & drop trajectory.
+  - **🃏 Hi-Lo Streak**: Guess Higher or Lower on consecutive cards (ties go to the House!) and Cash Out anytime.
+  - **🎫 Instant Scratch Cards**: `£0.50 Bronze`, `£1.00 Silver`, and `£2.00 Gold` 6-panel match-3 foil scratch tickets.
+- **Economy Safeguards & Analytics**: Configurable House Edge Profile (`Standard ~92% RTP`, `Casino Default ~88% RTP`, `Brutal ~82% RTP`), Max Bet cap (`£5` default), Daily Wager Limit (`£25` default), Kiosk-mode protection, automatic JSON backups (`casino_history`), and a **Virtual Casino Economy & House Edge** card inside **Household → 📊 Insights & Analytics**.
+- **🔒 Reverse Proxy & Public Internet Security Hardening**: Automatic `Secure` session/household cookies + `Strict-Transport-Security` when served behind `X-Forwarded-Proto: https`, HTTP security headers (`X-Content-Type-Options`, `X-Frame-Options` with optional `ALLOW_IFRAME=1`, `Referrer-Policy`, `Permissions-Policy`), bounded brute-force rate limiting on Login, Registration & Home Assistant API keys, Self-Registration defaulted OFF on new households, and an in-app **Public Internet Security Checklist** inside **Admin Studio → Accounts & Settings**.
+
 ## [1.6.0] - 2026-12-16 — Multi-Household, Chores-Only Mode & Versioning
 ### Added
 - **App Versioning, Live Update Checker & In-App Changelog**: View your installed version and commit SHA in the sidebar, check GitHub for newer releases, and browse what's new, changed, or fixed right inside the app.

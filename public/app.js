@@ -830,6 +830,8 @@ async function refreshAll(preserveScroll = true) {
     await Promise.all([fetchShopping(), fetchShoppingStaples()]);
   } else if (state.tab === 'meals') {
     await fetchMeals(state.mealsWeekStart);
+  } else if (state.tab === 'casino' && typeof fetchCasinoState === 'function') {
+    await fetchCasinoState();
   } else if (state.tab === 'vault') {
     if (state.vaultSubTab === 'pulldex') await fetchPulldex(state.pulldexSetId);
     else if (state.vaultSubTab === 'trades') await fetchTrades();
@@ -1235,6 +1237,7 @@ function renderHud() {
 
   const shared = isHouseholdAccount();
   const packsOn = isPackArenaEnabled();
+  const casinoOn = typeof isCasinoEnabled === 'function' ? isCasinoEnabled() : true;
   document.getElementById('household-subtitle').textContent = d.household_name;
   document.getElementById('account-avatar').textContent = u.avatar;
   const badgePrefix = u.equipped_badge_info ? `${u.equipped_badge_info.icon} ` : '';
@@ -1254,7 +1257,13 @@ function renderHud() {
   document.querySelectorAll('.nav-btn[data-tab="packs"], .nav-btn[data-tab="vault"]').forEach(btn => {
     btn.classList.toggle('hidden', !packsOn);
   });
+  document.querySelectorAll('.nav-btn[data-tab="casino"]').forEach(btn => {
+    btn.classList.toggle('hidden', !casinoOn || shared);
+  });
   if (!packsOn && (state.tab === 'packs' || state.tab === 'vault')) {
+    state.tab = 'quests';
+  }
+  if ((!casinoOn || shared) && state.tab === 'casino') {
     state.tab = 'quests';
   }
 
@@ -1342,6 +1351,10 @@ async function switchTab(tab) {
   if (tab === 'admin' && !isAdmin()) return;
   closeMobileNav();
   if (state.tab === 'packs' && tab !== 'packs') cleanupSelectorDrag();
+  if (state.tab === 'casino' && tab !== 'casino' && typeof casinoState !== 'undefined' && casinoState.crash?.rafId) {
+    cancelAnimationFrame(casinoState.crash.rafId);
+    casinoState.crash.rafId = null;
+  }
   state.tab = tab;
   document.querySelectorAll('.nav-btn').forEach(b => {
     b.classList.toggle('active', b.dataset.tab === tab);
@@ -1349,6 +1362,7 @@ async function switchTab(tab) {
   if (tab === 'calendar') await fetchCalendar(state.calendarMonth);
   if (tab === 'shopping') await Promise.all([fetchShopping(), fetchShoppingStaples()]);
   if (tab === 'meals') await fetchMeals(state.mealsWeekStart);
+  if (tab === 'casino' && typeof fetchCasinoState === 'function') await fetchCasinoState();
   if (tab === 'packs') {
     const packs = state.data?.packs || [];
     if (!state.selectedPackId && packs.length) state.selectedPackId = packs[0].id;
@@ -1390,6 +1404,7 @@ function renderCurrentTab() {
   else if (state.tab === 'shopping') main.innerHTML = renderShoppingView();
   else if (state.tab === 'meals') main.innerHTML = renderMealsView();
   else if (state.tab === 'packs') main.innerHTML = (shared ? renderSharedPersonalTabNotice('open Pokémon packs') : '') + renderPacksView();
+  else if (state.tab === 'casino') main.innerHTML = (shared ? renderSharedPersonalTabNotice('play the Virtual Casino') : '') + (typeof renderCasinoView === 'function' ? renderCasinoView() : '');
   else if (state.tab === 'shop') main.innerHTML = (shared ? renderSharedPersonalTabNotice('redeem real-life rewards') : '') + renderShopView();
   else if (state.tab === 'vault') main.innerHTML = (shared ? renderSharedPersonalTabNotice('manage your personal Card Vault') : '') + renderVaultView();
   else if (state.tab === 'rewards') main.innerHTML = (shared ? renderSharedPersonalTabNotice('spin your Daily Wheel & claim free packs') : '') + renderRewardsView();
@@ -5294,14 +5309,27 @@ function renderAdminAccountsTab() {
               ${d.registration_enabled ? '🔓 Self-Registration: ON (Click to disable)' : '🔒 Self-Registration: OFF (Click to enable)'}
             </button>
           </div>
-          <div style="padding:12px 14px;border-radius:12px;background:var(--surface-inset);border:1px solid var(--border-strong);">
+
+          ${(() => {
+            const defPwCnt = Number(d.default_password_count || 0);
+            const isHttps = window.location.protocol === 'https:';
+            const allSafe = defPwCnt === 0 && !d.registration_enabled;
+            return `
+          <div style="padding:11px 13px;border-radius:12px;margin-bottom:12px;background:${allSafe ? 'rgba(34,197,94,0.09)' : 'rgba(245,158,11,0.12)'};border:1px solid ${allSafe ? 'rgba(34,197,94,0.4)' : 'rgba(245,158,11,0.45)'};font-size:0.82rem;line-height:1.5;">
+            <div style="font-weight:800;margin-bottom:4px;">${allSafe ? '🔒 Internet-Ready Security Check: All Good' : '🛡️ Public Internet Security Checklist'}</div>
+            <div>${defPwCnt === 0 ? '✅ All accounts use custom passwords.' : `⚠️ <strong>${defPwCnt} account${defPwCnt > 1 ? 's' : ''}</strong> still use the default starter password (<code>housequest</code>) — update before exposing online!`}</div>
+            <div>${!d.registration_enabled ? '✅ Public self-registration is OFF (admins invite family accounts).' : '⚠️ <strong>Self-Registration is ON</strong> — turn this OFF before exposing to the internet so strangers cannot join your household!'}</div>
+            <div>${isHttps ? '✅ HTTPS active (Secure cookies &amp; HSTS enabled automatically).' : 'ℹ️ Local HTTP mode — once placed behind your HTTPS reverse proxy, Secure cookies &amp; HSTS activate automatically.'}</div>
+          </div>`;
+          })()}
+          <div style="padding:12px 14px;border-radius:12px;background:var(--surface-inset);border:1px solid var(--border-strong);margin-bottom:12px;">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
               <div style="flex:1;min-width:200px;">
                 <div style="font-weight:800;font-size:0.92rem;">🎴 Pack Arena &amp; Pokémon Card System</div>
                 <div class="muted-xs" style="margin-top:2px;line-height:1.45;">
                   ${isPackArenaEnabled()
                     ? 'Enabled — members can rip packs, collect cards in their Vault &amp; Pulldex, trade, and use the Trade-Up Forge.'
-                    : 'Disabled (Chores-Only Mode) — Pack Arena, Card Vault, Pulldex &amp; Pack odds are hidden. Members earn coins for Real-Life Rewards!'}
+                    : 'Disabled — Pack Arena, Card Vault, Pulldex &amp; Pack odds are hidden.'}
                 </div>
               </div>
               <button class="btn ${isPackArenaEnabled() ? 'btn-danger' : 'btn-green'} btn-sm" onclick="togglePackArena(${!isPackArenaEnabled()})">
@@ -5309,6 +5337,52 @@ function renderAdminAccountsTab() {
               </button>
             </div>
           </div>
+
+          ${(() => {
+            const cOn = typeof isCasinoEnabled === 'function' ? isCasinoEnabled() : true;
+            const cfg = d.casino_config || { edge_mode: 'casino', max_bet_pence: 500, daily_limit_pence: 2500 };
+            return `
+          <div style="padding:12px 14px;border-radius:12px;background:var(--surface-inset);border:1px solid var(--border-strong);">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+              <div style="flex:1;min-width:200px;">
+                <div style="font-weight:800;font-size:0.92rem;">🎰 Virtual Casino (8 House-Edged Games)</div>
+                <div class="muted-xs" style="margin-top:2px;line-height:1.45;">
+                  ${cOn
+                    ? 'Enabled — Blackjack, Roulette, Slots, Mines, Crash, Plinko, Hi-Lo &amp; Scratch Cards. Can run alongside Pack Arena or standalone!'
+                    : 'Disabled — Virtual Casino tab and endpoints are hidden for this household.'}
+                </div>
+              </div>
+              <button class="btn ${cOn ? 'btn-danger' : 'btn-green'} btn-sm" onclick="toggleVirtualCasino(${!cOn})">
+                ${cOn ? 'Disable Casino' : 'Enable Casino'}
+              </button>
+            </div>
+            ${cOn ? `
+            <form onsubmit="saveAdminCasinoSettings(event)" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border);display:grid;gap:10px;">
+              <div class="form-row">
+                <div class="form-group" style="margin:0;">
+                  <label>House Edge Profile</label>
+                  <select name="casino_edge_mode">
+                    <option value="standard" ${cfg.edge_mode === 'standard' ? 'selected' : ''}>Standard (~92% RTP / 8% Edge)</option>
+                    <option value="casino" ${!cfg.edge_mode || cfg.edge_mode === 'casino' ? 'selected' : ''}>Casino Default (~88% RTP / 12% Edge)</option>
+                    <option value="brutal" ${cfg.edge_mode === 'brutal' ? 'selected' : ''}>Brutal Grind (~82% RTP / 18% Edge)</option>
+                  </select>
+                </div>
+                <div class="form-group" style="margin:0;">
+                  <label>Max Bet (£)</label>
+                  <input name="casino_max_bet_gbp" type="number" step="0.5" min="0.5" max="100" value="${(Number(cfg.max_bet_pence || 500) / 100).toFixed(2)}" required />
+                </div>
+                <div class="form-group" style="margin:0;">
+                  <label>Daily Wager Cap (£, 0 = none)</label>
+                  <input name="casino_daily_limit_gbp" type="number" step="1" min="0" max="500" value="${(Number(cfg.daily_limit_pence || 0) / 100).toFixed(0)}" required />
+                </div>
+              </div>
+              <div style="display:flex;justify-content:flex-end;">
+                <button type="submit" class="btn btn-gold btn-xs">💾 Save Casino Safeguards</button>
+              </div>
+            </form>
+            ` : ''}
+          </div>`;
+          })()}
         </div>
       </div>
 
@@ -5339,10 +5413,12 @@ function renderAdminAccountsTab() {
       </div>
       ` : `
       <div class="card" style="display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:30px;">
-        <div style="font-size:2.4rem;margin-bottom:8px;">🧹</div>
-        <h2 style="font-size:1.15rem;font-weight:800;margin-bottom:6px;">Chores-Only Mode Active</h2>
+        <div style="font-size:2.4rem;margin-bottom:8px;">${typeof isCasinoEnabled === 'function' && isCasinoEnabled() ? '🎰' : '🧹'}</div>
+        <h2 style="font-size:1.15rem;font-weight:800;margin-bottom:6px;">${typeof isCasinoEnabled === 'function' && isCasinoEnabled() ? 'Virtual Casino Mode Active' : 'Chores-Only Mode Active'}</h2>
         <p class="muted-xs" style="max-width:340px;line-height:1.5;margin-bottom:14px;">
-          Pack Arena, Card Vault, Pulldex, Trade-Up Forge, and pack odds are currently hidden for this household. Your chores, calendar, shopping lists, meal planner, Mascot, Quest Trail, Daily Wheel &amp; Real-Life Reward Shop all work seamlessly!
+          ${typeof isCasinoEnabled === 'function' && isCasinoEnabled()
+            ? 'Pack Arena &amp; Pokémon Cards are hidden, while the Virtual Casino is live! Members earn coins from chores to wager on 8 house-edged casino games or buy Real-Life Rewards.'
+            : 'Pack Arena, Pokémon Cards, and Virtual Casino are currently hidden for this household. Your chores, calendar, shopping lists, meal planner, Mascot, Quest Trail, Daily Wheel &amp; Real-Life Reward Shop all work seamlessly!'}
         </p>
         <button class="btn btn-gold btn-sm" onclick="togglePackArena(true)">🎴 Re-Enable Pack Arena Anytime</button>
       </div>

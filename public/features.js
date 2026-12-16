@@ -457,7 +457,7 @@ function renderHouseholdInsightsSubTab() {
 
       ${(typeof isPackArenaEnabled !== 'function' || isPackArenaEnabled()) ? `
       <div class="card">
-        <h3 style="font-size:1.05rem;font-weight:800;margin-bottom:4px;">🎰 Pack Arena Economy &amp; House Edge</h3>
+        <h3 style="font-size:1.05rem;font-weight:800;margin-bottom:4px;">🎴 Pack Arena Economy &amp; House Edge</h3>
         <div class="muted-xs" style="margin-bottom:14px;">Lifetime household pack spend vs pulled card value</div>
         <div class="insights-econ-grid">
           <div class="insights-econ-box">
@@ -486,7 +486,7 @@ function renderHouseholdInsightsSubTab() {
       ` : `
       <div class="card">
         <h3 style="font-size:1.05rem;font-weight:800;margin-bottom:4px;">🏆 30-Day Household Highlights</h3>
-        <div class="muted-xs" style="margin-bottom:14px;">Chores-Only Mode active — earning coins for Real-Life Rewards!</div>
+        <div class="muted-xs" style="margin-bottom:14px;">${typeof isCasinoEnabled === 'function' && isCasinoEnabled() ? 'Virtual Casino Mode active — chores fund games &amp; Real-Life Rewards!' : 'Chores-Only Mode active — earning coins for Real-Life Rewards!'}</div>
         <div class="insights-econ-grid">
           <div class="insights-econ-box">
             <div class="muted-xs">Tasks Done (30d)</div>
@@ -500,6 +500,45 @@ function renderHouseholdInsightsSubTab() {
       </div>
       `}
     </div>
+
+    ${(() => {
+      const cEcon = ins.casino_economy || {};
+      const showCasinoCard = (typeof isCasinoEnabled !== 'function' || isCasinoEnabled()) || (cEcon.plays || 0) > 0;
+      if (!showCasinoCard) return '';
+      const net = Number(cEcon.net_pnl_pence || 0);
+      return `
+    <div class="card" style="margin-top:16px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+        <div>
+          <h3 style="font-size:1.05rem;font-weight:800;margin-bottom:2px;">🎰 Virtual Casino Economy &amp; House Edge</h3>
+          <div class="muted-xs">Lifetime household wagers across all 8 casino games vs payouts (House Always Wins!)</div>
+        </div>
+        ${cEcon.biggest_win_pence ? `<span class="q-stat-pill">🏆 Biggest Win: <strong class="mono text-gold">${gbp(cEcon.biggest_win_pence)}</strong></span>` : ''}
+      </div>
+      <div class="insights-econ-grid" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr));">
+        <div class="insights-econ-box">
+          <div class="muted-xs">Total Plays</div>
+          <div style="font-size:1.3rem;font-weight:900;">${cEcon.plays || 0}</div>
+        </div>
+        <div class="insights-econ-box">
+          <div class="muted-xs">Total Wagered</div>
+          <div style="font-size:1.3rem;font-weight:900;" class="text-gold">${gbp(cEcon.wagered_pence || 0)}</div>
+        </div>
+        <div class="insights-econ-box">
+          <div class="muted-xs">Total Won</div>
+          <div style="font-size:1.3rem;font-weight:900;color:var(--green);">${gbp(cEcon.won_pence || 0)}</div>
+        </div>
+        <div class="insights-econ-box">
+          <div class="muted-xs">Player Net P&amp;L</div>
+          <div style="font-size:1.3rem;font-weight:900;color:${net >= 0 ? 'var(--green)' : 'var(--text-red)'};">${net >= 0 ? '+' : '-'}${gbp(Math.abs(net))}</div>
+        </div>
+        <div class="insights-econ-box">
+          <div class="muted-xs">Actual Return (RTP)</div>
+          <div style="font-size:1.3rem;font-weight:900;color:${(cEcon.rtp_pct || 0) >= 100 ? 'var(--green)' : 'var(--amber)'};">${cEcon.rtp_pct || 0}%</div>
+        </div>
+      </div>
+    </div>`;
+    })()}
   `;
 }
 
@@ -1221,9 +1260,13 @@ function renderAdminHouseholdsTab() {
             <input name="admin_password" type="text" value="housequest" minlength="4" required />
             <div class="muted-xs" style="margin-top:3px;">If left as <code>housequest</code>, the new household admin will be prompted to change it on first login.</div>
           </div>
-          <label style="display:flex;align-items:center;gap:8px;font-size:0.84rem;font-weight:700;margin:8px 0 14px;cursor:pointer;">
+          <label style="display:flex;align-items:center;gap:8px;font-size:0.84rem;font-weight:700;margin:8px 0 8px;cursor:pointer;">
             <input type="checkbox" name="pack_arena_enabled" value="1" checked style="width:auto;" />
-            🎴 Enable Pack Arena &amp; Pokémon Card Vault (uncheck for Chores-Only mode)
+            🎴 Enable Pack Arena &amp; Pokémon Card Vault
+          </label>
+          <label style="display:flex;align-items:center;gap:8px;font-size:0.84rem;font-weight:700;margin:0 0 14px;cursor:pointer;">
+            <input type="checkbox" name="casino_enabled" value="1" checked style="width:auto;" />
+            🎰 Enable Virtual Casino (8 House-Edged Games)
           </label>
           <button type="submit" class="btn btn-primary">🏘️ Create Household</button>
         </form>
@@ -1293,6 +1336,7 @@ async function submitCreateHousehold(e) {
         admin_name: fd.get('admin_name'),
         admin_password: fd.get('admin_password'),
         pack_arena_enabled: fd.get('pack_arena_enabled') === '1',
+        casino_enabled: fd.get('casino_enabled') === '1',
       }),
     });
     const hh = res.household;

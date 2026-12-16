@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { handleApi } = require('./src/routes');
+const { buildSecurityHeaders } = require('./src/auth');
 const { db, DB_PATH, listHouseholds, runWithHousehold } = require('./src/db');
 const { checkDueSoonAlerts } = require('./src/webhooks');
 
@@ -24,12 +25,17 @@ const MIME_TYPES = {
 };
 
 function serveStatic(req, res, pathname) {
+  const secHeaders = buildSecurityHeaders(req);
+  if (pathname.includes('\0')) {
+    res.writeHead(400, secHeaders);
+    return res.end('Bad Request');
+  }
   let relPath = pathname === '/' ? '/index.html' : pathname;
   relPath = path.normalize(relPath).replace(/^(\.\.[/\\])+/, '');
-  const fullPath = path.join(PUBLIC_DIR, relPath);
+  const fullPath = path.resolve(PUBLIC_DIR, `.${relPath.startsWith('/') ? '' : '/'}${relPath}`);
 
-  if (!fullPath.startsWith(PUBLIC_DIR)) {
-    res.writeHead(403);
+  if (fullPath !== PUBLIC_DIR && !fullPath.startsWith(PUBLIC_DIR + path.sep)) {
+    res.writeHead(403, secHeaders);
     return res.end('Forbidden');
   }
 
@@ -39,19 +45,20 @@ function serveStatic(req, res, pathname) {
       if (err.code === 'ENOENT' && !pathname.startsWith('/api/')) {
         fs.readFile(path.join(PUBLIC_DIR, 'index.html'), (err2, html) => {
           if (err2) {
-            res.writeHead(500);
+            res.writeHead(500, secHeaders);
             return res.end('index.html missing');
           }
-          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+          res.writeHead(200, { ...secHeaders, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
           res.end(html);
         });
         return;
       }
-      res.writeHead(404);
+      res.writeHead(404, secHeaders);
       return res.end('Not found');
     }
     const ext = path.extname(fullPath).toLowerCase();
     res.writeHead(200, {
+      ...secHeaders,
       'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
       'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=300',
     });
@@ -60,7 +67,13 @@ function serveStatic(req, res, pathname) {
 }
 
 const server = http.createServer((req, res) => {
-  const urlObj = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  let urlObj;
+  try {
+    urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+  } catch {
+    res.writeHead(400, buildSecurityHeaders(req));
+    return res.end('Bad Request');
+  }
 
   if (urlObj.pathname.startsWith('/api/')) {
     return handleApi(req, res, urlObj);

@@ -11,26 +11,40 @@ const TOKEN_TTL_SECONDS = 60 * 60 * 24 * 30; // 30 days
 const COOKIE_NAME = 'hq_session';
 const HOUSEHOLD_COOKIE_NAME = 'hq_household';
 
-// Simple in-memory login failure limiter (matches TidyQuest's brute-force guard)
+// Simple in-memory rate limiter (bounded to prevent memory exhaustion under spoofed floods)
 const failedLogins = new Map(); // key -> { count, resetAt }
 const MAX_FAILS = 12;
 const FAIL_WINDOW_MS = 15 * 60 * 1000;
+const MAX_RATE_KEYS = 10000;
 
-function checkRateLimit(key) {
+function pruneRateMap(now) {
+  if (failedLogins.size < MAX_RATE_KEYS) return;
+  for (const [k, v] of failedLogins) {
+    if (v.resetAt <= now) failedLogins.delete(k);
+  }
+  while (failedLogins.size >= MAX_RATE_KEYS) {
+    const oldest = failedLogins.keys().next().value;
+    if (oldest === undefined) break;
+    failedLogins.delete(oldest);
+  }
+}
+
+function checkRateLimit(key, maxAttempts = MAX_FAILS) {
   const now = Date.now();
   const entry = failedLogins.get(key);
   if (!entry || entry.resetAt <= now) {
     failedLogins.delete(key);
     return true;
   }
-  return entry.count < MAX_FAILS;
+  return entry.count < maxAttempts;
 }
 
-function recordLoginFailure(key) {
+function recordLoginFailure(key, windowMs = FAIL_WINDOW_MS) {
   const now = Date.now();
+  pruneRateMap(now);
   const entry = failedLogins.get(key);
   if (!entry || entry.resetAt <= now) {
-    failedLogins.set(key, { count: 1, resetAt: now + FAIL_WINDOW_MS });
+    failedLogins.set(key, { count: 1, resetAt: now + windowMs });
   } else {
     entry.count++;
   }
@@ -38,6 +52,28 @@ function recordLoginFailure(key) {
 
 function clearLoginFailures(key) {
   failedLogins.delete(key);
+}
+
+function isSecureRequest(req) {
+  if (!req) return false;
+  if (req.socket && req.socket.encrypted) return true;
+  const fwdProto = String(req.headers?.['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+  return fwdProto === 'https';
+}
+
+function buildSecurityHeaders(req) {
+  const headers = {
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'same-origin',
+    'Permissions-Policy': 'camera=(self), microphone=(), geolocation=()',
+  };
+  if (process.env.ALLOW_IFRAME !== '1') {
+    headers['X-Frame-Options'] = 'SAMEORIGIN';
+  }
+  if (isSecureRequest(req)) {
+    headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains';
+  }
+  return headers;
 }
 
 function hashPassword(password) {
@@ -135,16 +171,19 @@ function extractToken(req) {
   return cookies[COOKIE_NAME] || null;
 }
 
-function buildSessionCookie(token, maxAge = TOKEN_TTL_SECONDS) {
-  return `${COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`;
+function buildSessionCookie(token, maxAge = TOKEN_TTL_SECONDS, req = null) {
+  const sec = isSecureRequest(req) ? '; Secure' : '';
+  return `${COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${sec}`;
 }
 
-function clearSessionCookie() {
-  return `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
+function clearSessionCookie(req = null) {
+  const sec = isSecureRequest(req) ? '; Secure' : '';
+  return `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${sec}`;
 }
 
-function buildHouseholdCookie(slug, maxAge = 60 * 60 * 24 * 365) {
-  return `${HOUSEHOLD_COOKIE_NAME}=${encodeURIComponent(slug || 'default')}; Path=/; SameSite=Lax; Max-Age=${maxAge}`;
+function buildHouseholdCookie(slug, maxAge = 60 * 60 * 24 * 365, req = null) {
+  const sec = isSecureRequest(req) ? '; Secure' : '';
+  return `${HOUSEHOLD_COOKIE_NAME}=${encodeURIComponent(slug || 'default')}; Path=/; SameSite=Lax; Max-Age=${maxAge}${sec}`;
 }
 
 function extractHouseholdSlugFromReq(req, urlObj = null) {
@@ -183,4 +222,6 @@ module.exports = {
   checkRateLimit,
   recordLoginFailure,
   clearLoginFailures,
+  isSecureRequest,
+  buildSecurityHeaders,
 };

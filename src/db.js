@@ -809,6 +809,29 @@ function initSchema() {
       user_agent TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
+
+    CREATE TABLE IF NOT EXISTS casino_sessions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      game TEXT NOT NULL,
+      stake_pence INTEGER NOT NULL,
+      state_json TEXT NOT NULL DEFAULT '{}',
+      status TEXT NOT NULL DEFAULT 'active',
+      payout_pence INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS casino_history (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      game TEXT NOT NULL,
+      stake_pence INTEGER NOT NULL,
+      payout_pence INTEGER NOT NULL DEFAULT 0,
+      multiplier REAL NOT NULL DEFAULT 0,
+      summary TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
   `);
 
   // Automatically enable streak & goal protection on existing Day Off / No-Chore passes
@@ -846,6 +869,8 @@ function initSchema() {
     CREATE INDEX IF NOT EXISTS idx_submissions_status ON chore_submissions(status, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_cheers_activity ON activity_cheers(activity_id);
     CREATE INDEX IF NOT EXISTS idx_push_user ON push_subscriptions(user_id);
+    CREATE INDEX IF NOT EXISTS idx_casino_sess_user ON casino_sessions(user_id, game, status);
+    CREATE INDEX IF NOT EXISTS idx_casino_hist_user ON casino_history(user_id, created_at DESC);
   `);
 }
 
@@ -1138,8 +1163,12 @@ function seedDefaults() {
     WHERE catalog_id IS NOT NULL AND catalog_id != ''
     GROUP BY user_id, catalog_id;
   `);
-  db.prepare(`INSERT OR IGNORE INTO settings (key, value) VALUES ('registration_enabled', '1')`).run();
+  db.prepare(`INSERT OR IGNORE INTO settings (key, value) VALUES ('registration_enabled', '0')`).run();
   db.prepare(`INSERT OR IGNORE INTO settings (key, value) VALUES ('pack_arena_enabled', '1')`).run();
+  db.prepare(`INSERT OR IGNORE INTO settings (key, value) VALUES ('casino_enabled', '1')`).run();
+  db.prepare(`INSERT OR IGNORE INTO settings (key, value) VALUES ('casino_edge_mode', 'casino')`).run();
+  db.prepare(`INSERT OR IGNORE INTO settings (key, value) VALUES ('casino_max_bet_pence', '500')`).run();
+  db.prepare(`INSERT OR IGNORE INTO settings (key, value) VALUES ('casino_daily_limit_pence', '2500')`).run();
   db.prepare(`INSERT OR IGNORE INTO settings (key, value) VALUES ('strict_mode_children', '0')`).run();
   db.prepare(`INSERT OR IGNORE INTO settings (key, value) VALUES ('mascot_species', 'pikachu')`).run();
   db.prepare(`INSERT OR IGNORE INTO settings (key, value) VALUES ('mascot_name', 'Sparky')`).run();
@@ -1240,7 +1269,7 @@ function copyCardCatalogFromDefault(targetSlug) {
   }
 }
 
-function createHousehold({ name, slug, icon = '🏡', adminUsername = 'admin', adminName = 'Admin', adminPassword = 'housequest', packArenaEnabled = true } = {}) {
+function createHousehold({ name, slug, icon = '🏡', adminUsername = 'admin', adminName = 'Admin', adminPassword = 'housequest', packArenaEnabled = true, casinoEnabled = true } = {}) {
   const cleanName = String(name || '').trim().slice(0, 48);
   if (!cleanName) throw new Error('Household name is required');
   const cleanSlug = normalizeHouseholdSlug(slug || cleanName);
@@ -1271,6 +1300,7 @@ function createHousehold({ name, slug, icon = '🏡', adminUsername = 'admin', a
   const hDb = openTenantDb(cleanSlug);
   hDb.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('household_name', ?)`).run(cleanName);
   hDb.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('pack_arena_enabled', ?)`).run(packArenaEnabled ? '1' : '0');
+  hDb.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('casino_enabled', ?)`).run(casinoEnabled ? '1' : '0');
   const firstAdmin = hDb.prepare(`SELECT id FROM users WHERE role = 'admin' ORDER BY id ASC LIMIT 1`).get();
   if (firstAdmin) {
     hDb.prepare(`
@@ -1293,6 +1323,7 @@ function createHousehold({ name, slug, icon = '🏡', adminUsername = 'admin', a
     is_default: false,
     admin_username: cleanAdminUser,
     pack_arena_enabled: Boolean(packArenaEnabled),
+    casino_enabled: Boolean(casinoEnabled),
     copied_cards: copiedCards,
   };
 }

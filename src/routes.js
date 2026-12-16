@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 
 const { getWebhookConfig, dispatchWebhookEvent } = require('./webhooks');
 const { recordPulldexEntry, handleExtrasApi } = require('./extrasRoutes');
+const { getCasinoConfig, handleCasinoApi } = require('./casinoRoutes');
 const { getLocalVersionInfo, checkLatestVersion, getCachedUpdateSummary } = require('./version');
 const {
   getMascotState,
@@ -39,6 +40,7 @@ const {
   checkRateLimit,
   recordLoginFailure,
   clearLoginFailures,
+  buildSecurityHeaders,
 } = require('./auth');
 const {
   BAND_ORDER,
@@ -86,6 +88,7 @@ const {
 function json(res, status, data, extraHeaders = {}) {
   const body = JSON.stringify(data);
   res.writeHead(status, {
+    ...(res._hqSecHeaders || {}),
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
     ...extraHeaders,
@@ -100,7 +103,9 @@ async function readJsonBody(req, maxBytes = 1e6) {
     req.on('data', chunk => {
       total += chunk.length;
       if (total > maxBytes) {
-        reject(new Error(`Payload too large (max ${Math.round(maxBytes / 1e6)}MB)`));
+        const err = new Error(`Payload too large (max ${Math.round(maxBytes / 1e6)}MB)`);
+        err.statusCode = 413;
+        reject(err);
         req.destroy();
         return;
       }
@@ -112,7 +117,9 @@ async function readJsonBody(req, maxBytes = 1e6) {
       try {
         resolve(JSON.parse(raw));
       } catch {
-        reject(new Error('Invalid JSON payload'));
+        const err = new Error('Invalid JSON payload');
+        err.statusCode = 400;
+        reject(err);
       }
     });
     req.on('error', reject);
@@ -519,9 +526,14 @@ function getBootstrapData(authUser) {
     household_icon: curHhMeta.icon || '⚡',
     household_name: getSetting('household_name', curHhMeta.name || 'HouseQuest HQ'),
     pack_arena_enabled: getSetting('pack_arena_enabled', '1') !== '0',
+    casino_enabled: getSetting('casino_enabled', '1') !== '0',
+    casino_config: getCasinoConfig(db),
     is_server_admin: isServerAdmin,
     households: listHouseholds({ includeStats: isServerAdmin }),
-    registration_enabled: getSetting('registration_enabled', '1') !== '0',
+    registration_enabled: getSetting('registration_enabled', '0') !== '0',
+    default_password_count: authUser.role === 'admin'
+      ? rawUsers.filter(u => Number(u.must_change_password) === 1).length
+      : 0,
     last_full_card_sync: getSetting('last_full_card_sync', ''),
     ha_api_key: authUser.role === 'admin' ? getSetting('ha_api_key', '') : '',
     webhook_config: authUser.role === 'admin' ? getWebhookConfig(db) : null,
@@ -1193,6 +1205,7 @@ function resolveRequestHouseholdSlug(req, urlObj) {
 }
 
 async function handleApi(req, res, urlObj) {
+  res._hqSecHeaders = buildSecurityHeaders(req);
   const resolvedSlug = resolveRequestHouseholdSlug(req, urlObj);
   return runWithHousehold(resolvedSlug, () => handleApiInTenant(req, res, urlObj, resolvedSlug));
 }
@@ -1206,7 +1219,8 @@ async function handleApiInTenant(req, res, urlObj, currentSlug) {
     // APP VERSION, LIVE UPDATE CHECKER & CHANGELOG
     // ========================================================================
     if (method === 'GET' && pathname === '/api/version') {
-      const force = urlObj.searchParams.get('force') === '1' || urlObj.searchParams.get('force') === 'true';
+      const wantForce = urlObj.searchParams.get('force') === '1' || urlObj.searchParams.get('force') === 'true';
+      const force = wantForce && Boolean(getAuthenticatedUser(db, req, currentSlug));
       const local = getLocalVersionInfo();
       const updateCheck = await checkLatestVersion({ force });
       return json(res, 200, {
@@ -1239,7 +1253,7 @@ async function handleApiInTenant(req, res, urlObj, currentSlug) {
         res,
         200,
         { ok: true, household: hh },
-        { 'Set-Cookie': [buildHouseholdCookie(hh.slug), clearSessionCookie()] }
+        { 'Set-Cookie': [buildHouseholdCookie(hh.slug, undefined, req), clearSessionCookie(req)] }
       );
     }
 
@@ -1253,15 +1267,16 @@ async function handleApiInTenant(req, res, urlObj, currentSlug) {
       const hasDefaultPasswords = users.some(u => u.must_change_password === 1);
       const curMeta = getHouseholdBySlug(currentSlug) || { slug: 'default', name: getSetting('household_name', 'HouseQuest HQ'), icon: '⚡' };
       const extraHeaders = urlObj.searchParams.get('h')
-        ? { 'Set-Cookie': buildHouseholdCookie(currentSlug) }
+        ? { 'Set-Cookie': buildHouseholdCookie(currentSlug, undefined, req) }
         : {};
       return json(res, 200, {
         household_slug: currentSlug,
         household_icon: curMeta.icon || '⚡',
         household_name: getSetting('household_name', curMeta.name || 'HouseQuest HQ'),
         pack_arena_enabled: getSetting('pack_arena_enabled', '1') !== '0',
+        casino_enabled: getSetting('casino_enabled', '1') !== '0',
         households: listHouseholds(),
-        registration_enabled: getSetting('registration_enabled', '1') !== '0',
+        registration_enabled: getSetting('registration_enabled', '0') !== '0',
         has_users: users.length > 0,
         has_default_passwords: hasDefaultPasswords,
         users: users.map(({ must_change_password: _m, ...u }) => u),
@@ -1298,11 +1313,17 @@ async function handleApiInTenant(req, res, urlObj, currentSlug) {
         res,
         200,
         { token, household_slug: currentSlug, user: enrichUser(user) },
-        { 'Set-Cookie': [buildSessionCookie(token), buildHouseholdCookie(currentSlug)] }
+        { 'Set-Cookie': [buildSessionCookie(token, undefined, req), buildHouseholdCookie(currentSlug, undefined, req)] }
       );
     }
 
     if (method === 'POST' && pathname === '/api/auth/register') {
+      const regIpKey = `reg:${clientIp(req)}`;
+      if (!checkRateLimit(regIpKey, 5)) {
+        return json(res, 429, { error: 'Too many account registration attempts. Please wait 15 minutes.' });
+      }
+      recordLoginFailure(regIpKey);
+
       const body = await readJsonBody(req);
       const username = String(body.username || '').trim().toLowerCase().replace(/[^a-z0-9._-]/g, '');
       const password = String(body.password || '');
@@ -1318,7 +1339,7 @@ async function handleApiInTenant(req, res, urlObj, currentSlug) {
       }
 
       const userCount = db.prepare('SELECT COUNT(*) AS cnt FROM users').get().cnt;
-      if (userCount > 0 && getSetting('registration_enabled', '1') === '0') {
+      if (userCount > 0 && getSetting('registration_enabled', '0') === '0') {
         return json(res, 403, { error: 'Registration is currently disabled by the household admin.' });
       }
 
@@ -1340,12 +1361,12 @@ async function handleApiInTenant(req, res, urlObj, currentSlug) {
         res,
         201,
         { token, household_slug: currentSlug, user: enrichUser(created) },
-        { 'Set-Cookie': [buildSessionCookie(token), buildHouseholdCookie(currentSlug)] }
+        { 'Set-Cookie': [buildSessionCookie(token, undefined, req), buildHouseholdCookie(currentSlug, undefined, req)] }
       );
     }
 
     if (method === 'POST' && pathname === '/api/auth/logout') {
-      return json(res, 200, { ok: true }, { 'Set-Cookie': clearSessionCookie() });
+      return json(res, 200, { ok: true }, { 'Set-Cookie': clearSessionCookie(req) });
     }
 
     // ========================================================================
@@ -1354,9 +1375,15 @@ async function handleApiInTenant(req, res, urlObj, currentSlug) {
     // any selected household member without logging in or switching accounts.
     // ========================================================================
     if (pathname.startsWith('/api/ha/')) {
+      const haIpKey = `ha:${clientIp(req)}`;
+      if (!checkRateLimit(haIpKey, 15)) {
+        return json(res, 429, { error: 'Too many invalid Home Assistant API key attempts. Please wait a few minutes.' });
+      }
       if (!verifyHaApiKey(req)) {
+        recordLoginFailure(haIpKey);
         return json(res, 401, { error: 'Invalid or missing HouseQuest Home Assistant API key' });
       }
+      clearLoginFailures(haIpKey);
 
       if (method === 'GET' && pathname === '/api/ha/state') {
         return json(res, 200, buildHaStatePayload());
@@ -1496,6 +1523,7 @@ async function handleApiInTenant(req, res, urlObj, currentSlug) {
           adminName: body.admin_name || 'Admin',
           adminPassword: body.admin_password || 'housequest',
           packArenaEnabled: body.pack_arena_enabled !== false,
+          casinoEnabled: body.casino_enabled !== false,
         });
         return json(res, 201, { ok: true, household: created, households: listHouseholds({ includeStats: true }) });
       } catch (err) {
@@ -1548,7 +1576,7 @@ async function handleApiInTenant(req, res, urlObj, currentSlug) {
         res,
         200,
         { ok: true, token: freshToken, user: enrichUser(updated) },
-        { 'Set-Cookie': [buildSessionCookie(freshToken), buildHouseholdCookie(currentSlug)] }
+        { 'Set-Cookie': [buildSessionCookie(freshToken, undefined, req), buildHouseholdCookie(currentSlug, undefined, req)] }
       );
     }
 
@@ -1560,7 +1588,7 @@ async function handleApiInTenant(req, res, urlObj, currentSlug) {
         res,
         200,
         { ok: true, token: freshToken },
-        { 'Set-Cookie': [buildSessionCookie(freshToken), buildHouseholdCookie(currentSlug)] }
+        { 'Set-Cookie': [buildSessionCookie(freshToken, undefined, req), buildHouseholdCookie(currentSlug, undefined, req)] }
       );
     }
 
@@ -1580,6 +1608,12 @@ async function handleApiInTenant(req, res, urlObj, currentSlug) {
       db, authUser, isAdmin, isShared: authUser.role === 'household', json, readJsonBody, logActivity, performChoreCompletion,
     });
     if (featuresHandled !== false) return featuresHandled;
+
+    // === VIRTUAL CASINO MODULE (8 House-Edged Games) ===
+    const casinoHandled = await handleCasinoApi(req, res, urlObj, {
+      db, authUser, isAdmin, isShared: authUser.role === 'household', json, readJsonBody, logActivity,
+    });
+    if (casinoHandled !== false) return casinoHandled;
 
     // === FULL FILTERABLE HOUSEHOLD ACTIVITY LOG ===
     if (method === 'GET' && pathname === '/api/activity') {
@@ -2286,7 +2320,15 @@ async function handleApiInTenant(req, res, urlObj, currentSlug) {
         db.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('pack_arena_enabled', ?)`)
           .run(body.pack_arena_enabled ? '1' : '0');
       }
-      return json(res, 200, { ok: true, pack_arena_enabled: getSetting('pack_arena_enabled', '1') !== '0' });
+      if (typeof body.casino_enabled === 'boolean') {
+        db.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('casino_enabled', ?)`)
+          .run(body.casino_enabled ? '1' : '0');
+      }
+      return json(res, 200, {
+        ok: true,
+        pack_arena_enabled: getSetting('pack_arena_enabled', '1') !== '0',
+        casino_enabled: getSetting('casino_enabled', '1') !== '0',
+      });
     }
 
     // === HOME ASSISTANT API KEY MANAGEMENT (Admin) ===
@@ -3723,8 +3765,11 @@ async function handleApiInTenant(req, res, urlObj, currentSlug) {
 
     return json(res, 404, { error: 'Endpoint not found' });
   } catch (err) {
+    if (err && (err.statusCode === 400 || err.statusCode === 413)) {
+      return json(res, err.statusCode, { error: err.message });
+    }
     console.error('[API Error]', method, pathname, err);
-    return json(res, 500, { error: err.message || 'Internal server error' });
+    return json(res, 500, { error: 'Internal server error' });
   }
 }
 

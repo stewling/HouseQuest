@@ -779,6 +779,18 @@ async function handleFeaturesApi(req, res, urlObj, ctx) {
       ? Number(((pulledValRow.total_market / packSpendRow.total_spend) * 100).toFixed(1))
       : 0;
 
+    // Virtual Casino lifetime stats
+    const casinoRow = db.prepare(`
+      SELECT COUNT(*) AS plays,
+             COALESCE(SUM(stake_pence), 0) AS wagered,
+             COALESCE(SUM(payout_pence), 0) AS won,
+             COALESCE(MAX(payout_pence), 0) AS biggest_win
+      FROM casino_history
+    `).get();
+    const casinoRtp = casinoRow.wagered > 0
+      ? Number(((casinoRow.won / casinoRow.wagered) * 100).toFixed(1))
+      : 0;
+
     return json(res, 200, {
       total_tasks_30d: totalTasks30d,
       per_player: perPlayer,
@@ -791,6 +803,14 @@ async function handleFeaturesApi(req, res, urlObj, ctx) {
         total_value_pence: pulledValRow.total_market || 0,
         rtp_pct: rtpPct,
         top_card: topCard || null,
+      },
+      casino_economy: {
+        plays: casinoRow.plays || 0,
+        wagered_pence: casinoRow.wagered || 0,
+        won_pence: casinoRow.won || 0,
+        net_pnl_pence: (casinoRow.won || 0) - (casinoRow.wagered || 0),
+        biggest_win_pence: casinoRow.biggest_win || 0,
+        rtp_pct: casinoRtp,
       },
     });
   }
