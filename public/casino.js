@@ -16,12 +16,22 @@ const ROULETTE_REDS = new Set([
   '19', '21', '23', '25', '27', '30', '32', '34', '36',
 ]);
 
+const SLOT_SYMBOLS = ['7️⃣', '👑', '💎', '🔔', '🧹', '🍒', '🍋'];
+
 const casinoState = {
   game: 'blackjack', // blackjack | roulette | slots | mines | plinko | hilo | scratch
   stakePence: 50,
   data: null,
   busy: false,
-  slots: { reels: ['7️⃣', '💎', '👑'], lastMsg: '', lastWin: false, spinning: false },
+  slots: {
+    reels: ['7️⃣', '💎', '👑'],
+    lastMsg: '',
+    lastWin: false,
+    spinning: false,
+    armPulled: false,
+    rafId: null,
+    winFlash: false,
+  },
   roulette: {
     betType: 'red',
     betNumber: 7,
@@ -62,6 +72,11 @@ function stopCasinoAnimations() {
     cancelAnimationFrame(casinoState.plinko.rafId);
     casinoState.plinko.rafId = null;
     casinoState.plinko.animating = false;
+  }
+  if (casinoState.slots.rafId) {
+    cancelAnimationFrame(casinoState.slots.rafId);
+    casinoState.slots.rafId = null;
+    casinoState.slots.spinning = false;
   }
 }
 
@@ -108,6 +123,22 @@ function playCasinoBeep(kind = 'click', pitchStep = 0) {
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.03);
       osc.start(now);
       osc.stop(now + 0.035);
+    } else if (kind === 'clunk') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(175 + pitchStep * 32, now);
+      osc.frequency.exponentialRampToValueAtTime(88, now + 0.08);
+      gain.gain.setValueAtTime(0.12, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+      osc.start(now);
+      osc.stop(now + 0.095);
+    } else if (kind === 'lever') {
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(290, now);
+      osc.frequency.exponentialRampToValueAtTime(140, now + 0.14);
+      gain.gain.setValueAtTime(0.06, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+      osc.start(now);
+      osc.stop(now + 0.16);
     } else if (kind === 'scratch') {
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(660, now);
@@ -243,6 +274,9 @@ function renderCasinoView() {
 
   if (g === 'scratch' && casinoState.scratch.activeCard && !casinoState.scratch.revealedMask.every(Boolean)) {
     requestAnimationFrame(() => initScratchCanvas());
+  }
+  if (g === 'slots') {
+    requestAnimationFrame(() => bindSlotLeverDrag());
   }
 
   return `
@@ -707,62 +741,276 @@ async function spinRoulette() {
 }
 
 // ============================================================================
-// 3. 3-REEL SLOT MACHINE
+// 3. CLASSIC 3-REEL SLOT MACHINE (PULLING LEVER ARM + ROLLING DRUM REELS)
 // ============================================================================
+function getSlotNeighborSymbol(sym, offset) {
+  const idx = SLOT_SYMBOLS.indexOf(sym);
+  const base = idx >= 0 ? idx : 0;
+  return SLOT_SYMBOLS[(base + offset + SLOT_SYMBOLS.length) % SLOT_SYMBOLS.length];
+}
+
 function renderCasinoSlots() {
   const s = casinoState.slots;
+  const bulbsTop = Array.from({ length: 11 }, (_, i) => `<span class="slot-bulb" style="--bi:${i};"></span>`).join('');
   return `
     <div class="card casino-table-card">
       <div style="margin-bottom:10px;">
         <h2 style="font-size:1.15rem;font-weight:800;margin:0;">🎰 HouseQuest 777 Slots</h2>
-        <div class="muted-xs">7️⃣7️⃣7️⃣ = 25× • 👑👑👑 = 10× • 💎💎💎 = 5× • 🔔🔔🔔 = 3× • 🧹🧹🧹 = 2× • 🍒/🍋 = 1.4× • Hi-Pair = 0.6×</div>
+        <div class="muted-xs">Pull the lever arm (click or drag down) or press SPIN!</div>
       </div>
 
       ${renderStakeBarHtml(s.spinning)}
 
       <div class="casino-felt" style="text-align:center;">
-        <div class="slot-machine-frame">
-          ${s.reels.map(sym => `<div class="slot-reel ${s.spinning ? 'is-spinning' : ''}">${s.spinning ? '🌀' : sym}</div>`).join('')}
+        <div class="slot-machine-stage ${s.spinning ? 'is-spinning' : ''} ${s.winFlash && !s.spinning ? 'is-winning' : ''}">
+          <!-- Classic Arcade Cabinet -->
+          <div class="slot-cabinet">
+            <!-- Marquee Crown with Chase Bulbs -->
+            <div class="slot-marquee">
+              <div class="slot-bulb-row">${bulbsTop}</div>
+              <div class="slot-marquee-title">★ 777 JACKPOT ★</div>
+            </div>
+
+            <!-- Recessed Chrome Glass Drum Window -->
+            <div class="slot-window-bezel">
+              <div class="slot-payline-arrow left">▶</div>
+              <div class="slot-payline-arrow right">◀</div>
+              <div class="slot-payline-bar"></div>
+              <div class="slot-window-grid">
+                ${[0, 1, 2].map(col => {
+                  const cur = s.reels[col] || '7️⃣';
+                  const prev = getSlotNeighborSymbol(cur, -1);
+                  const next = getSlotNeighborSymbol(cur, 1);
+                  return `
+                    <div class="slot-reel-col" id="slot-col-${col}">
+                      <div class="slot-reel-strip" id="slot-strip-${col}" style="transform:translateY(-42px);">
+                        <div class="slot-sym">${prev}</div>
+                        <div class="slot-sym">${cur}</div>
+                        <div class="slot-sym">${next}</div>
+                      </div>
+                      <div class="slot-drum-shade"></div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+
+            <!-- Mini Built-In Paytable Strip -->
+            <div class="slot-paytable-strip">
+              <span>7️⃣×3 <b>25×</b></span>
+              <span>👑×3 <b>10×</b></span>
+              <span>💎×3 <b>5×</b></span>
+              <span>🔔×3 <b>3×</b></span>
+              <span>🧹×3 <b>2×</b></span>
+              <span>🍒/🍋 <b>1.4×</b></span>
+              <span>Hi-Pair <b>0.6×</b></span>
+            </div>
+
+            <!-- Chrome Coin Tray -->
+            <div class="slot-coin-tray">
+              <div class="slot-coin-slot"></div>
+            </div>
+          </div>
+
+          <!-- Mechanical Pulling Arm (Click OR Drag Down!) -->
+          <div id="slot-arm-assembly" class="slot-arm-assembly ${s.armPulled ? 'is-pulled' : ''}" title="Click or pull down to spin!">
+            <div class="slot-arm-mount"></div>
+            <div class="slot-arm-pivot" id="slot-arm-pivot">
+              <div class="slot-arm-shaft"></div>
+              <button type="button" id="slot-arm-knob" class="slot-arm-knob" aria-label="Pull slot machine arm" ${s.spinning ? 'disabled' : ''}>
+                <span class="slot-arm-shine"></span>
+              </button>
+            </div>
+            <div class="slot-arm-hint">${s.spinning ? 'ROLLING' : 'PULL'}</div>
+          </div>
         </div>
-        ${s.lastMsg ? `<div class="casino-result-banner ${s.lastWin ? 'is-win' : 'is-lose'}" style="margin-top:12px;">${esc(s.lastMsg)}</div>` : ''}
+
+        ${s.lastMsg && !s.spinning ? `<div class="casino-result-banner ${s.lastWin ? 'is-win' : 'is-lose'}" style="margin-top:14px;">${esc(s.lastMsg)}</div>` : ''}
       </div>
 
       <div style="text-align:center;margin-top:14px;">
-        <button class="btn btn-gold" style="min-width:200px;font-size:1rem;" onclick="spinSlots()" ${s.spinning ? 'disabled' : ''}>
-          ${s.spinning ? '🎰 Spinning…' : `🎰 SPIN (${gbp(casinoState.stakePence)})`}
+        <button class="btn btn-gold" style="min-width:210px;font-size:1rem;" onclick="pullSlotArmAndSpin()" ${s.spinning ? 'disabled' : ''}>
+          ${s.spinning ? '🎰 Reels Rolling…' : `🎰 PULL LEVER (${gbp(casinoState.stakePence)})`}
         </button>
       </div>
     </div>
   `;
 }
 
-async function spinSlots() {
+function bindSlotLeverDrag() {
+  const knob = document.getElementById('slot-arm-knob');
+  const pivot = document.getElementById('slot-arm-pivot');
+  const asm = document.getElementById('slot-arm-assembly');
+  if (!knob || !pivot || !asm || knob.dataset.dragBound === '1') return;
+  knob.dataset.dragBound = '1';
+
+  let dragging = false;
+  let startY = 0;
+  let maxPull = 0;
+
+  knob.addEventListener('pointerdown', (ev) => {
+    if (casinoState.slots.spinning) return;
+    ev.preventDefault();
+    dragging = true;
+    startY = ev.clientY;
+    maxPull = 0;
+    try { knob.setPointerCapture(ev.pointerId); } catch {}
+    pivot.style.transition = 'none';
+  });
+
+  knob.addEventListener('pointermove', (ev) => {
+    if (!dragging) return;
+    const dy = Math.max(0, Math.min(82, ev.clientY - startY));
+    maxPull = Math.max(maxPull, dy);
+    const pct = dy / 82;
+    pivot.style.setProperty('--pull-deg', `${(pct * 112).toFixed(1)}deg`);
+    pivot.style.setProperty('--knob-scale', `${(1 + Math.sin(pct * Math.PI) * 0.16).toFixed(3)}`);
+  });
+
+  const release = () => {
+    if (!dragging) return;
+    dragging = false;
+    pivot.style.transition = '';
+    pivot.style.removeProperty('--pull-deg');
+    pivot.style.removeProperty('--knob-scale');
+    // Trigger spin on either a downward drag OR a quick tap/click on the red ball!
+    if (maxPull >= 16 || maxPull < 6) {
+      pullSlotArmAndSpin(maxPull >= 16);
+    }
+  };
+
+  knob.addEventListener('pointerup', release);
+  knob.addEventListener('pointercancel', release);
+}
+
+function pullSlotArmAndSpin(alreadyDragged = false) {
   if (casinoState.slots.spinning) return;
-  casinoState.slots.spinning = true;
-  playCasinoBeep('click');
-  renderCurrentTab();
-  try {
-    const [res] = await Promise.all([
-      api('/api/casino/slots/spin', {
-        method: 'POST',
-        body: JSON.stringify({ stake_pence: casinoState.stakePence }),
-      }),
-      new Promise(r => setTimeout(r, 550)),
-    ]);
-    casinoState.slots.reels = res.reels;
-    casinoState.slots.lastWin = res.payout_pence >= res.stake_pence;
-    casinoState.slots.lastMsg = res.payout_pence > 0
-      ? `${res.label} — Won ${gbp(res.payout_pence)} (${res.mult}×)!`
-      : `No match (-${gbp(res.stake_pence)})`;
-    syncCoinsFromCasino(res);
-    playCasinoBeep(res.payout_pence >= res.stake_pence ? 'win' : 'lose');
-    await fetchCasinoState();
-  } catch (err) {
-    toast(err.message, 'error');
-  } finally {
-    casinoState.slots.spinning = false;
-    renderCurrentTab();
+  const asm = document.getElementById('slot-arm-assembly');
+  playCasinoBeep('lever');
+  if (!alreadyDragged && asm) {
+    asm.classList.add('is-pulled');
+    setTimeout(() => asm.classList.remove('is-pulled'), 360);
   }
+  spinSlots();
+}
+
+async function spinSlots() {
+  const s = casinoState.slots;
+  if (s.spinning) return;
+  s.spinning = true;
+  s.winFlash = false;
+  s.lastMsg = '';
+
+  const prevReels = [...s.reels];
+  // Disable buttons cleanly without re-creating DOM mid-pull
+  const stage = document.querySelector('.slot-machine-stage');
+  if (stage) {
+    stage.classList.add('is-spinning');
+    stage.classList.remove('is-winning');
+  }
+  const spinBtns = document.querySelectorAll('.casino-table-card button');
+  spinBtns.forEach(b => { b.disabled = true; });
+
+  let res;
+  try {
+    res = await api('/api/casino/slots/spin', {
+      method: 'POST',
+      body: JSON.stringify({ stake_pence: casinoState.stakePence }),
+    });
+  } catch (err) {
+    s.spinning = false;
+    toast(err.message, 'error');
+    renderCurrentTab();
+    return;
+  }
+
+  // Build tall vertical drum strips for each of the 3 reels ending on [prev, target, next]
+  const CELL_H = 68;
+  const VIEW_CENTER = 60;
+  const suspense = res.reels[0] === res.reels[1];
+  const durations = [1050, 1600, suspense ? 2450 : 2100];
+  const counts = [16, 24, suspense ? 36 : 30];
+
+  const reelConfigs = [0, 1, 2].map(col => {
+    const stripEl = document.getElementById(`slot-strip-${col}`);
+    const colEl = document.getElementById(`slot-col-${col}`);
+    const oldSym = prevReels[col] || '7️⃣';
+    const targetSym = res.reels[col];
+    const items = [getSlotNeighborSymbol(oldSym, -1), oldSym];
+    for (let i = 0; i < counts[col]; i++) {
+      items.push(SLOT_SYMBOLS[(col * 3 + i + Math.floor(Math.random() * SLOT_SYMBOLS.length)) % SLOT_SYMBOLS.length]);
+    }
+    items.push(getSlotNeighborSymbol(targetSym, -1));
+    items.push(targetSym);
+    items.push(getSlotNeighborSymbol(targetSym, 1));
+
+    if (stripEl) {
+      stripEl.innerHTML = items.map(sym => `<div class="slot-sym">${sym}</div>`).join('');
+      stripEl.style.transform = `translateY(${VIEW_CENTER - (1 * CELL_H + CELL_H / 2)}px)`;
+    }
+    const startY = VIEW_CENTER - (1 * CELL_H + CELL_H / 2); // -42px
+    const targetIdx = items.length - 2;
+    const endY = VIEW_CENTER - (targetIdx * CELL_H + CELL_H / 2);
+    return { col, stripEl, colEl, startY, endY, duration: durations[col], locked: false };
+  });
+
+  const t0 = performance.now();
+  let lastTickAt = 0;
+
+  // Smooth quintic deceleration with tiny mechanical overshoot settle at the end
+  const easeReel = (u) => {
+    if (u >= 1) return 1;
+    const c1 = 0.85;
+    const c3 = c1 + 1;
+    return 1 + c3 * Math.pow(u - 1, 3) + c1 * Math.pow(u - 1, 2);
+  };
+
+  const animate = (now) => {
+    const elapsed = Math.max(0, now - t0);
+    let allDone = true;
+
+    if (now - lastTickAt > 78 && elapsed < durations[2] - 120) {
+      lastTickAt = now;
+      playCasinoBeep('tick', Math.floor(elapsed / 80));
+    }
+
+    for (const rc of reelConfigs) {
+      const u = Math.max(0, Math.min(1, elapsed / rc.duration));
+      const eased = easeReel(u);
+      const y = rc.startY + (rc.endY - rc.startY) * eased;
+      if (rc.stripEl) {
+        rc.stripEl.style.transform = `translateY(${y.toFixed(1)}px)`;
+      }
+      if (u < 1) {
+        allDone = false;
+      } else if (!rc.locked) {
+        rc.locked = true;
+        playCasinoBeep('clunk', rc.col);
+        if (rc.colEl) {
+          rc.colEl.classList.add('is-locked');
+          setTimeout(() => rc.colEl && rc.colEl.classList.remove('is-locked'), 280);
+        }
+      }
+    }
+
+    if (!allDone) {
+      s.rafId = requestAnimationFrame(animate);
+    } else {
+      s.rafId = null;
+      s.spinning = false;
+      s.reels = res.reels;
+      s.lastWin = res.payout_pence >= res.stake_pence;
+      s.winFlash = res.payout_pence > 0;
+      s.lastMsg = res.payout_pence > 0
+        ? `${res.label} — Won ${gbp(res.payout_pence)} (${res.mult}×)!`
+        : `No match (-${gbp(res.stake_pence)})`;
+      syncCoinsFromCasino(res);
+      playCasinoBeep(res.payout_pence >= res.stake_pence ? 'win' : 'lose');
+      fetchCasinoState().then(() => renderCurrentTab());
+    }
+  };
+
+  s.rafId = requestAnimationFrame(animate);
 }
 
 // ============================================================================

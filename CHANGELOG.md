@@ -8,7 +8,7 @@ All notable changes to **HouseQuest** are documented in this file.
 - **7 Server-Side Casino Games**:
   - **🃏 Blackjack (21)**: Hit, Stand, Double Down, Dealer hits soft 17, 6:5 Blackjack.
   - **🎡 Roulette**: Large animated Double-Zero (`0`/`00`) wheel with spinning ring & orbiting/dropping ivory ball (Red/Black, Odd/Even, 1–18/19–36, Dozens, and Straight `#0–36`).
-  - **🎰 HouseQuest 777 Slots**: 3-reel animated slot machine with classic multiplier payouts.
+  - **🎰 HouseQuest 777 Slots**: Classic one-armed bandit cabinet with chase marquee bulbs, click/drag pulling lever arm, and 3 vertically rolling drum reels.
   - **💣 Mines (5×5 Grid)**: Pick `3`, `5`, `10`, or `15` bombs, uncover gems for rising multipliers, and Cash Out anytime.
   - **📍 Plinko Pyramid**: `8` or `12` rows with `Low / Medium / High` risk, live animated bouncing ball drop & glowing peg impacts.
   - **🃏 Hi-Lo Streak**: Guess Higher or Lower on consecutive cards and Cash Out anytime.

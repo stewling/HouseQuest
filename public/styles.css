@@ -6345,38 +6345,321 @@ body.kid-mode .q-task-desc {
   gap: 8px;
 }
 
-/* 3-Reel Slot Machine */
-.slot-machine-frame {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 12px;
-  max-width: 340px;
-  margin: 6px auto;
-  padding: 14px;
-  border-radius: 16px;
-  background: linear-gradient(180deg, rgba(15, 23, 42, 0.9), rgba(30, 41, 59, 0.95));
-  border: 3px solid #f59e0b;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+/* Classic One-Armed Bandit Slot Machine (Cabinet + Lever Arm + Rolling Drums) */
+.slot-machine-stage {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  margin: 6px auto 2px;
+  position: relative;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
-.slot-reel {
-  height: 92px;
+.slot-cabinet {
+  width: 332px;
+  max-width: calc(100vw - 98px);
+  border-radius: 22px 22px 16px 16px;
+  padding: 12px 14px 14px;
+  background:
+    linear-gradient(180deg, #991b1b 0%, #7f1d1d 22%, #1e293b 22.5%, #0f172a 82%, #334155 100%);
+  border: 3px solid #f59e0b;
+  box-shadow:
+    0 16px 36px rgba(0, 0, 0, 0.55),
+    inset 0 2px 6px rgba(254, 240, 138, 0.35),
+    inset 0 -4px 10px rgba(0, 0, 0, 0.45);
+  position: relative;
+  z-index: 2;
+}
+
+.slot-marquee {
+  padding: 4px 6px 8px;
+  margin-bottom: 10px;
   border-radius: 12px;
-  background: linear-gradient(180deg, #e2e8f0 0%, #ffffff 30%, #ffffff 70%, #cbd5e1 100%);
+  background: linear-gradient(180deg, #b91c1c, #7f1d1d);
+  border: 2px solid #facc15;
+  box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.45);
+}
+
+.slot-bulb-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 4px 5px;
+}
+
+.slot-bulb {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #fde047;
+  box-shadow: 0 0 6px #fde047, 0 0 10px rgba(250, 204, 21, 0.65);
+  animation: slotBulbChase 1.6s infinite;
+  animation-delay: calc(var(--bi, 0) * 0.14s);
+}
+
+.slot-machine-stage.is-spinning .slot-bulb {
+  animation-duration: 0.45s;
+}
+
+.slot-machine-stage.is-winning .slot-bulb {
+  animation-duration: 0.28s;
+  background: #4ade80;
+  box-shadow: 0 0 8px #4ade80, 0 0 14px #facc15;
+}
+
+@keyframes slotBulbChase {
+  0%, 100% { opacity: 1; transform: scale(1.08); }
+  50% { opacity: 0.3; transform: scale(0.82); }
+}
+
+.slot-marquee-title {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 0.98rem;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  color: #fef08a;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.7), 0 0 12px rgba(250, 204, 21, 0.55);
+}
+
+.slot-window-bezel {
+  position: relative;
+  padding: 8px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #e2e8f0 0%, #94a3b8 50%, #475569 100%);
+  border: 2px solid #f59e0b;
+  box-shadow: inset 0 3px 8px rgba(0, 0, 0, 0.6);
+}
+
+.slot-payline-arrow {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 0.78rem;
+  color: #ef4444;
+  text-shadow: 0 0 8px rgba(239, 68, 68, 0.9);
+  z-index: 6;
+  pointer-events: none;
+}
+
+.slot-payline-arrow.left { left: -2px; }
+.slot-payline-arrow.right { right: -2px; }
+
+.slot-payline-bar {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 50%;
+  height: 2px;
+  transform: translateY(-50%);
+  background: linear-gradient(90deg, rgba(239, 68, 68, 0.85), rgba(250, 204, 21, 0.45), rgba(239, 68, 68, 0.85));
+  z-index: 5;
+  pointer-events: none;
+}
+
+.slot-machine-stage.is-winning .slot-payline-bar {
+  height: 4px;
+  background: linear-gradient(90deg, #22c55e, #fde047, #22c55e);
+  box-shadow: 0 0 14px #fde047;
+}
+
+.slot-window-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding: 5px;
+  border-radius: 10px;
+  background: #020617;
+}
+
+.slot-reel-col {
+  position: relative;
+  height: 120px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #ffffff;
+  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.25);
+  transition: box-shadow 0.2s ease;
+}
+
+.slot-reel-col.is-locked {
+  box-shadow: 0 0 0 2px #facc15, 0 0 14px rgba(250, 204, 21, 0.65);
+}
+
+.slot-reel-strip {
+  will-change: transform;
+  display: flex;
+  flex-direction: column;
+}
+
+.slot-sym {
+  height: 68px;
+  flex: 0 0 68px;
   display: grid;
   place-items: center;
-  font-size: 2.6rem;
-  box-shadow: inset 0 6px 10px rgba(0, 0, 0, 0.2), inset 0 -6px 10px rgba(0, 0, 0, 0.2);
+  font-size: 2.55rem;
+  line-height: 1;
 }
 
-.slot-reel.is-spinning {
-  animation: casinoSpinPulse 0.25s linear infinite;
+.slot-drum-shade {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    rgba(15, 23, 42, 0.56) 0%,
+    rgba(15, 23, 42, 0.14) 22%,
+    rgba(255, 255, 255, 0.12) 45%,
+    rgba(255, 255, 255, 0) 55%,
+    rgba(15, 23, 42, 0.14) 78%,
+    rgba(15, 23, 42, 0.58) 100%
+  );
+  z-index: 3;
 }
 
-@keyframes casinoSpinPulse {
-  0% { transform: scale(0.95); opacity: 0.85; }
-  50% { transform: scale(1.04); opacity: 1; }
-  100% { transform: scale(0.95); opacity: 0.85; }
+.slot-paytable-strip {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 8px;
+  margin-top: 10px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  background: rgba(2, 6, 23, 0.72);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  font-size: 0.68rem;
+  color: #e2e8f0;
+}
+
+.slot-paytable-strip b {
+  color: #facc15;
+  font-family: 'JetBrains Mono', monospace;
+}
+
+.slot-coin-tray {
+  margin: 10px auto 0;
+  height: 18px;
+  width: 72%;
+  border-radius: 6px 6px 10px 10px;
+  background: linear-gradient(180deg, #0f172a, #334155);
+  border: 2px solid #94a3b8;
+  display: grid;
+  place-items: center;
+  box-shadow: inset 0 4px 6px rgba(0, 0, 0, 0.7);
+}
+
+.slot-coin-slot {
+  width: 55%;
+  height: 4px;
+  border-radius: 999px;
+  background: #020617;
+}
+
+/* Pullable Mechanical Lever Arm */
+.slot-arm-assembly {
+  position: relative;
+  width: 48px;
+  height: 170px;
+  margin-left: -4px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  z-index: 1;
+}
+
+.slot-arm-mount {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 18px;
+  height: 48px;
+  border-radius: 0 10px 10px 0;
+  background: linear-gradient(180deg, #e2e8f0, #64748b 50%, #334155);
+  border: 2px solid #f59e0b;
+  border-left: none;
+  box-shadow: 4px 4px 10px rgba(0, 0, 0, 0.45);
+}
+
+.slot-arm-pivot {
+  position: absolute;
+  left: 11px;
+  bottom: 50%;
+  width: 14px;
+  height: 82px;
+  transform-origin: bottom center;
+  transform: perspective(260px) rotateX(var(--pull-deg, 0deg));
+  transition: transform 0.34s cubic-bezier(0.22, 1.25, 0.36, 1);
+}
+
+.slot-arm-assembly.is-pulled .slot-arm-pivot {
+  transform: perspective(260px) rotateX(118deg);
+}
+
+.slot-arm-shaft {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 9px;
+  height: 72px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #94a3b8, #f8fafc 45%, #475569);
+  box-shadow: 2px 2px 6px rgba(0, 0, 0, 0.4);
+}
+
+.slot-arm-knob {
+  position: absolute;
+  top: -16px;
+  left: 50%;
+  transform: translateX(-50%) scale(var(--knob-scale, 1));
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 2px solid #991b1b;
+  background: radial-gradient(circle at 32% 28%, #fca5a5 0%, #ef4444 35%, #b91c1c 75%, #7f1d1d 100%);
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.5), inset 0 -3px 6px rgba(0, 0, 0, 0.35);
+  cursor: grab;
+  touch-action: none;
+  padding: 0;
+  transition: filter 0.15s ease;
+}
+
+.slot-arm-knob:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+
+.slot-arm-knob:active:not(:disabled) {
+  cursor: grabbing;
+}
+
+.slot-arm-knob:disabled {
+  opacity: 0.72;
+  cursor: default;
+}
+
+.slot-arm-shine {
+  position: absolute;
+  top: 5px;
+  left: 7px;
+  width: 9px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.65);
+  transform: rotate(-28deg);
+}
+
+.slot-arm-hint {
+  position: absolute;
+  left: 2px;
+  bottom: 14px;
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 0.6rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #fde047;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
 }
 
 /* 5x5 Mines Grid */
@@ -6524,9 +6807,19 @@ body.kid-mode .q-task-desc {
     width: 262px;
     height: 262px;
   }
-  .slot-reel {
-    height: 76px;
+  .slot-cabinet {
+    width: 264px;
+    padding: 10px 10px 12px;
+  }
+  .slot-sym {
     font-size: 2.1rem;
+  }
+  .slot-arm-assembly {
+    width: 40px;
+  }
+  .slot-arm-knob {
+    width: 30px;
+    height: 30px;
   }
   .plinko-bucket {
     font-size: 0.58rem;

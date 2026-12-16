@@ -103,7 +103,7 @@ Complete decaying room chores, recurring quests, and breakable Monthly Co-Op Hou
 - **7 Server-Side Casino Games** (all RNG, decks, and bomb maps stay strictly server-side):
   - **🃏 Blackjack (21)** — Hit, Stand, Double Down, dealer hits soft 17, 6:5 Blackjack.
   - **🎡 Roulette** — Large animated Double-Zero (`0`/`00`) wheel with spinning ring & orbiting ivory ball (Red/Black, Odd/Even, Low/High, Dozens, and Straight `#0–36`).
-  - **🎰 777 Slots** — 3-reel animated slot machine with classic multiplier payouts.
+  - **🎰 777 Slots** — Classic one-armed bandit cabinet with chase marquee bulbs, click-or-drag pulling lever arm, and 3 staggered vertically rolling drum reels.
   - **💣 Mines (5×5 Grid)** — Choose `3`, `5`, `10`, or `15` bombs, reveal gems for rising multipliers, and Cash Out anytime.
   - **📍 Plinko Pyramid** — `8` or `12` rows × `Low / Medium / High` risk with live animated bouncing ball drop, peg flashes & trajectory.
   - **🃏 Hi-Lo Card Streak** — Chain Higher/Lower guesses and Cash Out anytime.
@@ -111,6 +111,7 @@ Complete decaying room chores, recurring quests, and breakable Monthly Co-Op Hou
 - **Economy Controls**: Configurable **Casino Difficulty** (`Standard`, `Balanced`, `Tough`), **Max Bet** cap (`£5.00` default), and **Daily Wager Limit** (`£25.00` default) so chores stay front and center. Lifetime Casino stats appear in **Household → 📊 Insights & Analytics**.
 
 ![Casino — Animated 38-Pocket Roulette Wheel & Ball](docs/screenshots/38-virtual-casino.png)
+![Casino — Classic 777 One-Armed Bandit Slot Machine](docs/screenshots/41-classic-slots.png)
 ![Casino — Touch & Mouse Metallic Foil Scratch Cards](docs/screenshots/40-scratch-card.png)
 ![Admin Studio — Independent Pack Arena & Casino Toggles](docs/screenshots/39-admin-modes-casino.png)
 
