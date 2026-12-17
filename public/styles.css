@@ -432,6 +432,13 @@ body {
   border-bottom: 1px solid var(--border);
 }
 
+.topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
 .brand {
   display: flex;
   align-items: center;
@@ -601,7 +608,13 @@ body {
   color: var(--nav-active-text);
 }
 
-.nav-icon { font-size: 1.15rem; }
+.nav-icon {
+  font-size: 1.12rem;
+  width: 22px;
+  text-align: center;
+  flex-shrink: 0;
+  line-height: 1;
+}
 
 .nav-badge {
   margin-left: auto;
@@ -1741,7 +1754,14 @@ body {
     flex: 1 1 auto;
     overflow: hidden;
   }
-  .brand {
+  .topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.brand {
     min-width: 0;
     gap: 7px;
     overflow: hidden;
@@ -8048,24 +8068,25 @@ body.kid-mode .q-task-desc {
 }
 
 .sidebar-collapse-btn {
-  width: 30px;
-  height: 30px;
-  border-radius: 9px;
-  border: 1px solid var(--border-strong);
-  background: var(--bg-card);
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-inset);
   color: var(--text-muted);
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   font-weight: 800;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  transition: border-color 0.14s ease, color 0.14s ease;
+  transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
 }
 
 .sidebar-collapse-btn:hover {
   border-color: var(--gold);
+  background: var(--bg-card);
   color: var(--text);
 }
 

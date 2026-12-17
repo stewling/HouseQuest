@@ -2,6 +2,10 @@
 
 All notable changes to **HouseQuest** are documented in this file.
 
+## [1.11.3] - 2026-12-17 — Desktop Sidebar Toggle & Icon Alignment Fix
+### Fixed
+- **Desktop Topbar & Sidebar Collapse Alignment**: Added flex layout to `.topbar-left` on desktop so the sidebar collapse button (`◀`/`▶`) sits cleanly side-by-side next to the HouseQuest logo instead of stacking above it, and fixed `.nav-icon` column alignment across all sidebar items.
+
 ## [1.11.2] - 2026-12-17 — Admin-Only Version Pill & Tighter Desktop Sidebar
 ### Changed
 - **Moved Version & What’s New Pill into Admin Studio**: Removed the bottom-left version button from the sidebar (eliminating unnecessary desktop vertical scrolling) and placed an Admin-only version & update status pill right in the **⚙️ Admin Studio** header.
