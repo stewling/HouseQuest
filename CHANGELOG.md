@@ -2,6 +2,13 @@
 
 All notable changes to **HouseQuest** are documented in this file.
 
+## [1.9.1] - 2026-12-17 — Mobile Firefox & Cross-Browser Login Stability
+### Fixed
+- **Mobile Firefox Password Keyboard & Scroll-Up Bug**: Fixed the root viewport (`html`/`body`), mobile `.auth-screen` layout (`min-height: auto; justify-content: flex-start`), seasonal overlay `resize` guard (ignores height-only soft-keyboard resizes while an input is focused), and in-place avatar switching (`selectLoginAvatar` no longer destroys/rebuilds the login DOM) so tapping the password field on Mobile Firefox keeps the keyboard open with zero scroll jump.
+- **Cross-Browser Login & Registration Polish**:
+  - Removed `maximum-scale=1.0` from viewport meta and set mobile form inputs to `16px` font size to prevent iOS Safari auto-zoom while preserving full accessibility zoom.
+  - Added Show/Hide password toggles (`👁️`/`🙈`), inline error banners visible above mobile keyboards, double-submit protection, proper `<label for="...">` associations, and `autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint` attributes for seamless Firefox, Chrome, Safari, and password manager autofill support.
+
 ## [1.9.0] - 2026-12-17 — Overview Dashboard & Seasonal Theme Overlays
 ### Added
 - **❄️ Toggleable Seasonal Theme Overlays (Layer on Top of Any Theme)**: Enable **Christmas Snow** (falling snowflakes + twinkling fairy-light garland), **Halloween** (drifting bats & embers), **Spring Blossoms**, **Summer Breeze**, **Autumn Leaves**, **New Year Sparkles**, **Auto (By Season)**, or **Off** on top of any Light, Dark, or Pokémon theme! Configurable per user in **🎨 Theme Picker** / **Account Profile** and household-wide (including the Login Screen!) in **Admin Studio → Accounts & Settings**.

@@ -386,16 +386,30 @@ html[data-theme="gengar-phantom"] {
   padding: 0;
 }
 
-html, body {
+html {
   background: var(--bg-grad);
   background-color: var(--bg);
-  background-attachment: fixed;
+  min-height: 100%;
+}
+
+body {
+  background: transparent;
   color: var(--text);
   font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  min-height: 100%;
+  -webkit-font-smoothing: antialiased;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  html {
+    background-attachment: fixed;
+  }
+}
+
+.app-shell {
   min-height: 100vh;
   max-width: 100%;
   overflow-x: clip;
-  -webkit-font-smoothing: antialiased;
 }
 
 .mono { font-family: 'JetBrains Mono', monospace; }
@@ -1866,19 +1880,105 @@ html, body {
 /* === AUTH SCREEN (TIDYQUEST-STYLE LOGIN) === */
 .auth-screen {
   min-height: 100vh;
-  display: grid;
-  place-items: center;
+  min-height: 100svh;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   padding: 24px 16px;
 }
 
 .auth-card {
   width: 100%;
   max-width: 490px;
+  margin: auto 0;
   background: var(--bg-elev);
   border: 1px solid var(--border-strong);
   border-radius: 22px;
   padding: 28px 26px;
   box-shadow: 0 28px 80px rgba(0, 0, 0, 0.65);
+}
+
+.auth-card input,
+.auth-card select {
+  font-size: 16px;
+  scroll-margin-top: 24px;
+  scroll-margin-bottom: 120px;
+}
+
+.password-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.password-input-wrap input {
+  padding-right: 46px;
+}
+
+.password-toggle-btn {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.05rem;
+  line-height: 1;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.password-toggle-btn:hover {
+  background: var(--hover-tint);
+  color: var(--text);
+}
+
+.auth-error-banner {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--chip-red-bg);
+  border: 1px solid rgba(239, 68, 68, 0.5);
+  color: var(--text-red);
+  font-size: 0.84rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+@media (max-width: 768px) {
+  .auth-screen {
+    min-height: auto;
+    padding: max(16px, env(safe-area-inset-top, 16px)) 12px 48px;
+  }
+  .auth-card {
+    margin: 0;
+    padding: 20px 16px;
+    border-radius: 18px;
+  }
+  .auth-card .form-row {
+    grid-template-columns: 1fr;
+  }
+  .auth-avatar-grid {
+    grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+  .auth-avatar-btn {
+    padding: 10px 6px;
+  }
+  .form-group input,
+  .form-group select,
+  .form-group textarea {
+    font-size: 16px;
+  }
 }
 
 .auth-header {
@@ -7629,8 +7729,8 @@ body.kid-mode .q-task-desc {
 .seasonal-canvas {
   position: fixed;
   inset: 0;
-  width: 100vw;
-  height: 100vh;
+  width: 100%;
+  height: 100%;
   pointer-events: none;
   z-index: 900;
 }

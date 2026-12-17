@@ -615,8 +615,11 @@ function renderAuthScreen() {
          ${info.users
            .map(
              u => `
-           <button type="button" class="auth-avatar-btn ${state.selectedLoginUsername === u.username ? 'selected' : ''}"
-                   onclick="selectLoginAvatar('${esc(u.username)}')">
+           <button type="button"
+                   class="auth-avatar-btn ${state.selectedLoginUsername === u.username ? 'selected' : ''}"
+                   data-username="${esc(u.username)}"
+                   aria-pressed="${state.selectedLoginUsername === u.username ? 'true' : 'false'}"
+                   onclick="selectLoginAvatar(this.dataset.username)">
              <div class="avatar-circle" style="background:${esc(u.color)}33;border:2px solid ${esc(u.color)}">${esc(u.avatar)}</div>
              <div style="font-weight:800;font-size:0.86rem;">${esc(u.name)}</div>
              <div class="muted-xs">@${esc(u.username)} ${u.role === 'admin' ? '👑' : u.role === 'household' ? '🏠' : ''}</div>
@@ -637,33 +640,63 @@ function renderAuthScreen() {
       ? `
         ${avatarGrid}
         ${starterHint}
-        <form onsubmit="submitLogin(event)">
+        <form id="login-form" method="post" action="/api/auth/login" onsubmit="submitLogin(event)">
           <div class="form-group">
-            <label>Username</label>
-            <input id="login-username" name="username" value="${esc(state.selectedLoginUsername)}" placeholder="e.g. admin" required autocomplete="username" />
+            <label for="login-username">Username</label>
+            <input id="login-username" name="username" type="text"
+                   value="${esc(state.selectedLoginUsername)}"
+                   placeholder="e.g. admin" required
+                   autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"
+                   enterkeyhint="next"
+                   oninput="clearAuthError()"
+                   onkeydown="onLoginUsernameKeydown(event)" />
           </div>
           <div class="form-group">
-            <label>Password</label>
-            <input id="login-password" name="password" type="password" placeholder="Enter your password" required autocomplete="current-password" />
+            <label for="login-password">Password</label>
+            <div class="password-input-wrap">
+              <input id="login-password" name="password" type="password"
+                     placeholder="Enter your password" required
+                     autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false"
+                     enterkeyhint="go"
+                     oninput="clearAuthError()" />
+              <button type="button" class="password-toggle-btn"
+                      aria-label="Show password" title="Show password"
+                      onmousedown="event.preventDefault()"
+                      onclick="togglePasswordVisibility('login-password', this)">👁️</button>
+            </div>
           </div>
-          <button type="submit" class="btn btn-gold" style="width:100%;padding:12px;">Sign In</button>
+          <div id="auth-error-banner" class="auth-error-banner hidden" role="alert"></div>
+          <button id="auth-submit-btn" type="submit" class="btn btn-gold" style="width:100%;padding:12px;">Sign In</button>
         </form>
       `
       : `
-        <form onsubmit="submitRegister(event)">
+        <form id="register-form" method="post" action="/api/auth/register" onsubmit="submitRegister(event)">
           <div class="form-row">
             <div class="form-group">
-              <label>Username</label>
-              <input name="username" placeholder="e.g. alex" required autocomplete="username" />
+              <label for="reg-username">Username</label>
+              <input id="reg-username" name="username" type="text"
+                     placeholder="e.g. alex" required
+                     autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"
+                     enterkeyhint="next" oninput="clearAuthError()" />
             </div>
             <div class="form-group">
-              <label>Display Name</label>
-              <input name="name" placeholder="e.g. Alex" required />
+              <label for="reg-name">Display Name</label>
+              <input id="reg-name" name="name" type="text"
+                     placeholder="e.g. Alex" required
+                     autocomplete="name" enterkeyhint="next" oninput="clearAuthError()" />
             </div>
           </div>
           <div class="form-group">
-            <label>Password (min 4 chars)</label>
-            <input name="password" type="password" minlength="4" required autocomplete="new-password" />
+            <label for="reg-password">Password (min 4 chars)</label>
+            <div class="password-input-wrap">
+              <input id="reg-password" name="password" type="password" minlength="4" required
+                     autocomplete="new-password" autocapitalize="none" autocorrect="off" spellcheck="false"
+                     enterkeyhint="done" oninput="clearAuthError()" />
+              <button type="button" class="password-toggle-btn"
+                      aria-label="Show password" title="Show password"
+                      onmousedown="event.preventDefault()"
+                      onclick="togglePasswordVisibility('reg-password', this)">👁️</button>
+            </div>
           </div>
           <div class="form-row">
             <div class="form-group">
@@ -671,11 +704,12 @@ function renderAuthScreen() {
               ${renderEmojiPickerField('avatar', '🦊', 'avatars')}
             </div>
             <div class="form-group">
-              <label>Accent Color</label>
-              <input name="color" type="color" value="#38bdf8" style="height:42px;padding:4px;" />
+              <label for="reg-color">Accent Color</label>
+              <input id="reg-color" name="color" type="color" value="#38bdf8" style="height:42px;padding:4px;" />
             </div>
           </div>
-          <button type="submit" class="btn btn-primary" style="width:100%;padding:12px;">
+          <div id="auth-error-banner" class="auth-error-banner hidden" role="alert"></div>
+          <button id="auth-submit-btn" type="submit" class="btn btn-primary" style="width:100%;padding:12px;">
             ${info.has_users ? 'Create Household Account' : 'Create Admin Account'}
           </button>
         </form>
@@ -691,13 +725,14 @@ function renderAuthScreen() {
                   ${households.map(h => `
                     <button type="button"
                             class="hh-picker-btn ${h.slug === (info.household_slug || 'default') ? 'active' : ''}"
-                            onclick="selectLoginHousehold('${esc(h.slug)}')">
+                            data-slug="${esc(h.slug)}"
+                            onclick="selectLoginHousehold(this.dataset.slug)">
                       <span>${esc(h.icon || '🏠')}</span>
                       <span>${esc(h.name)}</span>
                     </button>
                   `).join('')}
                 </div>`
-             : `<select onchange="selectLoginHousehold(this.value)" style="width:100%;">
+             : `<select aria-label="Choose Your Household" onchange="selectLoginHousehold(this.value)" style="width:100%;">
                   ${households.map(h => `<option value="${esc(h.slug)}" ${h.slug === (info.household_slug || 'default') ? 'selected' : ''}>${esc(h.icon || '🏠')} ${esc(h.name)}</option>`).join('')}
                 </select>`
          }
@@ -719,8 +754,8 @@ function renderAuthScreen() {
       ${
         info.has_users && info.registration_enabled
           ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:18px;">
-               <button class="btn ${state.authMode === 'login' ? 'btn-primary' : ''}" onclick="setAuthMode('login')">Sign In</button>
-               <button class="btn ${state.authMode === 'register' ? 'btn-primary' : ''}" onclick="setAuthMode('register')">Create Account</button>
+               <button type="button" class="btn ${state.authMode === 'login' ? 'btn-primary' : ''}" onclick="setAuthMode('login')">Sign In</button>
+               <button type="button" class="btn ${state.authMode === 'register' ? 'btn-primary' : ''}" onclick="setAuthMode('register')">Create Account</button>
              </div>`
           : ''
       }
@@ -730,11 +765,64 @@ function renderAuthScreen() {
   `;
 }
 
+function showAuthError(msg) {
+  const banner = document.getElementById('auth-error-banner');
+  if (banner) {
+    banner.textContent = msg;
+    banner.classList.remove('hidden');
+  }
+}
+
+function clearAuthError() {
+  const banner = document.getElementById('auth-error-banner');
+  if (banner) {
+    banner.textContent = '';
+    banner.classList.add('hidden');
+  }
+}
+
+function togglePasswordVisibility(inputId, btn) {
+  const inp = document.getElementById(inputId);
+  if (!inp) return;
+  const revealing = inp.type === 'password';
+  inp.type = revealing ? 'text' : 'password';
+  if (btn) {
+    btn.textContent = revealing ? '🙈' : '👁️';
+    btn.setAttribute('aria-label', revealing ? 'Hide password' : 'Show password');
+    btn.setAttribute('title', revealing ? 'Hide password' : 'Show password');
+  }
+}
+
+function onLoginUsernameKeydown(e) {
+  if (e.key === 'Enter') {
+    const pw = document.getElementById('login-password');
+    if (pw && !pw.value) {
+      e.preventDefault();
+      pw.focus();
+    }
+  }
+}
+
 function selectLoginAvatar(username) {
   state.selectedLoginUsername = username;
-  renderAuthScreen();
-  const pw = document.getElementById('login-password');
-  if (pw) pw.focus();
+  clearAuthError();
+  // Update selection & username input in-place without rebuilding DOM (prevents Mobile Firefox scroll jump & keyboard drop)
+  document.querySelectorAll('#auth-screen .auth-avatar-btn').forEach(btn => {
+    const isSel = btn.dataset.username === username;
+    btn.classList.toggle('selected', isSel);
+    btn.setAttribute('aria-pressed', isSel ? 'true' : 'false');
+  });
+  const userInp = document.getElementById('login-username');
+  if (userInp) userInp.value = username;
+
+  // On desktop (fine pointer), focus password cleanly without scroll jump; on touch devices let the user tap naturally.
+  const isDesktopPointer = window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+  if (isDesktopPointer) {
+    const pw = document.getElementById('login-password');
+    if (pw) {
+      try { pw.focus({ preventScroll: true }); } catch { pw.focus(); }
+    }
+  }
 }
 
 function setAuthMode(mode) {
@@ -744,34 +832,57 @@ function setAuthMode(mode) {
 
 async function submitLogin(e) {
   e.preventDefault();
+  clearAuthError();
   const fd = new FormData(e.target);
+  const username = String(fd.get('username') || '').trim();
+  const password = String(fd.get('password') || '');
+  if (!username || !password) {
+    showAuthError('Please enter both your username and password.');
+    return;
+  }
+  const btn = document.getElementById('auth-submit-btn');
+  const origText = btn ? btn.textContent : 'Sign In';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Signing in...';
+  }
   try {
     await api('/api/auth/login', {
       method: 'POST',
-      body: JSON.stringify({
-        username: fd.get('username'),
-        password: fd.get('password'),
-      }),
+      body: JSON.stringify({ username, password }),
     });
     document.getElementById('auth-screen').classList.add('hidden');
     document.getElementById('app').classList.remove('hidden');
     await refreshAll(false);
     toast(`Welcome back, ${activeUser().avatar} ${activeUser().name}!`, 'gold');
   } catch (err) {
+    showAuthError(err.message);
     toast(err.message, 'error');
+  } finally {
+    if (btn && document.body.contains(btn)) {
+      btn.disabled = false;
+      btn.textContent = origText;
+    }
   }
 }
 
 async function submitRegister(e) {
   e.preventDefault();
+  clearAuthError();
   const fd = new FormData(e.target);
+  const btn = document.getElementById('auth-submit-btn');
+  const origText = btn ? btn.textContent : 'Create Account';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Creating account...';
+  }
   try {
     await api('/api/auth/register', {
       method: 'POST',
       body: JSON.stringify({
-        username: fd.get('username'),
-        name: fd.get('name'),
-        password: fd.get('password'),
+        username: String(fd.get('username') || '').trim(),
+        name: String(fd.get('name') || '').trim(),
+        password: String(fd.get('password') || ''),
         avatar: fd.get('avatar'),
         color: fd.get('color'),
       }),
@@ -781,7 +892,13 @@ async function submitRegister(e) {
     await refreshAll(false);
     toast(`Account created! Welcome, ${activeUser().name}!`, 'gold');
   } catch (err) {
+    showAuthError(err.message);
     toast(err.message, 'error');
+  } finally {
+    if (btn && document.body.contains(btn)) {
+      btn.disabled = false;
+      btn.textContent = origText;
+    }
   }
 }
 

@@ -2051,16 +2051,42 @@ function startSeasonalCanvasLoop(effectId) {
   const resize = () => {
     canvas.width = window.innerWidth;
     canvas.height = window.innerHeight;
+    seasonalRuntime.lastWidth = window.innerWidth;
+    seasonalRuntime.lastHeight = window.innerHeight;
   };
   resize();
 
   if (!seasonalRuntime.resizeBound) {
     seasonalRuntime.resizeBound = true;
     window.addEventListener('resize', () => {
-      if (seasonalRuntime.activeEffect !== 'none') {
-        resize();
-        renderSeasonalGarland(seasonalRuntime.activeEffect);
-      }
+      if (seasonalRuntime.activeEffect === 'none') return;
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const widthChanged = Math.abs(w - (seasonalRuntime.lastWidth || 0)) >= 2;
+      // Ignore height-only resizes while a form input is focused (mobile soft keyboard opening/closing)
+      // so Mobile Firefox / iOS Safari never experience DOM/layout reflow or focus loss.
+      const ae = document.activeElement;
+      const inputFocused = Boolean(
+        ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable)
+      );
+      if (inputFocused && !widthChanged) return;
+      if (seasonalRuntime.resizeTimer) clearTimeout(seasonalRuntime.resizeTimer);
+      seasonalRuntime.resizeTimer = setTimeout(() => {
+        if (seasonalRuntime.activeEffect === 'none') return;
+        const curW = window.innerWidth;
+        const curH = window.innerHeight;
+        const prevW = seasonalRuntime.lastWidth || 0;
+        const didWidthChange = Math.abs(curW - prevW) >= 2;
+        if (didWidthChange || Math.abs(curH - (seasonalRuntime.lastHeight || 0)) >= 2) {
+          canvas.width = curW;
+          canvas.height = curH;
+          seasonalRuntime.lastWidth = curW;
+          seasonalRuntime.lastHeight = curH;
+        }
+        if (didWidthChange) {
+          renderSeasonalGarland(seasonalRuntime.activeEffect);
+        }
+      }, 120);
     });
   }
 
