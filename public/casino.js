@@ -20,6 +20,7 @@ const SLOT_SYMBOLS = ['7️⃣', '👑', '💎', '🔔', '🧹', '🍒', '🍋']
 
 const casinoState = {
   game: 'blackjack', // blackjack | roulette | slots | mines | plinko | hilo | scratch
+  funMode: false, // Play 4 Fun: free play, zero coins spent or won!
   stakePence: 50,
   data: null,
   busy: false,
@@ -170,14 +171,42 @@ async function fetchCasinoState() {
 }
 
 function syncCoinsFromCasino(res) {
-  if (res && typeof res.coins_pence === 'number' && state.data?.active_user) {
+  if (!res || res.fun_mode) return;
+  if (typeof res.coins_pence === 'number' && state.data?.active_user) {
     state.data.active_user.coins_pence = res.coins_pence;
     const el = document.getElementById('hud-coins-val');
     if (el) el.textContent = gbp(res.coins_pence);
   }
-  if (res && res.stats && casinoState.data) {
+  if (res.stats && casinoState.data) {
     casinoState.data.stats = res.stats;
   }
+}
+
+function getActiveCasinoSession(game) {
+  const bag = casinoState.funMode ? casinoState.data?.fun_sessions : casinoState.data?.active_sessions;
+  return bag ? bag[game] : null;
+}
+
+function setCasinoFunMode(enabled) {
+  const next = Boolean(enabled);
+  if (casinoState.funMode === next) return;
+  stopCasinoAnimations();
+  if (casinoState.scratch.pendingSyncRes) {
+    syncCoinsFromCasino(casinoState.scratch.pendingSyncRes);
+    casinoState.scratch.pendingSyncRes = null;
+  }
+  casinoState.funMode = next;
+  // Clear transient result displays so real & fun results never mix visually
+  casinoState.blackjack.lastFinished = null;
+  casinoState.roulette.lastResult = null;
+  casinoState.slots.lastMsg = '';
+  casinoState.slots.winFlash = false;
+  casinoState.mines.lastFinished = null;
+  casinoState.plinko.lastDrop = null;
+  casinoState.hilo.lastFinished = null;
+  casinoState.scratch.activeCard = null;
+  casinoState.scratch.revealedMask = [false, false, false, false, false, false];
+  renderCurrentTab();
 }
 
 function setCasinoGame(gameId) {
@@ -213,18 +242,19 @@ function renderPlayingCardHtml(card) {
 function renderStakeBarHtml(disabled = false) {
   const maxBet = casinoState.data?.config?.max_bet_pence || 500;
   const presets = [10, 20, 50, 100, 200, 500, 1000].filter(v => v <= maxBet);
+  const fun = casinoState.funMode;
   return `
     <div class="casino-stake-bar">
-      <span class="muted-xs" style="font-weight:700;">Stake:</span>
+      <span class="muted-xs" style="font-weight:700;">${fun ? 'Demo Stake:' : 'Stake:'}</span>
       <div style="display:flex;gap:5px;flex-wrap:wrap;">
         ${presets.map(p => `
-          <button type="button" class="btn btn-xs ${casinoState.stakePence === p ? 'btn-gold' : ''}"
+          <button type="button" class="btn btn-xs ${casinoState.stakePence === p ? (fun ? 'btn-fun' : 'btn-gold') : ''}"
                   onclick="setCasinoStake(${p})" ${disabled ? 'disabled' : ''}>
             ${gbp(p)}
           </button>
         `).join('')}
       </div>
-      <span class="muted-xs" style="margin-left:auto;">Max bet: <strong class="mono">${gbp(maxBet)}</strong></span>
+      <span class="muted-xs" style="margin-left:auto;">${fun ? '🎮 Free Play (No Coins Spent)' : `Max bet: <strong class="mono">${gbp(maxBet)}</strong>`}</span>
     </div>
   `;
 }
@@ -279,24 +309,41 @@ function renderCasinoView() {
     requestAnimationFrame(() => bindSlotLeverDrag());
   }
 
+  const fun = casinoState.funMode;
+
   return `
     <div class="section-head">
       <div>
         <h1 class="section-title">🎰 Casino</h1>
-        <p class="section-sub">Try your luck across 7 classic casino games using your chore coins!</p>
+        <p class="section-sub">${fun ? 'Play 4 Fun mode — try all 7 games completely free with zero coins spent or won!' : 'Try your luck across 7 classic casino games using your chore coins!'}</p>
+      </div>
+      <div class="casino-mode-switch" role="group" aria-label="Casino play mode">
+        <button type="button" class="casino-mode-btn ${!fun ? 'active-real' : ''}" onclick="setCasinoFunMode(false)">
+          🪙 Real Coins
+        </button>
+        <button type="button" class="casino-mode-btn ${fun ? 'active-fun' : ''}" onclick="setCasinoFunMode(true)">
+          🎮 Play 4 Fun
+        </button>
       </div>
     </div>
 
-    <div class="q-status-strip" style="margin-bottom:14px;">
-      <div class="q-status-top">
-        <div class="q-status-metrics">
-          <span class="q-stat-pill">🪙 Balance: <strong class="mono text-gold">${gbp(state.data?.active_user?.coins_pence || 0)}</strong></span>
-          <span class="q-stat-pill">📅 Wagered Today: <strong class="mono">${gbp(st.today_wagered_pence || 0)}</strong>${cfg.daily_limit_pence ? ` <span class="muted-xs">/ ${gbp(cfg.daily_limit_pence)}</span>` : ''}</span>
-          <span class="q-stat-pill">📊 Net P&amp;L: <strong class="mono" style="color:${net >= 0 ? 'var(--text-green)' : 'var(--text-red)'};">${net >= 0 ? '+' : ''}${gbp(net)}</strong></span>
-          ${st.biggest_win_pence ? `<span class="q-stat-pill">🏆 Best Win: <strong class="mono text-gold">${gbp(st.biggest_win_pence)}</strong></span>` : ''}
+    ${fun ? `
+      <div class="fun-mode-banner">
+        <span>🎮 <strong>Play 4 Fun Active</strong> — Free practice mode! No coins are spent, no winnings are credited, and nothing is saved to your stats.</span>
+        <button type="button" class="btn btn-xs btn-gold" onclick="setCasinoFunMode(false)">Switch to Real Coins</button>
+      </div>
+    ` : `
+      <div class="q-status-strip" style="margin-bottom:14px;">
+        <div class="q-status-top">
+          <div class="q-status-metrics">
+            <span class="q-stat-pill">🪙 Balance: <strong class="mono text-gold">${gbp(state.data?.active_user?.coins_pence || 0)}</strong></span>
+            <span class="q-stat-pill">📅 Wagered Today: <strong class="mono">${gbp(st.today_wagered_pence || 0)}</strong>${cfg.daily_limit_pence ? ` <span class="muted-xs">/ ${gbp(cfg.daily_limit_pence)}</span>` : ''}</span>
+            <span class="q-stat-pill">📊 Net P&amp;L: <strong class="mono" style="color:${net >= 0 ? 'var(--text-green)' : 'var(--text-red)'};">${net >= 0 ? '+' : ''}${gbp(net)}</strong></span>
+            ${st.biggest_win_pence ? `<span class="q-stat-pill">🏆 Best Win: <strong class="mono text-gold">${gbp(st.biggest_win_pence)}</strong></span>` : ''}
+          </div>
         </div>
       </div>
-    </div>
+    `}
 
     <div class="casino-game-grid" style="margin-bottom:14px;">
       ${gameTabs.map(t => `
@@ -333,9 +380,10 @@ function renderCasinoView() {
 // 1. BLACKJACK (21)
 // ============================================================================
 function renderCasinoBlackjack() {
-  const active = casinoState.data?.active_sessions?.blackjack;
+  const active = getActiveCasinoSession('blackjack');
   const fin = casinoState.blackjack.lastFinished;
   const shown = active || fin;
+  const fun = casinoState.funMode;
 
   return `
     <div class="card casino-table-card">
@@ -370,8 +418,12 @@ function renderCasinoBlackjack() {
 
           ${!active && fin ? `
             <div class="casino-result-banner ${fin.payout_pence > fin.stake_pence ? 'is-win' : fin.payout_pence === fin.stake_pence ? 'is-push' : 'is-lose'}">
-              <strong>${esc(fin.label)}</strong>
-              ${fin.payout_pence > 0 ? ` — Payout: <strong class="mono">${gbp(fin.payout_pence)}</strong>` : ''}
+              ${fin.fun_mode ? '<span class="fun-inline-tag">🎮 4 FUN</span> ' : ''}<strong>${esc(fin.label)}</strong>
+              ${fin.payout_pence > 0
+                ? (fin.fun_mode
+                    ? ` — Would have won: <strong class="mono">${gbp(fin.payout_pence)}</strong> (not credited)`
+                    : ` — Payout: <strong class="mono">${gbp(fin.payout_pence)}</strong>`)
+                : (fin.fun_mode ? ' — No coins lost!' : '')}
             </div>
           ` : ''}
         ` : `
@@ -388,7 +440,9 @@ function renderCasinoBlackjack() {
           <button class="btn btn-gold" onclick="blackjackAction('stand')" ${casinoState.busy ? 'disabled' : ''}>✋ Stand</button>
           ${active.can_double ? `<button class="btn btn-green" onclick="blackjackAction('double')" ${casinoState.busy ? 'disabled' : ''}>2× Double Down</button>` : ''}
         ` : `
-          <button class="btn btn-gold" onclick="startBlackjack()" ${casinoState.busy ? 'disabled' : ''}>🃏 Deal Hand (${gbp(casinoState.stakePence)})</button>
+          <button class="btn ${fun ? 'btn-fun' : 'btn-gold'}" onclick="startBlackjack()" ${casinoState.busy ? 'disabled' : ''}>
+            ${fun ? `🎮 Deal 4 Fun (Free)` : `🃏 Deal Hand (${gbp(casinoState.stakePence)})`}
+          </button>
         `}
       </div>
     </div>
@@ -403,12 +457,13 @@ async function startBlackjack() {
   try {
     const res = await api('/api/casino/blackjack/start', {
       method: 'POST',
-      body: JSON.stringify({ stake_pence: casinoState.stakePence }),
+      body: JSON.stringify({ stake_pence: casinoState.stakePence, fun_mode: casinoState.funMode }),
     });
     syncCoinsFromCasino(res);
     if (res.finished) {
       casinoState.blackjack.lastFinished = res;
-      if (casinoState.data?.active_sessions) delete casinoState.data.active_sessions.blackjack;
+      const bag = casinoState.funMode ? casinoState.data?.fun_sessions : casinoState.data?.active_sessions;
+      if (bag) delete bag.blackjack;
       playCasinoBeep(res.payout_pence > res.stake_pence ? 'win' : 'lose');
       await fetchCasinoState();
     } else {
@@ -429,7 +484,7 @@ async function blackjackAction(action) {
   try {
     const res = await api('/api/casino/blackjack/action', {
       method: 'POST',
-      body: JSON.stringify({ action }),
+      body: JSON.stringify({ action, fun_mode: casinoState.funMode }),
     });
     syncCoinsFromCasino(res);
     if (res.finished) {
@@ -587,8 +642,12 @@ function renderCasinoRoulette() {
 
         ${r.lastResult && !r.spinning ? `
           <div class="casino-result-banner ${r.lastResult.won ? 'is-win' : 'is-lose'}" style="margin-top:10px;">
-            Landed <strong>${esc(r.lastResult.pocket)} (${esc(r.lastResult.color.toUpperCase())})</strong> —
-            ${r.lastResult.won ? `🎉 Won <strong class="mono">${gbp(r.lastResult.payout_pence)}</strong>!` : 'No win this spin.'}
+            ${r.lastResult.fun_mode ? '<span class="fun-inline-tag">🎮 4 FUN</span> ' : ''}Landed <strong>${esc(r.lastResult.pocket)} (${esc(r.lastResult.color.toUpperCase())})</strong> —
+            ${r.lastResult.won
+              ? (r.lastResult.fun_mode
+                  ? `Would have won <strong class="mono">${gbp(r.lastResult.payout_pence)}</strong> (not credited)!`
+                  : `🎉 Won <strong class="mono">${gbp(r.lastResult.payout_pence)}</strong>!`)
+              : (r.lastResult.fun_mode ? 'No win this spin (no coins lost).' : 'No win this spin.')}
           </div>
         ` : ''}
 
@@ -611,8 +670,8 @@ function renderCasinoRoulette() {
       </div>
 
       <div style="text-align:center;margin-top:14px;">
-        <button class="btn btn-gold" style="min-width:210px;" onclick="spinRoulette()" ${r.spinning ? 'disabled' : ''}>
-          ${r.spinning ? '🎡 Ball Spinning…' : `🎡 Spin Wheel (${gbp(casinoState.stakePence)})`}
+        <button class="btn ${casinoState.funMode ? 'btn-fun' : 'btn-gold'}" style="min-width:210px;" onclick="spinRoulette()" ${r.spinning ? 'disabled' : ''}>
+          ${r.spinning ? '🎡 Ball Spinning…' : (casinoState.funMode ? '🎮 Spin 4 Fun (Free)' : `🎡 Spin Wheel (${gbp(casinoState.stakePence)})`)}
         </button>
       </div>
     </div>
@@ -635,6 +694,7 @@ async function spinRoulette() {
         stake_pence: casinoState.stakePence,
         bet_type: r.betType,
         bet_number: r.betNumber,
+        fun_mode: casinoState.funMode,
       }),
     });
   } catch (err) {
@@ -829,8 +889,8 @@ function renderCasinoSlots() {
       </div>
 
       <div style="text-align:center;margin-top:14px;">
-        <button class="btn btn-gold" style="min-width:210px;font-size:1rem;" onclick="pullSlotArmAndSpin()" ${s.spinning ? 'disabled' : ''}>
-          ${s.spinning ? '🎰 Reels Rolling…' : `🎰 PULL LEVER (${gbp(casinoState.stakePence)})`}
+        <button class="btn ${casinoState.funMode ? 'btn-fun' : 'btn-gold'}" style="min-width:210px;font-size:1rem;" onclick="pullSlotArmAndSpin()" ${s.spinning ? 'disabled' : ''}>
+          ${s.spinning ? '🎰 Reels Rolling…' : (casinoState.funMode ? '🎮 PULL 4 FUN (Free)' : `🎰 PULL LEVER (${gbp(casinoState.stakePence)})`)}
         </button>
       </div>
     </div>
@@ -915,7 +975,7 @@ async function spinSlots() {
   try {
     res = await api('/api/casino/slots/spin', {
       method: 'POST',
-      body: JSON.stringify({ stake_pence: casinoState.stakePence }),
+      body: JSON.stringify({ stake_pence: casinoState.stakePence, fun_mode: casinoState.funMode }),
     });
   } catch (err) {
     s.spinning = false;
@@ -1001,9 +1061,13 @@ async function spinSlots() {
       s.reels = res.reels;
       s.lastWin = res.payout_pence >= res.stake_pence;
       s.winFlash = res.payout_pence > 0;
-      s.lastMsg = res.payout_pence > 0
-        ? `${res.label} — Won ${gbp(res.payout_pence)} (${res.mult}×)!`
-        : `No match (-${gbp(res.stake_pence)})`;
+      s.lastMsg = res.fun_mode
+        ? (res.payout_pence > 0
+            ? `🎮 4 Fun: ${res.label} — Would have won ${gbp(res.payout_pence)} (${res.mult}×, not credited)!`
+            : `🎮 4 Fun: No match (no coins lost)`)
+        : (res.payout_pence > 0
+            ? `${res.label} — Won ${gbp(res.payout_pence)} (${res.mult}×)!`
+            : `No match (-${gbp(res.stake_pence)})`);
       syncCoinsFromCasino(res);
       playCasinoBeep(res.payout_pence >= res.stake_pence ? 'win' : 'lose');
       fetchCasinoState().then(() => renderCurrentTab());
@@ -1017,8 +1081,9 @@ async function spinSlots() {
 // 4. MINES (5x5 GRID)
 // ============================================================================
 function renderCasinoMines() {
-  const active = casinoState.data?.active_sessions?.mines;
+  const active = getActiveCasinoSession('mines');
   const fin = casinoState.mines.lastFinished;
+  const fun = casinoState.funMode;
   const revealedSet = new Set(active ? active.revealed : (fin?.revealed || []));
   const minesSet = new Set(active ? [] : (fin?.mines || []));
 
@@ -1067,21 +1132,23 @@ function renderCasinoMines() {
 
         ${!active && fin ? `
           <div class="casino-result-banner ${fin.hit_mine ? 'is-lose' : 'is-win'}" style="margin-top:12px;">
-            ${fin.hit_mine
-              ? `💥 BOOM! Hit a mine (-${gbp(fin.stake_pence)}).`
-              : `💎 Cashed out at ${fin.current_mult}× for <strong class="mono">${gbp(fin.payout_pence)}</strong>!`}
+            ${fin.fun_mode ? '<span class="fun-inline-tag">🎮 4 FUN</span> ' : ''}${fin.hit_mine
+              ? (fin.fun_mode ? '💥 BOOM! Hit a mine (no coins lost).' : `💥 BOOM! Hit a mine (-${gbp(fin.stake_pence)}).`)
+              : (fin.fun_mode
+                  ? `💎 Finished at ${fin.current_mult}× — Would have won <strong class="mono">${gbp(fin.payout_pence)}</strong> (not credited)!`
+                  : `💎 Cashed out at ${fin.current_mult}× for <strong class="mono">${gbp(fin.payout_pence)}</strong>!`)}
           </div>
         ` : ''}
       </div>
 
       <div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin-top:14px;">
         ${active ? `
-          <button class="btn btn-green" onclick="cashoutMines()" ${!active.revealed.length || casinoState.busy ? 'disabled' : ''}>
-            💰 Cash Out ${gbp(active.cashout_pence)}
+          <button class="btn ${fun ? 'btn-fun' : 'btn-green'}" onclick="cashoutMines()" ${!active.revealed.length || casinoState.busy ? 'disabled' : ''}>
+            ${fun ? `🎮 Finish 4 Fun (Would Win ${gbp(active.cashout_pence)})` : `💰 Cash Out ${gbp(active.cashout_pence)}`}
           </button>
         ` : `
-          <button class="btn btn-gold" onclick="startMines()" ${casinoState.busy ? 'disabled' : ''}>
-            💣 Start Mines (${gbp(casinoState.stakePence)} • ${casinoState.mines.mineCount} Bombs)
+          <button class="btn ${fun ? 'btn-fun' : 'btn-gold'}" onclick="startMines()" ${casinoState.busy ? 'disabled' : ''}>
+            ${fun ? `🎮 Start Mines 4 Fun (Free • ${casinoState.mines.mineCount} Bombs)` : `💣 Start Mines (${gbp(casinoState.stakePence)} • ${casinoState.mines.mineCount} Bombs)`}
           </button>
         `}
       </div>
@@ -1097,7 +1164,7 @@ async function startMines() {
   try {
     const res = await api('/api/casino/mines/start', {
       method: 'POST',
-      body: JSON.stringify({ stake_pence: casinoState.stakePence, mine_count: casinoState.mines.mineCount }),
+      body: JSON.stringify({ stake_pence: casinoState.stakePence, mine_count: casinoState.mines.mineCount, fun_mode: casinoState.funMode }),
     });
     syncCoinsFromCasino(res);
     await fetchCasinoState();
@@ -1115,7 +1182,7 @@ async function revealMineTile(tile) {
   try {
     const res = await api('/api/casino/mines/reveal', {
       method: 'POST',
-      body: JSON.stringify({ tile }),
+      body: JSON.stringify({ tile, fun_mode: casinoState.funMode }),
     });
     if (res.hit_mine || res.cleared_all) {
       casinoState.mines.lastFinished = res;
@@ -1137,7 +1204,7 @@ async function cashoutMines() {
   if (casinoState.busy) return;
   casinoState.busy = true;
   try {
-    const res = await api('/api/casino/mines/cashout', { method: 'POST', body: '{}' });
+    const res = await api('/api/casino/mines/cashout', { method: 'POST', body: JSON.stringify({ fun_mode: casinoState.funMode }) });
     casinoState.mines.lastFinished = res;
     syncCoinsFromCasino(res);
     playCasinoBeep('win');
@@ -1247,14 +1314,17 @@ function renderCasinoPlinko() {
         </div>
         ${!p.animating && last ? `
           <div class="casino-result-banner ${last.payout_pence >= last.stake_pence ? 'is-win' : 'is-lose'}" style="margin-top:10px;">
-            Landed <strong>${last.mult}×</strong> — Payout: <strong class="mono">${gbp(last.payout_pence)}</strong>
+            ${last.fun_mode ? '<span class="fun-inline-tag">🎮 4 FUN</span> ' : ''}Landed <strong>${last.mult}×</strong> —
+            ${last.fun_mode
+              ? `Would have won: <strong class="mono">${gbp(last.payout_pence)}</strong> (not credited)`
+              : `Payout: <strong class="mono">${gbp(last.payout_pence)}</strong>`}
           </div>
         ` : ''}
       </div>
 
       <div style="text-align:center;margin-top:14px;">
-        <button class="btn btn-gold" style="min-width:200px;" onclick="dropPlinkoChip()" ${p.animating ? 'disabled' : ''}>
-          ${p.animating ? '📍 Dropping…' : `📍 Drop Chip (${gbp(casinoState.stakePence)})`}
+        <button class="btn ${casinoState.funMode ? 'btn-fun' : 'btn-gold'}" style="min-width:200px;" onclick="dropPlinkoChip()" ${p.animating ? 'disabled' : ''}>
+          ${p.animating ? '📍 Dropping…' : (casinoState.funMode ? '🎮 Drop 4 Fun (Free)' : `📍 Drop Chip (${gbp(casinoState.stakePence)})`)}
         </button>
       </div>
     </div>
@@ -1273,7 +1343,7 @@ async function dropPlinkoChip() {
   try {
     res = await api('/api/casino/plinko/drop', {
       method: 'POST',
-      body: JSON.stringify({ stake_pence: casinoState.stakePence, rows: p.rows, risk: p.risk }),
+      body: JSON.stringify({ stake_pence: casinoState.stakePence, rows: p.rows, risk: p.risk, fun_mode: casinoState.funMode }),
     });
   } catch (err) {
     p.animating = false;
@@ -1367,8 +1437,9 @@ async function dropPlinkoChip() {
 // 6. HI-LO STREAK
 // ============================================================================
 function renderCasinoHiLo() {
-  const active = casinoState.data?.active_sessions?.hilo;
+  const active = getActiveCasinoSession('hilo');
   const fin = casinoState.hilo.lastFinished;
+  const fun = casinoState.funMode;
 
   return `
     <div class="card casino-table-card">
@@ -1396,8 +1467,8 @@ function renderCasinoHiLo() {
               ⬇️ Lower ${active.low_mult ? `(${active.low_mult}×)` : '—'}
             </button>
             ${active.streak > 0 ? `
-              <button class="btn btn-green" onclick="cashoutHiLo()" ${casinoState.busy ? 'disabled' : ''}>
-                💰 Cash Out ${gbp(active.cashout_pence)}
+              <button class="btn ${fun ? 'btn-fun' : 'btn-green'}" onclick="cashoutHiLo()" ${casinoState.busy ? 'disabled' : ''}>
+                ${fun ? `🎮 Finish 4 Fun (Would Win ${gbp(active.cashout_pence)})` : `💰 Cash Out ${gbp(active.cashout_pence)}`}
               </button>
             ` : ''}
           </div>
@@ -1407,9 +1478,13 @@ function renderCasinoHiLo() {
               ${(fin.history || []).slice(-5).map(renderPlayingCardHtml).join('')}
             </div>
             <div class="casino-result-banner ${fin.cashed_out ? 'is-win' : 'is-lose'}" style="margin-bottom:12px;">
-              ${fin.cashed_out
-                ? `🎉 Cashed out Hi-Lo (${fin.streak} streak) for <strong class="mono">${gbp(fin.payout_pence)}</strong>!`
-                : `💥 Missed on ${esc(fin.next_card?.rank || '')}${esc(fin.next_card?.suit || '')}! (-${gbp(fin.stake_pence)}).`}
+              ${fin.fun_mode ? '<span class="fun-inline-tag">🎮 4 FUN</span> ' : ''}${fin.cashed_out
+                ? (fin.fun_mode
+                    ? `🎉 Finished Hi-Lo (${fin.streak} streak) — Would have won <strong class="mono">${gbp(fin.payout_pence)}</strong> (not credited)!`
+                    : `🎉 Cashed out Hi-Lo (${fin.streak} streak) for <strong class="mono">${gbp(fin.payout_pence)}</strong>!`)
+                : (fin.fun_mode
+                    ? `💥 Missed on ${esc(fin.next_card?.rank || '')}${esc(fin.next_card?.suit || '')} (no coins lost).`
+                    : `💥 Missed on ${esc(fin.next_card?.rank || '')}${esc(fin.next_card?.suit || '')}! (-${gbp(fin.stake_pence)}).`)}
             </div>
           ` : `
             <div style="padding:20px 10px;">
@@ -1422,8 +1497,8 @@ function renderCasinoHiLo() {
 
       ${!active ? `
         <div style="text-align:center;margin-top:14px;">
-          <button class="btn btn-gold" onclick="startHiLo()" ${casinoState.busy ? 'disabled' : ''}>
-            🃏 Deal Hi-Lo (${gbp(casinoState.stakePence)})
+          <button class="btn ${fun ? 'btn-fun' : 'btn-gold'}" onclick="startHiLo()" ${casinoState.busy ? 'disabled' : ''}>
+            ${fun ? '🎮 Deal Hi-Lo 4 Fun (Free)' : `🃏 Deal Hi-Lo (${gbp(casinoState.stakePence)})`}
           </button>
         </div>
       ` : ''}
@@ -1439,7 +1514,7 @@ async function startHiLo() {
   try {
     const res = await api('/api/casino/hilo/start', {
       method: 'POST',
-      body: JSON.stringify({ stake_pence: casinoState.stakePence }),
+      body: JSON.stringify({ stake_pence: casinoState.stakePence, fun_mode: casinoState.funMode }),
     });
     syncCoinsFromCasino(res);
     await fetchCasinoState();
@@ -1457,7 +1532,7 @@ async function guessHiLo(direction) {
   try {
     const res = await api('/api/casino/hilo/guess', {
       method: 'POST',
-      body: JSON.stringify({ direction }),
+      body: JSON.stringify({ direction, fun_mode: casinoState.funMode }),
     });
     if (!res.won) {
       casinoState.hilo.lastFinished = res;
@@ -1479,7 +1554,7 @@ async function cashoutHiLo() {
   if (casinoState.busy) return;
   casinoState.busy = true;
   try {
-    const res = await api('/api/casino/hilo/cashout', { method: 'POST', body: '{}' });
+    const res = await api('/api/casino/hilo/cashout', { method: 'POST', body: JSON.stringify({ fun_mode: casinoState.funMode }) });
     casinoState.hilo.lastFinished = res;
     syncCoinsFromCasino(res);
     playCasinoBeep('win');
@@ -1547,9 +1622,11 @@ function renderCasinoScratch() {
 
           ${allRevealed ? `
             <div class="casino-result-banner ${card.payout_pence > 0 ? 'is-win' : 'is-lose'}" style="margin-top:12px;">
-              ${card.payout_pence > 0
-                ? `🎉 Matched 3× ${card.win_symbol} (${card.mult}×) — Won <strong class="mono">${gbp(card.payout_pence)}</strong>!`
-                : 'No 3-of-a-kind this time — try again!'}
+              ${card.fun_mode ? '<span class="fun-inline-tag">🎮 4 FUN</span> ' : ''}${card.payout_pence > 0
+                ? (card.fun_mode
+                    ? `🎉 Matched 3× ${card.win_symbol} (${card.mult}×) — Would have won <strong class="mono">${gbp(card.payout_pence)}</strong> (not credited)!`
+                    : `🎉 Matched 3× ${card.win_symbol} (${card.mult}×) — Won <strong class="mono">${gbp(card.payout_pence)}</strong>!`)
+                : (card.fun_mode ? 'No 3-of-a-kind this time (no coins lost)!' : 'No 3-of-a-kind this time — try again!')}
             </div>
           ` : `
             <div style="margin-top:10px;">
@@ -1565,8 +1642,10 @@ function renderCasinoScratch() {
       </div>
 
       <div style="text-align:center;margin-top:14px;">
-        <button class="btn btn-gold" onclick="buyScratchCard()" ${casinoState.busy ? 'disabled' : ''}>
-          🎫 Buy New ${esc((tiers.find(t => t.id === sc.tierId) || tiers[0]).name)} (${gbp((tiers.find(t => t.id === sc.tierId) || tiers[0]).price_pence)})
+        <button class="btn ${casinoState.funMode ? 'btn-fun' : 'btn-gold'}" onclick="buyScratchCard()" ${casinoState.busy ? 'disabled' : ''}>
+          ${casinoState.funMode
+            ? `🎮 Scratch ${esc((tiers.find(t => t.id === sc.tierId) || tiers[0]).name)} 4 Fun (Free)`
+            : `🎫 Buy New ${esc((tiers.find(t => t.id === sc.tierId) || tiers[0]).name)} (${gbp((tiers.find(t => t.id === sc.tierId) || tiers[0]).price_pence)})`}
         </button>
       </div>
     </div>
@@ -1781,10 +1860,10 @@ async function buyScratchCard() {
   try {
     const res = await api('/api/casino/scratch/buy', {
       method: 'POST',
-      body: JSON.stringify({ tier_id: casinoState.scratch.tierId }),
+      body: JSON.stringify({ tier_id: casinoState.scratch.tierId, fun_mode: casinoState.funMode }),
     });
-    // Deduct ticket price immediately in HUD, hold payout reveal until scratched!
-    if (state.data?.active_user && res.tier?.price_pence) {
+    // Deduct ticket price immediately in HUD (real mode only), hold payout reveal until scratched!
+    if (!res.fun_mode && state.data?.active_user && res.tier?.price_pence) {
       const prePayoutCoins = Math.max(0, Number(res.coins_pence || 0) - Number(res.payout_pence || 0));
       state.data.active_user.coins_pence = prePayoutCoins;
       const el = document.getElementById('hud-coins-val');
@@ -1793,7 +1872,7 @@ async function buyScratchCard() {
     casinoState.scratch.cardSeq += 1;
     casinoState.scratch.activeCard = res;
     casinoState.scratch.revealedMask = [false, false, false, false, false, false];
-    casinoState.scratch.pendingSyncRes = res;
+    casinoState.scratch.pendingSyncRes = res.fun_mode ? null : res;
   } catch (err) {
     toast(err.message, 'error');
   } finally {

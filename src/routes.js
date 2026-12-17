@@ -1640,9 +1640,9 @@ async function handleApiInTenant(req, res, urlObj, currentSlug) {
     });
     if (featuresHandled !== false) return featuresHandled;
 
-    // === VIRTUAL CASINO MODULE (8 House-Edged Games) ===
+    // === CASINO MODULE (7 Games + Play 4 Fun) ===
     const casinoHandled = await handleCasinoApi(req, res, urlObj, {
-      db, authUser, isAdmin, isShared: authUser.role === 'household', json, readJsonBody, logActivity,
+      db, authUser, isAdmin, isShared: authUser.role === 'household', householdSlug: currentSlug, json, readJsonBody, logActivity,
     });
     if (casinoHandled !== false) return casinoHandled;
 
@@ -3099,8 +3099,11 @@ async function handleApiInTenant(req, res, urlObj, currentSlug) {
       if (getSetting('pack_arena_enabled', '1') === '0') {
         return json(res, 403, { error: 'Pack Arena & Card Vault are disabled for this household' });
       }
-      if (authUser.role === 'household') return json(res, 403, { error: 'Sign into your personal account to open Pokémon packs!' });
       const body = await readJsonBody(req);
+      const isDemo = Boolean(body.demo || body.for_fun);
+      if (!isDemo && authUser.role === 'household') {
+        return json(res, 403, { error: 'Sign into your personal account to open Pokémon packs!' });
+      }
       const packId = String(body.pack_id || 'poke-penny');
       const volatility = String(body.volatility || 'normal');
       const count = body.count === 3 ? 3 : 1;
@@ -3110,15 +3113,41 @@ async function handleApiInTenant(req, res, urlObj, currentSlug) {
       if (!pack || !pack.is_active) return json(res, 404, { error: 'Pack not available' });
 
       const totalCost = pack.price_pence * count;
+      const packs = getPacksFromDb(db, false);
+      const milestones = getMilestonesFromDb(db);
+      const perks = getLevelPerks(user.level, packs, milestones);
+
+      // Open 4 Fun (Free Preview): roll authentic cards using real pack odds, ZERO DB writes, ZERO coins spent/saved!
+      if (isDemo) {
+        const pulls = [];
+        for (let i = 0; i < count; i++) {
+          const rolled = rollPackCardFromDb(db, pack, volatility, user.level);
+          const sellValuePence = Math.max(5, Math.round(rolled.market_value_pence * perks.sell_back_rate));
+          pulls.push({
+            vault_id: null,
+            demo: true,
+            ...rolled,
+            sell_value_pence: sellValuePence,
+            sell_back_rate: perks.sell_back_rate,
+            profit_pence: rolled.market_value_pence - pack.price_pence,
+          });
+        }
+        return json(res, 200, {
+          pack,
+          volatility,
+          demo: true,
+          total_cost_pence: 0,
+          would_cost_pence: totalCost,
+          pulls,
+        });
+      }
+
       if (user.coins_pence < totalCost) {
         return json(res, 400, {
           error: `Not enough coins! Need ${formatGbp(totalCost)}, you have ${formatGbp(user.coins_pence)}.`,
         });
       }
 
-      const packs = getPacksFromDb(db, false);
-      const milestones = getMilestonesFromDb(db);
-      const perks = getLevelPerks(user.level, packs, milestones);
       const pulls = [];
       const insertVault = db.prepare(`
         INSERT INTO vault_cards

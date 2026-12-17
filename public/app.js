@@ -748,7 +748,6 @@ function renderAuthScreen() {
       <div class="auth-header">
         <div class="brand-logo" style="margin:0 auto 10px;width:52px;height:52px;font-size:1.65rem;">${esc(info.household_icon || '⚡')}</div>
         <h1 style="font-family:'Space Grotesk',sans-serif;font-size:1.65rem;">${esc(info.household_name)}</h1>
-        <p class="muted-xs" style="margin-top:4px;">${info.pack_arena_enabled === false ? 'HouseQuest • Sign in to your personal household account' : 'HouseQuest • Sign in to your personal account &amp; Pokémon Vault'}</p>
       </div>
 
       ${
@@ -3307,11 +3306,14 @@ function renderArenaControlsInner() {
     </div>
 
     <div class="cc-compact-actions">
-      <button class="btn btn-gold" style="flex:1 1 190px;padding:12px 18px;font-size:0.96rem;" ${canAfford1 ? '' : 'disabled'} onclick="openPackCarousel('${esc(pack.id)}', 1)">
+      <button class="btn btn-gold" style="flex:1 1 170px;padding:12px 16px;font-size:0.95rem;" ${canAfford1 ? '' : 'disabled'} onclick="openPackCarousel('${esc(pack.id)}', 1, false)">
         🎴 Open Pack (${gbp(pack.price_pence)})
       </button>
-      <button class="btn btn-primary" style="padding:12px 15px;" ${canAfford3 ? '' : 'disabled'} onclick="openPackCarousel('${esc(pack.id)}', 3)">
+      <button class="btn btn-primary" style="padding:12px 14px;" ${canAfford3 ? '' : 'disabled'} onclick="openPackCarousel('${esc(pack.id)}', 3, false)">
         ⚡ 3x (${gbp(pack.price_pence * 3)})
+      </button>
+      <button class="btn btn-fun" style="padding:12px 14px;" onclick="openPackCarousel('${esc(pack.id)}', 1, true)" title="Preview a real pull for free — no coins spent and card is not saved">
+        🎮 Open 4 Fun
       </button>
     </div>
 
@@ -6236,12 +6238,12 @@ function getCarouselRadius() {
   return window.innerWidth < 680 ? 590 : 760;
 }
 
-function openPackCarousel(packId, count = 1) {
+function openPackCarousel(packId, count = 1, isDemo = false) {
   stopCarouselAnimations();
   const pack = state.data.packs.find(p => p.id === packId);
   if (!pack) return;
   const u = activeUser();
-  if (u.coins_pence < pack.price_pence * count) {
+  if (!isDemo && u.coins_pence < pack.price_pence * count) {
     toast(`Not enough coins! Need ${gbp(pack.price_pence * count)}.`, 'error');
     return;
   }
@@ -6250,6 +6252,7 @@ function openPackCarousel(packId, count = 1) {
   state.carousel = {
     pack,
     count,
+    isDemo: Boolean(isDemo),
     rotationY: 0,
     selectedIndices: [0], // Front-facing pack selected by default for 1x; for 3x pick 2 more or Lucky Pick
     luckySpinning: false,
@@ -6304,9 +6307,16 @@ function updateCarouselFooter() {
 
   if (btn) {
     btn.disabled = !ready;
-    btn.textContent = c.count > 1
-      ? `✂️ Tear Open ${c.count} Packs (${gbp(totalCost)})`
-      : `✂️ Tear Open Pack (${gbp(totalCost)})`;
+    btn.className = c.isDemo ? 'btn btn-fun' : 'btn btn-gold';
+    if (c.isDemo) {
+      btn.textContent = c.count > 1
+        ? `🎮 Tear Open ${c.count} Packs 4 Fun (Free)`
+        : `🎮 Tear Open 4 Fun (Free)`;
+    } else {
+      btn.textContent = c.count > 1
+        ? `✂️ Tear Open ${c.count} Packs (${gbp(totalCost)})`
+        : `✂️ Tear Open Pack (${gbp(totalCost)})`;
+    }
   }
   if (statusEl) {
     statusEl.innerHTML = c.count > 1
@@ -6515,7 +6525,7 @@ function attach3DCarouselDrag() {
 function renderPackCarouselModal() {
   const c = state.carousel;
   if (!c) return;
-  const { pack, count } = c;
+  const { pack, count, isDemo } = c;
 
   // 20 completely identical crinkled foil booster packs around the 3D circle
   let packsHtml = '';
@@ -6529,11 +6539,16 @@ function renderPackCarouselModal() {
   openModal(`
     <div class="carousel-stage-head">
       <div>
-        <h2 style="font-family:'Space Grotesk',sans-serif;font-size:1.38rem;">
-          ${pack.icon} ${esc(pack.name)} — Pick ${count > 1 ? `${count} Packs` : 'a Pack'}
-        </h2>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <h2 style="font-family:'Space Grotesk',sans-serif;font-size:1.38rem;">
+            ${pack.icon} ${esc(pack.name)} — Pick ${count > 1 ? `${count} Packs` : 'a Pack'}
+          </h2>
+          ${isDemo ? `<span class="fun-mode-pill">🎮 Open 4 Fun • Free Preview</span>` : ''}
+        </div>
         <div class="muted-xs" style="margin-top:3px;">
-          20 sealed mystery packs • Drag the ring in 3D to choose • Volatility: <strong style="color:var(--text-gold);">${esc(state.volatility.toUpperCase())}</strong>
+          ${isDemo
+            ? `Free preview — no coins spent &amp; pulled card is not saved • Volatility: <strong style="color:var(--text-gold);">${esc(state.volatility.toUpperCase())}</strong>`
+            : `20 sealed mystery packs • Drag the ring in 3D to choose • Volatility: <strong style="color:var(--text-gold);">${esc(state.volatility.toUpperCase())}</strong>`}
         </div>
       </div>
       <div style="display:flex;gap:6px;align-items:center;">
@@ -6585,7 +6600,7 @@ function enterTearStage() {
   const c = state.carousel;
   if (!c || c.selectedIndices.length !== c.count || c.luckySpinning) return;
   stopCarouselAnimations();
-  const { pack, count } = c;
+  const { pack, count, isDemo } = c;
   const styleId = getCurrentPackStyleId();
   const stMeta = getPackStyleMeta(styleId);
 
@@ -6597,6 +6612,7 @@ function enterTearStage() {
         <button id="sound-toggle-btn" class="btn btn-xs" onclick="toggleMuteSound()">${state.muted ? '🔇' : '🔊'}</button>
       </div>
       <div id="tear-hype-slot"></div>
+      ${isDemo ? `<div class="fun-mode-pill" style="margin-bottom:6px;">🎮 OPEN 4 FUN — FREE PREVIEW (NOT SAVED)</div>` : ''}
       <h2 style="font-family:'Space Grotesk',sans-serif;font-size:1.35rem;">
         ${count > 1 ? `${count}x ` : ''}${esc(pack.name)}
       </h2>
@@ -6693,7 +6709,7 @@ async function executeTearOpen() {
   if (_tearInFlight || !state.carousel) return;
   _tearInFlight = true;
 
-  const { pack, count } = state.carousel;
+  const { pack, count, isDemo } = state.carousel;
   const strip = document.getElementById('tear-top-strip');
   const body = document.getElementById('tear-pack-body');
   const btn = document.getElementById('quick-tear-btn');
@@ -6702,12 +6718,12 @@ async function executeTearOpen() {
   if (btn) btn.disabled = true;
   if (strip) strip.classList.add('torn');
   playRipSound('tear');
-  if (instr) instr.textContent = 'Revealing pull...';
+  if (instr) instr.textContent = isDemo ? 'Revealing preview pull...' : 'Revealing pull...';
 
   try {
     const res = await api('/api/packs/open', {
       method: 'POST',
-      body: JSON.stringify({ pack_id: pack.id, volatility: state.volatility, count }),
+      body: JSON.stringify({ pack_id: pack.id, volatility: state.volatility, count, demo: Boolean(isDemo) }),
     });
 
     // Determine highest-rated pull to scale the dramatic animation!
@@ -6749,12 +6765,14 @@ async function executeTearOpen() {
     playRipSound(topBand);
 
     await new Promise(r => setTimeout(r, drama.delayMs));
-    await refreshAll(true);
-    pulseCoins();
-    celebrateUnlockedAchievements(res.unlocked_achievements);
+    if (!isDemo) {
+      await refreshAll(true);
+      pulseCoins();
+      celebrateUnlockedAchievements(res.unlocked_achievements);
+    }
 
     _tearInFlight = false;
-    showRipRevealModal(res.pack, res.pulls, false);
+    showRipRevealModal(res.pack, res.pulls, false, Boolean(isDemo));
   } catch (err) {
     _tearInFlight = false;
     state.modalLocked = false;
@@ -6797,26 +6815,27 @@ function spawnConfetti(container, count, band) {
 // ============================================================================
 // REVEAL SCREEN WITH EXPLICIT SELL / VAULT -> THEN CLOSE
 // ============================================================================
-function showRipRevealModal(pack, pulls, isFreeReward = false) {
+function showRipRevealModal(pack, pulls, isFreeReward = false, isDemo = false) {
   state.ripSession = {
     pack,
     count: pulls.length,
     isFreeReward,
-    pulls: pulls.map(p => ({ ...p, decision: 'pending', is_locked: false })),
+    isDemo: Boolean(isDemo),
+    pulls: pulls.map(p => ({ ...p, decision: isDemo ? 'demo' : 'pending', is_locked: false })),
   };
-  state.modalLocked = true; // Must choose Sell or Vault for each card first!
+  state.modalLocked = !isDemo; // Must choose Sell or Vault for real pulls; Open 4 Fun can close immediately!
   renderRipRevealModal(true);
 }
 
 function renderRipRevealModal(isInitialReveal = false) {
   const sess = state.ripSession;
   if (!sess) return;
-  const { pack, pulls, isFreeReward } = sess;
+  const { pack, pulls, isFreeReward, isDemo } = sess;
 
   const totalMarket = pulls.reduce((s, p) => s + p.market_value_pence, 0);
-  const pendingPulls = pulls.filter(p => p.decision === 'pending');
+  const pendingPulls = isDemo ? [] : pulls.filter(p => p.decision === 'pending');
   const pendingSellTotal = pendingPulls.reduce((s, p) => s + p.sell_value_pence, 0);
-  const allDecided = pendingPulls.length === 0;
+  const allDecided = isDemo || pendingPulls.length === 0;
   state.modalLocked = !allDecided;
 
   let topBand = 'floor';
@@ -6824,21 +6843,37 @@ function renderRipRevealModal(isInitialReveal = false) {
     if ((BAND_RANK[p.band] || 1) > (BAND_RANK[topBand] || 1)) topBand = p.band;
   }
 
-  const heading =
-    topBand === 'grail'
-      ? '👑 MASSIVE GRAIL PULL!!'
-      : topBand === 'chase'
-      ? '🔥 CHASE HIT UNLOCKED!'
-      : topBand === 'hit'
-      ? '✨ BIG HIT PULLED!'
-      : isFreeReward
-      ? `🎁 Free ${esc(pack.name)} Reveal!`
-      : `🎴 ${esc(pack.name)} Reveal`;
+  const heading = isDemo
+    ? (topBand === 'grail'
+        ? '👑 YOU COULD HAVE PULLED A GRAIL!!'
+        : topBand === 'chase'
+        ? '🔥 YOU COULD HAVE HIT A CHASE CARD!'
+        : topBand === 'hit'
+        ? '✨ YOU COULD HAVE PULLED A BIG HIT!'
+        : `🎮 ${esc(pack.name)} — What You Could Have Pulled`)
+    : (topBand === 'grail'
+        ? '👑 MASSIVE GRAIL PULL!!'
+        : topBand === 'chase'
+        ? '🔥 CHASE HIT UNLOCKED!'
+        : topBand === 'hit'
+        ? '✨ BIG HIT PULLED!'
+        : isFreeReward
+        ? `🎁 Free ${esc(pack.name)} Reveal!`
+        : `🎴 ${esc(pack.name)} Reveal`);
 
   const cardsHtml = pulls
     .map((p, idx) => {
       let actionHtml = '';
-      if (p.decision === 'pending') {
+      if (isDemo) {
+        const diff = p.market_value_pence - pack.price_pence;
+        actionHtml = `
+          <div style="margin-top:8px;padding:7px 9px;border-radius:9px;background:var(--surface-inset);border:1px dashed var(--border-strong);font-size:0.76rem;text-align:center;">
+            <div style="font-weight:800;color:var(--text-blue);">🎮 Open 4 Fun — Not Saved</div>
+            <div class="muted-xs" style="margin-top:2px;">
+              If bought for ${gbp(pack.price_pence)}: <strong class="mono" style="color:${diff >= 0 ? 'var(--text-green)' : 'var(--text-red)'};">${diff >= 0 ? '+' : ''}${gbp(diff)}</strong>
+            </div>
+          </div>`;
+      } else if (p.decision === 'pending') {
         actionHtml = `
           <div class="decision-btn-row">
             <button class="btn btn-gold btn-sm" onclick="decideRipCard(${p.vault_id}, 'sell')">
@@ -6882,10 +6917,26 @@ function renderRipRevealModal(isInitialReveal = false) {
     .join('');
 
   const u = activeUser();
-  const canPickAnother = !isFreeReward && u && u.coins_pence >= pack.price_pence * sess.count;
+  const canBuyReal = u && !isHouseholdAccount() && u.coins_pence >= pack.price_pence;
+  const canPickAnother = !isFreeReward && !isDemo && u && u.coins_pence >= pack.price_pence * sess.count;
 
   let footerHtml = '';
-  if (!allDecided) {
+  if (isDemo) {
+    footerHtml = `
+      <div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin-top:14px;">
+        <button class="btn btn-fun" onclick="openPackCarousel('${esc(pack.id)}', 1, true)">
+          🎮 Open Another 4 Fun (Free)
+        </button>
+        ${
+          canBuyReal
+            ? `<button class="btn btn-gold" onclick="openPackCarousel('${esc(pack.id)}', 1, false)">
+                 🎴 Buy &amp; Rip for Real (${gbp(pack.price_pence)})
+               </button>`
+            : ''
+        }
+        <button class="btn" onclick="finishRipSession()">Close</button>
+      </div>`;
+  } else if (!allDecided) {
     footerHtml = `
       <div style="margin-top:12px;">
         <div class="muted-xs" style="margin-bottom:10px;">
@@ -6905,7 +6956,7 @@ function renderRipRevealModal(isInitialReveal = false) {
       <div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin-top:14px;">
         ${
           canPickAnother
-            ? `<button class="btn btn-primary" onclick="openPackCarousel('${pack.id}', ${sess.count})">
+            ? `<button class="btn btn-primary" onclick="openPackCarousel('${pack.id}', ${sess.count}, false)">
                  🎴 Pick Another Pack (${gbp(pack.price_pence * sess.count)})
                </button>`
             : ''
@@ -6916,10 +6967,12 @@ function renderRipRevealModal(isInitialReveal = false) {
 
   openModal(`
     <div id="reveal-stage-root" class="rip-stage" style="position:relative;overflow:hidden;">
+      ${isDemo ? `<div class="fun-mode-pill" style="margin-bottom:8px;">🎮 OPEN 4 FUN PREVIEW — NO COINS SPENT • CARD NOT SAVED</div>` : ''}
       ${topBand === 'grail' || topBand === 'chase' || topBand === 'hit' ? `<div class="hype-banner hype-${topBand}">${heading}</div>` : `<h2 style="font-family:'Space Grotesk',sans-serif;font-size:1.45rem;">${heading}</h2>`}
       <div class="muted-xs" style="margin-top:4px;">
-        Total Pull Value: <strong class="mono" style="color:var(--text-gold);">${gbp(totalMarket)}</strong>
-        • Your Balance: <strong class="mono" style="color:var(--text-green);">${gbp(u?.coins_pence || 0)}</strong>
+        ${isDemo
+          ? `Preview Card Value: <strong class="mono" style="color:var(--text-gold);">${gbp(totalMarket)}</strong> • Pack Price: <strong class="mono">${gbp(pack.price_pence)}</strong> (Not Charged)`
+          : `Total Pull Value: <strong class="mono" style="color:var(--text-gold);">${gbp(totalMarket)}</strong> • Your Balance: <strong class="mono" style="color:var(--text-green);">${gbp(u?.coins_pence || 0)}</strong>`}
       </div>
       <div class="pulls-reveal-grid">${cardsHtml}</div>
       ${footerHtml}

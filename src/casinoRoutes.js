@@ -72,6 +72,43 @@ function getUserCasinoStats(db, userId) {
   };
 }
 
+// Bounded in-memory Play 4 Fun sessions (completely isolated from SQLite casino_sessions & balances!)
+const funSessions = new Map();
+const MAX_FUN_SESSIONS = 2000;
+
+function funKey(householdSlug, userId, game) {
+  return `${householdSlug || 'default'}:${userId}:${game}`;
+}
+
+function setFunSession(key, val) {
+  if (funSessions.size >= MAX_FUN_SESSIONS && !funSessions.has(key)) {
+    const oldest = funSessions.keys().next().value;
+    if (oldest !== undefined) funSessions.delete(oldest);
+  }
+  funSessions.set(key, val);
+}
+
+function validateFunStake(stakePenceRaw, cfg) {
+  const stake = Math.round(Number(stakePenceRaw) || 0);
+  if (stake < 10) return { error: 'Minimum stake is £0.10 (10p)' };
+  if (stake > cfg.max_bet_pence) {
+    return { error: `Max stake is capped at ${formatGbp(cfg.max_bet_pence)}` };
+  }
+  return { ok: true, stake };
+}
+
+function buildFunOutcome(stake, payout) {
+  const safePayout = Math.max(0, Math.round(Number(payout) || 0));
+  const mult = stake > 0 ? Number((safePayout / stake).toFixed(2)) : 0;
+  return {
+    fun_mode: true,
+    stake_pence: stake,
+    payout_pence: safePayout,
+    net_pence: safePayout - stake,
+    multiplier: mult,
+  };
+}
+
 function validateAndDebitStake(db, user, stakePenceRaw, cfg) {
   const stake = Math.round(Number(stakePenceRaw) || 0);
   if (stake < 10) return { error: 'Minimum bet is £0.10 (10p)' };
@@ -423,9 +460,10 @@ function calcHiLoStepMult(curVal, direction, cfg) {
 // ROUTE HANDLER
 // ============================================================================
 async function handleCasinoApi(req, res, urlObj, ctx) {
-  const { db, authUser, isAdmin, isShared, json, readJsonBody, logActivity } = ctx;
+  const { db, authUser, isAdmin, isShared, householdSlug, json, readJsonBody, logActivity } = ctx;
   const { pathname } = urlObj;
   const method = req.method;
+  const hhSlug = householdSlug || 'default';
 
   if (!pathname.startsWith('/api/casino') && pathname !== '/api/admin/casino-settings') {
     return false;
@@ -511,11 +549,53 @@ async function handleCasinoApi(req, res, urlObj, ctx) {
 
     const freshUser = db.prepare('SELECT coins_pence FROM users WHERE id = ?').get(authUser.id);
 
+    // Also include active in-memory Play 4 Fun sessions (never leaks hidden mines or dealer hole card)
+    const funSessionsOut = {};
+    const bjFun = funSessions.get(funKey(hhSlug, authUser.id, 'blackjack'));
+    if (bjFun) {
+      funSessionsOut.blackjack = {
+        fun_mode: true,
+        stake_pence: bjFun.stake,
+        player: bjFun.player,
+        dealer_visible: [bjFun.dealer[0], { rank: '?', suit: '?' }],
+        player_total: handTotal(bjFun.player).total,
+        can_double: bjFun.player.length === 2,
+      };
+    }
+    const minesFun = funSessions.get(funKey(hhSlug, authUser.id, 'mines'));
+    if (minesFun) {
+      funSessionsOut.mines = {
+        fun_mode: true,
+        stake_pence: minesFun.stake,
+        mine_count: minesFun.mine_count,
+        revealed: minesFun.revealed,
+        current_mult: calcMinesMultiplier(minesFun.mine_count, minesFun.revealed.length, cfg),
+        next_mult: calcMinesMultiplier(minesFun.mine_count, minesFun.revealed.length + 1, cfg),
+        cashout_pence: minesFun.revealed.length ? Math.round(minesFun.stake * calcMinesMultiplier(minesFun.mine_count, minesFun.revealed.length, cfg)) : 0,
+      };
+    }
+    const hiloFun = funSessions.get(funKey(hhSlug, authUser.id, 'hilo'));
+    if (hiloFun) {
+      const curVal = cardRankVal(hiloFun.current_card.rank);
+      funSessionsOut.hilo = {
+        fun_mode: true,
+        stake_pence: hiloFun.stake,
+        current_card: hiloFun.current_card,
+        history: hiloFun.history,
+        streak: hiloFun.streak,
+        current_mult: hiloFun.current_mult,
+        cashout_pence: hiloFun.streak > 0 ? Math.round(hiloFun.stake * hiloFun.current_mult) : 0,
+        high_mult: calcHiLoStepMult(curVal, 'high', cfg),
+        low_mult: calcHiLoStepMult(curVal, 'low', cfg),
+      };
+    }
+
     return json(res, 200, {
       config: cfg,
       coins_pence: freshUser?.coins_pence || 0,
       stats: getUserCasinoStats(db, authUser.id),
       active_sessions: activeSessions,
+      fun_sessions: funSessionsOut,
       recent,
       scratch_tiers: Object.values(SCRATCH_TIERS),
     });
@@ -524,10 +604,12 @@ async function handleCasinoApi(req, res, urlObj, ctx) {
   // 1. SLOTS
   if (method === 'POST' && pathname === '/api/casino/slots/spin') {
     const body = await readJsonBody(req);
-    const debit = validateAndDebitStake(db, authUser, body.stake_pence, cfg);
+    const isFun = Boolean(body.fun_mode);
+    const debit = isFun ? validateFunStake(body.stake_pence, cfg) : validateAndDebitStake(db, authUser, body.stake_pence, cfg);
     if (debit.error) return json(res, 400, { error: debit.error });
 
     const out = playSlots(debit.stake, cfg);
+    if (isFun) return json(res, 200, { ok: true, ...out, ...buildFunOutcome(debit.stake, out.payout) });
     const summary = out.payout > 0
       ? `🎰 ${authUser.name} spun ${out.reels.join(' ')} (${out.label}) — won ${formatGbp(out.payout)} on ${formatGbp(debit.stake)} bet!`
       : `🎰 ${authUser.name} spun ${out.reels.join(' ')} (${formatGbp(debit.stake)})`;
@@ -538,14 +620,16 @@ async function handleCasinoApi(req, res, urlObj, ctx) {
   // 2. ROULETTE
   if (method === 'POST' && pathname === '/api/casino/roulette/spin') {
     const body = await readJsonBody(req);
+    const isFun = Boolean(body.fun_mode);
     const betType = String(body.bet_type || 'red');
     const validTypes = ['red', 'black', 'even', 'odd', 'low', 'high', 'dozen1', 'dozen2', 'dozen3', 'straight'];
     if (!validTypes.includes(betType)) return json(res, 400, { error: 'Invalid roulette bet type' });
 
-    const debit = validateAndDebitStake(db, authUser, body.stake_pence, cfg);
+    const debit = isFun ? validateFunStake(body.stake_pence, cfg) : validateAndDebitStake(db, authUser, body.stake_pence, cfg);
     if (debit.error) return json(res, 400, { error: debit.error });
 
     const out = playRoulette(debit.stake, betType, body.bet_number, cfg);
+    if (isFun) return json(res, 200, { ok: true, ...out, ...buildFunOutcome(debit.stake, out.payout) });
     const summary = out.won
       ? `🎡 ${authUser.name} hit Roulette ${out.pocket} (${out.color}) on ${out.bet_desc} — won ${formatGbp(out.payout)}!`
       : `🎡 ${authUser.name} bet ${out.bet_desc} (${formatGbp(debit.stake)}) — landed ${out.pocket} (${out.color})`;
@@ -556,10 +640,12 @@ async function handleCasinoApi(req, res, urlObj, ctx) {
   // 3. PLINKO
   if (method === 'POST' && pathname === '/api/casino/plinko/drop') {
     const body = await readJsonBody(req);
-    const debit = validateAndDebitStake(db, authUser, body.stake_pence, cfg);
+    const isFun = Boolean(body.fun_mode);
+    const debit = isFun ? validateFunStake(body.stake_pence, cfg) : validateAndDebitStake(db, authUser, body.stake_pence, cfg);
     if (debit.error) return json(res, 400, { error: debit.error });
 
     const out = playPlinko(debit.stake, body.rows, body.risk, cfg);
+    if (isFun) return json(res, 200, { ok: true, ...out, ...buildFunOutcome(debit.stake, out.payout) });
     const summary = `📍 ${authUser.name} dropped Plinko (${out.rows} rows, ${out.risk}) → ${out.mult}× (${formatGbp(out.payout)} on ${formatGbp(debit.stake)})`;
     const settled = settleCasinoOutcome(db, authUser, { game: 'plinko', stake: debit.stake, payout: out.payout, summary, logActivity });
     return json(res, 200, { ok: true, ...out, ...settled });
@@ -568,11 +654,13 @@ async function handleCasinoApi(req, res, urlObj, ctx) {
   // 4. SCRATCH CARDS
   if (method === 'POST' && pathname === '/api/casino/scratch/buy') {
     const body = await readJsonBody(req);
+    const isFun = Boolean(body.fun_mode);
     const tier = SCRATCH_TIERS[body.tier_id] || SCRATCH_TIERS.bronze;
-    const debit = validateAndDebitStake(db, authUser, tier.price_pence, cfg);
+    const debit = isFun ? { ok: true, stake: tier.price_pence } : validateAndDebitStake(db, authUser, tier.price_pence, cfg);
     if (debit.error) return json(res, 400, { error: debit.error });
 
     const out = playScratchCard(tier.id, cfg);
+    if (isFun) return json(res, 200, { ok: true, ...out, ...buildFunOutcome(debit.stake, out.payout) });
     const summary = out.payout > 0
       ? `🎫 ${authUser.name} scratched 3× ${out.win_symbol} on ${tier.name} — won ${formatGbp(out.payout)}!`
       : `🎫 ${authUser.name} scratched a ${tier.name} — no 3-of-a-kind`;
@@ -582,10 +670,34 @@ async function handleCasinoApi(req, res, urlObj, ctx) {
 
   // 5. BLACKJACK
   if (method === 'POST' && pathname === '/api/casino/blackjack/start') {
+    const body = await readJsonBody(req);
+    const isFun = Boolean(body.fun_mode);
+    if (isFun) {
+      const k = funKey(hhSlug, authUser.id, 'blackjack');
+      if (funSessions.has(k)) return json(res, 400, { error: 'Finish your active Play 4 Fun Blackjack hand first!' });
+      const debit = validateFunStake(body.stake_pence, cfg);
+      if (debit.error) return json(res, 400, { error: debit.error });
+      const st = { stake: debit.stake, player: [drawCard(), drawCard()], dealer: [drawCard(), drawCard()] };
+      const pTot = handTotal(st.player).total;
+      const dTot = handTotal(st.dealer).total;
+      if (pTot === 21 || dTot === 21) {
+        const outcome = resolveBlackjackHand(st, cfg);
+        return json(res, 200, {
+          ok: true, finished: true, player: st.player, dealer: st.dealer,
+          player_total: pTot, dealer_total: dTot, ...outcome, ...buildFunOutcome(debit.stake, outcome.payout),
+        });
+      }
+      setFunSession(k, st);
+      return json(res, 200, {
+        ok: true, fun_mode: true, finished: false,
+        stake_pence: debit.stake, player: st.player, dealer_visible: [st.dealer[0], { rank: '?', suit: '?' }],
+        player_total: pTot, can_double: true,
+      });
+    }
+
     const existing = db.prepare(`SELECT id FROM casino_sessions WHERE user_id = ? AND game = 'blackjack' AND status = 'active'`).get(authUser.id);
     if (existing) return json(res, 400, { error: 'Finish your active Blackjack hand first!' });
 
-    const body = await readJsonBody(req);
     const debit = validateAndDebitStake(db, authUser, body.stake_pence, cfg);
     if (debit.error) return json(res, 400, { error: debit.error });
 
@@ -615,11 +727,52 @@ async function handleCasinoApi(req, res, urlObj, ctx) {
   }
 
   if (method === 'POST' && pathname === '/api/casino/blackjack/action') {
-    const sess = db.prepare(`SELECT * FROM casino_sessions WHERE user_id = ? AND game = 'blackjack' AND status = 'active' ORDER BY id DESC LIMIT 1`).get(authUser.id);
-    if (!sess) return json(res, 400, { error: 'No active Blackjack hand found' });
     const body = await readJsonBody(req);
+    const isFun = Boolean(body.fun_mode);
     const action = String(body.action || '');
     if (!['hit', 'stand', 'double'].includes(action)) return json(res, 400, { error: 'Action must be hit, stand, or double' });
+
+    if (isFun) {
+      const k = funKey(hhSlug, authUser.id, 'blackjack');
+      const st = funSessions.get(k);
+      if (!st) return json(res, 400, { error: 'No active Play 4 Fun Blackjack hand found' });
+      if (action === 'double') {
+        if (st.player.length !== 2) return json(res, 400, { error: 'Can only Double Down on your opening 2 cards' });
+        st.stake *= 2;
+        st.player.push(drawCard());
+      } else if (action === 'hit') {
+        st.player.push(drawCard());
+      }
+      const pInfo = handTotal(st.player);
+      const mustStand = action === 'stand' || action === 'double' || pInfo.total >= 21;
+      if (!mustStand) {
+        return json(res, 200, {
+          ok: true, fun_mode: true, finished: false, stake_pence: st.stake,
+          player: st.player, dealer_visible: [st.dealer[0], { rank: '?', suit: '?' }],
+          player_total: pInfo.total, can_double: false,
+        });
+      }
+      if (pInfo.total <= 21) {
+        while (true) {
+          const dInfo = handTotal(st.dealer);
+          if (dInfo.total < 17 || (dInfo.total === 17 && dInfo.soft)) {
+            st.dealer.push(drawCard());
+          } else {
+            break;
+          }
+        }
+      }
+      funSessions.delete(k);
+      const outcome = resolveBlackjackHand(st, cfg);
+      const dTot = handTotal(st.dealer).total;
+      return json(res, 200, {
+        ok: true, finished: true, player: st.player, dealer: st.dealer,
+        player_total: pInfo.total, dealer_total: dTot, ...outcome, ...buildFunOutcome(st.stake, outcome.payout),
+      });
+    }
+
+    const sess = db.prepare(`SELECT * FROM casino_sessions WHERE user_id = ? AND game = 'blackjack' AND status = 'active' ORDER BY id DESC LIMIT 1`).get(authUser.id);
+    if (!sess) return json(res, 400, { error: 'No active Blackjack hand found' });
 
     const st = JSON.parse(sess.state_json);
     if (action === 'double') {
@@ -674,11 +827,29 @@ async function handleCasinoApi(req, res, urlObj, ctx) {
 
   // 6. MINES (5x5 Grid)
   if (method === 'POST' && pathname === '/api/casino/mines/start') {
+    const body = await readJsonBody(req);
+    const isFun = Boolean(body.fun_mode);
+    const mineCount = [3, 5, 10, 15].includes(Number(body.mine_count)) ? Number(body.mine_count) : 5;
+
+    if (isFun) {
+      const k = funKey(hhSlug, authUser.id, 'mines');
+      if (funSessions.has(k)) return json(res, 400, { error: 'Finish your active Play 4 Fun Mines board first!' });
+      const debit = validateFunStake(body.stake_pence, cfg);
+      if (debit.error) return json(res, 400, { error: debit.error });
+      const mines = new Set();
+      while (mines.size < mineCount) mines.add(crypto.randomInt(0, 25));
+      const st = { stake: debit.stake, mine_count: mineCount, mines: [...mines], revealed: [] };
+      setFunSession(k, st);
+      return json(res, 200, {
+        ok: true, fun_mode: true, stake_pence: debit.stake,
+        mine_count: mineCount, revealed: [], current_mult: 1.0,
+        next_mult: calcMinesMultiplier(mineCount, 1, cfg), cashout_pence: 0,
+      });
+    }
+
     const existing = db.prepare(`SELECT id FROM casino_sessions WHERE user_id = ? AND game = 'mines' AND status = 'active'`).get(authUser.id);
     if (existing) return json(res, 400, { error: 'Finish or cash out your active Mines board first!' });
 
-    const body = await readJsonBody(req);
-    const mineCount = [3, 5, 10, 15].includes(Number(body.mine_count)) ? Number(body.mine_count) : 5;
     const debit = validateAndDebitStake(db, authUser, body.stake_pence, cfg);
     if (debit.error) return json(res, 400, { error: debit.error });
 
@@ -698,11 +869,37 @@ async function handleCasinoApi(req, res, urlObj, ctx) {
   }
 
   if (method === 'POST' && pathname === '/api/casino/mines/reveal') {
-    const sess = db.prepare(`SELECT * FROM casino_sessions WHERE user_id = ? AND game = 'mines' AND status = 'active' ORDER BY id DESC LIMIT 1`).get(authUser.id);
-    if (!sess) return json(res, 400, { error: 'No active Mines game' });
     const body = await readJsonBody(req);
+    const isFun = Boolean(body.fun_mode);
     const tile = Number(body.tile);
     if (!Number.isInteger(tile) || tile < 0 || tile > 24) return json(res, 400, { error: 'Invalid tile index (0–24)' });
+
+    if (isFun) {
+      const k = funKey(hhSlug, authUser.id, 'mines');
+      const st = funSessions.get(k);
+      if (!st) return json(res, 400, { error: 'No active Play 4 Fun Mines game' });
+      if (st.revealed.includes(tile)) return json(res, 400, { error: 'Tile already revealed' });
+      if (st.mines.includes(tile)) {
+        funSessions.delete(k);
+        return json(res, 200, { ok: true, hit_mine: true, tile, mines: st.mines, revealed: st.revealed, ...buildFunOutcome(st.stake, 0) });
+      }
+      st.revealed.push(tile);
+      const curMult = calcMinesMultiplier(st.mine_count, st.revealed.length, cfg);
+      const safeLeft = 25 - st.mine_count - st.revealed.length;
+      if (safeLeft <= 0) {
+        const payout = Math.round(st.stake * curMult);
+        funSessions.delete(k);
+        return json(res, 200, { ok: true, hit_mine: false, cleared_all: true, tile, mines: st.mines, revealed: st.revealed, current_mult: curMult, ...buildFunOutcome(st.stake, payout) });
+      }
+      return json(res, 200, {
+        ok: true, fun_mode: true, hit_mine: false, cleared_all: false, tile, revealed: st.revealed,
+        current_mult: curMult, next_mult: calcMinesMultiplier(st.mine_count, st.revealed.length + 1, cfg),
+        cashout_pence: Math.round(st.stake * curMult),
+      });
+    }
+
+    const sess = db.prepare(`SELECT * FROM casino_sessions WHERE user_id = ? AND game = 'mines' AND status = 'active' ORDER BY id DESC LIMIT 1`).get(authUser.id);
+    if (!sess) return json(res, 400, { error: 'No active Mines game' });
 
     const st = JSON.parse(sess.state_json);
     if (st.revealed.includes(tile)) return json(res, 400, { error: 'Tile already revealed' });
@@ -736,6 +933,19 @@ async function handleCasinoApi(req, res, urlObj, ctx) {
   }
 
   if (method === 'POST' && pathname === '/api/casino/mines/cashout') {
+    const body = await readJsonBody(req);
+    const isFun = Boolean(body.fun_mode);
+    if (isFun) {
+      const k = funKey(hhSlug, authUser.id, 'mines');
+      const st = funSessions.get(k);
+      if (!st) return json(res, 400, { error: 'No active Play 4 Fun Mines game' });
+      if (!st.revealed.length) return json(res, 400, { error: 'Reveal at least 1 tile before finishing!' });
+      const mult = calcMinesMultiplier(st.mine_count, st.revealed.length, cfg);
+      const payout = Math.round(st.stake * mult);
+      funSessions.delete(k);
+      return json(res, 200, { ok: true, cashed_out: true, mines: st.mines, revealed: st.revealed, current_mult: mult, ...buildFunOutcome(st.stake, payout) });
+    }
+
     const sess = db.prepare(`SELECT * FROM casino_sessions WHERE user_id = ? AND game = 'mines' AND status = 'active' ORDER BY id DESC LIMIT 1`).get(authUser.id);
     if (!sess) return json(res, 400, { error: 'No active Mines game' });
     const st = JSON.parse(sess.state_json);
@@ -751,10 +961,28 @@ async function handleCasinoApi(req, res, urlObj, ctx) {
 
   // 7. HI-LO STREAK
   if (method === 'POST' && pathname === '/api/casino/hilo/start') {
+    const body = await readJsonBody(req);
+    const isFun = Boolean(body.fun_mode);
+    if (isFun) {
+      const k = funKey(hhSlug, authUser.id, 'hilo');
+      if (funSessions.has(k)) return json(res, 400, { error: 'Finish your active Play 4 Fun Hi-Lo streak first!' });
+      const debit = validateFunStake(body.stake_pence, cfg);
+      if (debit.error) return json(res, 400, { error: debit.error });
+      const first = drawCard();
+      const st = { stake: debit.stake, current_card: first, history: [first], streak: 0, current_mult: 1.0 };
+      setFunSession(k, st);
+      const curVal = cardRankVal(first.rank);
+      return json(res, 200, {
+        ok: true, fun_mode: true, stake_pence: debit.stake,
+        current_card: first, history: st.history, streak: 0, current_mult: 1.0,
+        cashout_pence: 0, high_mult: calcHiLoStepMult(curVal, 'high', cfg),
+        low_mult: calcHiLoStepMult(curVal, 'low', cfg),
+      });
+    }
+
     const existing = db.prepare(`SELECT id FROM casino_sessions WHERE user_id = ? AND game = 'hilo' AND status = 'active'`).get(authUser.id);
     if (existing) return json(res, 400, { error: 'Finish or cash out your active Hi-Lo streak first!' });
 
-    const body = await readJsonBody(req);
     const debit = validateAndDebitStake(db, authUser, body.stake_pence, cfg);
     if (debit.error) return json(res, 400, { error: debit.error });
 
@@ -773,11 +1001,41 @@ async function handleCasinoApi(req, res, urlObj, ctx) {
   }
 
   if (method === 'POST' && pathname === '/api/casino/hilo/guess') {
-    const sess = db.prepare(`SELECT * FROM casino_sessions WHERE user_id = ? AND game = 'hilo' AND status = 'active' ORDER BY id DESC LIMIT 1`).get(authUser.id);
-    if (!sess) return json(res, 400, { error: 'No active Hi-Lo game' });
     const body = await readJsonBody(req);
+    const isFun = Boolean(body.fun_mode);
     const dir = body.direction === 'high' ? 'high' : body.direction === 'low' ? 'low' : null;
     if (!dir) return json(res, 400, { error: 'direction must be "high" or "low"' });
+
+    if (isFun) {
+      const k = funKey(hhSlug, authUser.id, 'hilo');
+      const st = funSessions.get(k);
+      if (!st) return json(res, 400, { error: 'No active Play 4 Fun Hi-Lo game' });
+      const curVal = cardRankVal(st.current_card.rank);
+      const stepMult = calcHiLoStepMult(curVal, dir, cfg);
+      if (!stepMult) return json(res, 400, { error: dir === 'high' ? 'Already at King (highest) — pick Lower!' : 'Already at Ace (lowest) — pick Higher!' });
+      const nextCard = drawCard();
+      const nextVal = cardRankVal(nextCard.rank);
+      const won = dir === 'high' ? nextVal > curVal : nextVal < curVal;
+      st.history.push(nextCard);
+      st.current_card = nextCard;
+      if (!won) {
+        funSessions.delete(k);
+        return json(res, 200, { ok: true, won: false, next_card: nextCard, history: st.history, streak: st.streak, ...buildFunOutcome(st.stake, 0) });
+      }
+      st.streak += 1;
+      st.current_mult = Number(Math.min(50, st.current_mult * stepMult).toFixed(2));
+      const nv = cardRankVal(nextCard.rank);
+      return json(res, 200, {
+        ok: true, fun_mode: true, won: true, next_card: nextCard, current_card: nextCard, history: st.history,
+        streak: st.streak, current_mult: st.current_mult,
+        cashout_pence: Math.round(st.stake * st.current_mult),
+        high_mult: calcHiLoStepMult(nv, 'high', cfg),
+        low_mult: calcHiLoStepMult(nv, 'low', cfg),
+      });
+    }
+
+    const sess = db.prepare(`SELECT * FROM casino_sessions WHERE user_id = ? AND game = 'hilo' AND status = 'active' ORDER BY id DESC LIMIT 1`).get(authUser.id);
+    if (!sess) return json(res, 400, { error: 'No active Hi-Lo game' });
 
     const st = JSON.parse(sess.state_json);
     const curVal = cardRankVal(st.current_card.rank);
@@ -814,6 +1072,18 @@ async function handleCasinoApi(req, res, urlObj, ctx) {
   }
 
   if (method === 'POST' && pathname === '/api/casino/hilo/cashout') {
+    const body = await readJsonBody(req);
+    const isFun = Boolean(body.fun_mode);
+    if (isFun) {
+      const k = funKey(hhSlug, authUser.id, 'hilo');
+      const st = funSessions.get(k);
+      if (!st) return json(res, 400, { error: 'No active Play 4 Fun Hi-Lo game' });
+      if (st.streak <= 0) return json(res, 400, { error: 'Win at least 1 card guess before finishing!' });
+      const payout = Math.round(st.stake * st.current_mult);
+      funSessions.delete(k);
+      return json(res, 200, { ok: true, cashed_out: true, streak: st.streak, current_mult: st.current_mult, ...buildFunOutcome(st.stake, payout) });
+    }
+
     const sess = db.prepare(`SELECT * FROM casino_sessions WHERE user_id = ? AND game = 'hilo' AND status = 'active' ORDER BY id DESC LIMIT 1`).get(authUser.id);
     if (!sess) return json(res, 400, { error: 'No active Hi-Lo game' });
     const st = JSON.parse(sess.state_json);

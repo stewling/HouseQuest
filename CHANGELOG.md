@@ -2,6 +2,14 @@
 
 All notable changes to **HouseQuest** are documented in this file.
 
+## [1.9.2] - 2026-12-17 — Casino Play 4 Fun & Pack Arena Open 4 Fun
+### Added
+- **🎮 Casino — Play 4 Fun Mode**: Toggle between **🪙 Real Coins** and **🎮 Play 4 Fun** at the top of the Casino to play all 7 games (`Blackjack`, `Roulette`, `777 Slots`, `Mines`, `Plinko`, `Hi-Lo`, `Scratch Cards`) completely free! Zero coins are spent or credited, daily wager limits & stats remain untouched, and in-memory Play 4 Fun sessions are completely isolated from real sessions.
+- **🎮 Pack Arena — Open 4 Fun (Free Preview)**: Tap **🎮 Open 4 Fun** on any booster pack to spin the 3D pack ring, tear open the foil pack, and see the exact card you *could* have pulled (with market value and simulated profit/loss)—without spending coins or saving anything to your Vault, Pulldex, or Activity Log.
+
+### Changed
+- **Cleaner Login Screen**: Removed the subtitle line below the household title on the Login Screen for a cleaner, tighter layout.
+
 ## [1.9.1] - 2026-12-17 — Mobile Firefox & Cross-Browser Login Stability
 ### Fixed
 - **Mobile Firefox Password Keyboard & Scroll-Up Bug**: Fixed the root viewport (`html`/`body`), mobile `.auth-screen` layout (`min-height: auto; justify-content: flex-start`), seasonal overlay `resize` guard (ignores height-only soft-keyboard resizes while an input is focused), and in-place avatar switching (`selectLoginAvatar` no longer destroys/rebuilds the login DOM) so tapping the password field on Mobile Firefox keeps the keyboard open with zero scroll jump.
