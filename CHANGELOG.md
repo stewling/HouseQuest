@@ -2,12 +2,13 @@
 
 All notable changes to **HouseQuest** are documented in this file.
 
-## [1.8.0] - 2026-12-17 — Fridge Post-It Notepad & Mobile Casino Grid
+## [1.8.0] - 2026-12-17 — Fridge Post-It Notepad, Team Speed Clean Blitz & Mobile Casino Grid
 ### Added
 - **📝 Fridge Post-It Notepad (Shared Fridge Board + Private Notes)**: Stick colourful magnetic Post-It notes onto your household's shared brushed-steel Fridge Door — or keep personal memos in your own **🔒 Private Notes** board (strictly private per user, server-side enforced). Includes 6 pastel Post-It colours, 10 fridge magnets, Pin-to-Top, live search, colour filters, and full JSON backup/restore support.
+- **🤝 Team & Split Mode for 15-Minute Speed Clean Blitz**: Pick who completed each Blitz chore individually (e.g. partner tackles one big chore while you handle the other three), tap **🤝 50/50** on any individual Blitz task, or toggle **🤝 Split All Tasks** to split the entire Blitz with your partner or whole household.
 
 ### Changed
-- **📱 Mobile Casino Game Picker**: Replaced the horizontally scrollable Casino tab bar with a clean wrapped grid so all 7 Casino games are immediately visible at once on phones with zero sideways scrolling.
+- **📱 Mobile Casino Game Picker**: Replaced the horizontally scrollable Casino tab bar with a clean 3-3-1 wrapped grid (full-width **🎫 Scratch Cards** button on row 3) so all 7 Casino games fit cleanly on phones with zero sideways scrolling or text clipping.
 
 ## [1.7.0] - 2026-12-16 — Casino (7 Games) & Internet Security Hardening
 ### Added

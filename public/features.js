@@ -701,6 +701,10 @@ function openSpeedCleanModal() {
   );
   if (!allChores.length) return toast('Add some chores first to start a 15-Minute Speed Clean!', 'info');
 
+  const players = (state.data?.users || []).filter(u => u.role !== 'household');
+  const me = state.data?.active_user;
+  const defaultPartner = players.find(p => p.id !== me?.id) || players[0] || null;
+
   if (!featuresState.blitz.open) {
     const urgent = allChores
       .slice()
@@ -709,11 +713,30 @@ function openSpeedCleanModal() {
       .map(c => c.id);
     featuresState.blitz.choreIds = urgent;
     featuresState.blitz.completedIds = [];
+    featuresState.blitz.completedLabels = {};
+    featuresState.blitz.actorByChore = {};
+    featuresState.blitz.mode = 'per_task'; // 'per_task' | 'split_all'
+    featuresState.blitz.partnerId = defaultPartner ? String(defaultPartner.id) : '';
     featuresState.blitz.secondsLeft = 15 * 60;
     featuresState.blitz.running = false;
     featuresState.blitz.open = true;
   }
   renderSpeedCleanModal();
+}
+
+function setBlitzMode(mode) {
+  featuresState.blitz.mode = mode === 'split_all' ? 'split_all' : 'per_task';
+  renderSpeedCleanModal();
+}
+
+function setBlitzPartner(partnerVal) {
+  featuresState.blitz.partnerId = String(partnerVal || '');
+  renderSpeedCleanModal();
+}
+
+function setBlitzChoreActor(choreId, userId) {
+  if (!featuresState.blitz.actorByChore) featuresState.blitz.actorByChore = {};
+  featuresState.blitz.actorByChore[choreId] = Number(userId);
 }
 
 function renderSpeedCleanModal() {
@@ -727,12 +750,30 @@ function renderSpeedCleanModal() {
   const doneCount = picked.filter(c => b.completedIds.includes(c.id)).length;
   const allDone = picked.length > 0 && doneCount === picked.length;
 
+  const me = state.data?.active_user;
+  const isShared = me?.role === 'household';
+  const canPickActor = me?.role !== 'child';
+  const players = (state.data?.users || []).filter(u => u.role !== 'household');
+  const otherPlayers = players.filter(p => p.id !== me?.id);
+  const hasTeam = players.length >= 2;
+
+  if (hasTeam && !b.partnerId) {
+    b.partnerId = otherPlayers.length ? String(otherPlayers[0].id) : 'all';
+  }
+  const splitAllMode = hasTeam && b.mode === 'split_all';
+  const partnerObj = players.find(p => String(p.id) === String(b.partnerId));
+  const splitTargetLabel = b.partnerId === 'all' || isShared
+    ? `All ${players.length} Members`
+    : partnerObj
+    ? `50/50 w/ ${partnerObj.avatar} ${partnerObj.name}`
+    : '50/50';
+
   openModal(`
     <div class="modal-head">
       <h2>⏱️ 15-Minute Speed Clean Blitz</h2>
       <button class="modal-close" onclick="closeSpeedCleanModal()">✕</button>
     </div>
-    <div style="text-align:center;margin-bottom:14px;">
+    <div style="text-align:center;margin-bottom:12px;">
       <div class="blitz-timer-display ${b.running ? 'is-running' : ''} ${b.secondsLeft <= 60 ? 'is-low' : ''}">
         ${mins}:${secs}
       </div>
@@ -747,21 +788,68 @@ function renderSpeedCleanModal() {
       </div>
     </div>
 
+    ${hasTeam ? `
+      <div class="blitz-team-bar">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-xs ${!splitAllMode ? 'btn-primary' : ''}" onclick="setBlitzMode('per_task')">
+              👤 Pick Per Task
+            </button>
+            <button type="button" class="btn btn-xs ${splitAllMode ? 'btn-gold' : ''}" onclick="setBlitzMode('split_all')">
+              🤝 Split All Tasks
+            </button>
+          </div>
+          ${!isShared ? `
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <span class="muted-xs" style="font-weight:700;">Split with:</span>
+              <select class="blitz-who-select" style="min-width:120px;flex:0 1 auto;" onchange="setBlitzPartner(this.value)">
+                ${otherPlayers.map(p => `<option value="${p.id}" ${String(b.partnerId) === String(p.id) ? 'selected' : ''}>${esc(p.avatar)} ${esc(p.name)} (50/50)</option>`).join('')}
+                ${players.length > 2 ? `<option value="all" ${b.partnerId === 'all' ? 'selected' : ''}>🏠 Everyone (Even Split)</option>` : ''}
+              </select>
+            </div>
+          ` : `<span class="muted-xs">Split All splits evenly across all ${players.length} members</span>`}
+        </div>
+      </div>
+    ` : ''}
+
     <div style="display:flex;flex-direction:column;gap:8px;">
       ${picked.map(c => {
         const isDone = b.completedIds.includes(c.id);
+        const doneLabel = b.completedLabels?.[c.id] || '✓ Done!';
+        const defaultActorId = b.actorByChore?.[c.id] || (isShared ? (players[0]?.id || 0) : (me?.id || 0));
         return `
-          <div class="insight-slip-row" style="${isDone ? 'opacity:0.55;' : ''}">
-            <div style="flex:1;min-width:0;">
-              <div style="font-weight:800;font-size:0.92rem;${isDone ? 'text-decoration:line-through;' : ''}">
-                ${esc(c.room_icon)} ${esc(c.title)}
+          <div class="blitz-chore-card" style="${isDone ? 'opacity:0.6;' : ''}">
+            <div class="blitz-chore-top">
+              <div style="flex:1;min-width:0;">
+                <div style="font-weight:800;font-size:0.92rem;${isDone ? 'text-decoration:line-through;' : ''}">
+                  ${esc(c.room_icon)} ${esc(c.title)}
+                </div>
+                <div class="muted-xs">${esc(c.room_name)} • ${c.health.hp}% HP • +${gbp(c.reward_pence)}</div>
               </div>
-              <div class="muted-xs">${esc(c.room_name)} • ${c.health.hp}% HP • +${gbp(c.reward_pence)}</div>
+              ${isDone ? `<span class="hp-pill healthy">${esc(doneLabel)}</span>` : ''}
             </div>
-            ${isDone
-              ? `<span class="hp-pill healthy">✓ Done!</span>`
-              : `<button class="btn btn-success btn-sm" onclick="completeBlitzChore(${c.id})">✓ Complete</button>`
-            }
+
+            ${!isDone ? (
+              splitAllMode ? `
+                <div class="blitz-chore-actions">
+                  <button type="button" class="btn btn-gold btn-sm" style="width:100%;" onclick="completeBlitzChore(${c.id}, true)">
+                    🤝 Complete &amp; Split (${esc(splitTargetLabel)})
+                  </button>
+                </div>
+              ` : `
+                <div class="blitz-chore-actions">
+                  ${canPickActor && players.length > 1 ? `
+                    <select class="blitz-who-select" onchange="setBlitzChoreActor(${c.id}, this.value)" aria-label="Who completed ${esc(c.title)}">
+                      ${players.map(p => `<option value="${p.id}" ${Number(defaultActorId) === Number(p.id) ? 'selected' : ''}>Done by: ${esc(p.avatar)} ${esc(p.name)}${p.id === me?.id ? ' (You)' : ''}</option>`).join('')}
+                    </select>
+                  ` : ''}
+                  <button type="button" class="btn btn-success btn-sm" onclick="completeBlitzChore(${c.id}, false)">✓ Done</button>
+                  ${hasTeam ? `
+                    <button type="button" class="btn btn-gold btn-sm" onclick="completeBlitzChore(${c.id}, true)" title="Split this task ${esc(splitTargetLabel)}">🤝 50/50</button>
+                  ` : ''}
+                </div>
+              `
+            ) : ''}
           </div>
         `;
       }).join('')}
@@ -814,25 +902,58 @@ function closeSpeedCleanModal() {
   closeModal();
 }
 
-async function completeBlitzChore(choreId) {
-  const isShared = state.data?.active_user?.role === 'household';
-  if (isShared) {
-    closeSpeedCleanModal();
-    return completeChore(choreId);
+async function completeBlitzChore(choreId, forceSplit = false) {
+  const b = featuresState.blitz;
+  const me = state.data?.active_user;
+  const isShared = me?.role === 'household';
+  const players = (state.data?.users || []).filter(u => u.role !== 'household');
+  const payload = { note: '15-Min Speed Clean Blitz' };
+  let doneBadge = '✓ Done!';
+
+  if (forceSplit && players.length >= 2) {
+    if (isShared || b.partnerId === 'all') {
+      payload.split_household = true;
+      doneBadge = `🤝 Split (${players.length})`;
+    } else {
+      const partnerId = Number(b.partnerId) || players.find(p => p.id !== me?.id)?.id;
+      if (partnerId && partnerId !== me?.id) {
+        payload.split_with_user_id = partnerId;
+        payload.split_ratios = [50, 50];
+        const pObj = players.find(p => p.id === partnerId);
+        doneBadge = `🤝 50/50${pObj ? ` w/ ${pObj.avatar}` : ''}`;
+      } else {
+        payload.split_household = true;
+        doneBadge = `🤝 Split (${players.length})`;
+      }
+    }
+  } else {
+    const chosenId = Number(b.actorByChore?.[choreId] || (isShared ? players[0]?.id : me?.id));
+    if (chosenId && (isShared || (me?.role !== 'child' && chosenId !== me?.id))) {
+      payload.completed_by_user_id = chosenId;
+    }
+    const chosenObj = players.find(p => p.id === chosenId);
+    if (chosenObj) doneBadge = `✓ ${chosenObj.avatar} ${chosenObj.name}`;
   }
+
   try {
     const res = await api(`/api/chores/${choreId}/complete`, {
       method: 'POST',
-      body: JSON.stringify({ note: '15-Min Speed Clean Blitz' }),
+      body: JSON.stringify(payload),
     });
     if (res.pending_approval) {
       toast(res.message, 'info');
+      doneBadge = '🛡️ Pending';
+    } else if (res.split && res.split_members) {
+      toast(`🤝 Blitz split across ${res.split_members.length} members (+${gbp(res.coins_earned)} each)!`, 'gold');
+    } else if (res.split && res.split_with) {
+      toast(`🤝 Blitz 50/50 with ${res.split_with.name}! (+${gbp(res.coins_earned)} each)`, 'gold');
     } else {
-      toast(`⚡ +${gbp(res.coins_earned)} & +${res.xp_earned} XP!`, 'gold');
+      const who = res.completed_by && res.completed_by.id !== me?.id ? `${res.completed_by.avatar} ${res.completed_by.name}: ` : '';
+      toast(`⚡ ${who}+${gbp(res.coins_earned)} & +${res.xp_earned} XP!`, 'gold');
     }
-    if (!featuresState.blitz.completedIds.includes(choreId)) {
-      featuresState.blitz.completedIds.push(choreId);
-    }
+    if (!b.completedIds.includes(choreId)) b.completedIds.push(choreId);
+    if (!b.completedLabels) b.completedLabels = {};
+    b.completedLabels[choreId] = doneBadge;
     await refreshAll();
     renderSpeedCleanModal();
   } catch (err) {

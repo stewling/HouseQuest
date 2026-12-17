@@ -6871,15 +6871,69 @@ body.kid-mode .q-task-desc {
 @media (max-width: 680px) {
   .casino-game-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(98px, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 6px;
   }
   .casino-game-tab {
     padding: 8px 6px;
     border-radius: 12px;
-    font-size: 0.78rem;
+    font-size: 0.76rem;
+    gap: 4px;
+    min-width: 0;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
+  .casino-game-tab:nth-child(7):last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+.blitz-team-bar {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-inset);
+  border: 1px solid var(--border-strong);
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.blitz-chore-card {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-inset);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.blitz-chore-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.blitz-chore-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.blitz-who-select {
+  flex: 1;
+  min-width: 130px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  border: 1px solid var(--border-strong);
+  background: var(--input-bg);
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 700;
 }
 
 /* ============================================================================

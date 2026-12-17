@@ -2700,7 +2700,7 @@ async function handleApiInTenant(req, res, urlObj, currentSlug) {
       const body = await readJsonBody(req);
       const isShared = authUser.role === 'household';
       let targetActor = authUser;
-      if ((isShared || isAdmin) && body.completed_by_user_id) {
+      if (authUser.role !== 'child' && body.completed_by_user_id) {
         const chosen = db.prepare(`SELECT * FROM users WHERE id = ? AND role != 'household'`).get(Number(body.completed_by_user_id));
         if (!chosen) return json(res, 404, { error: 'Selected household member not found' });
         targetActor = chosen;
@@ -2790,7 +2790,7 @@ async function handleApiInTenant(req, res, urlObj, currentSlug) {
       const body = await readJsonBody(req);
       const isShared = authUser.role === 'household';
       let targetActor = authUser;
-      if ((isShared || isAdmin) && body.completed_by_user_id) {
+      if (authUser.role !== 'child' && body.completed_by_user_id) {
         const chosen = db.prepare(`SELECT * FROM users WHERE id = ? AND role != 'household'`).get(Number(body.completed_by_user_id));
         if (!chosen) return json(res, 404, { error: 'Selected household member not found' });
         targetActor = chosen;
