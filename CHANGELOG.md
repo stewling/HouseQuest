@@ -2,6 +2,13 @@
 
 All notable changes to **HouseQuest** are documented in this file.
 
+## [1.12.0] - 2026-12-17 — Animated Pokémon Household Partner & Quest Trail Companion
+### Added
+- **🕹️ Animated Retro Pixel Habitat Partner**: Replaced the static emoji icon on the Household Partner card with live animated Gen 5 Pokémon sprites across all 5 evolution lines (Pikachu, Charmander, Bulbasaur, Squirtle & Eevee, plus a custom animated Pokémon Egg for Stage 0) inside a themed elemental pixel habitat.
+- **✨ Interactive Click-to-Animate, Particles & Retro Chirps**: Clicking your partner (or tapping **🤗 Pet** / **✨ Cheer!**) triggers playful hop, squish, spin, or attack animations with elemental particle bursts, floating hearts, Pokémon speech bubbles, mood overlays (`Zzz` / `💢`), and optional retro 8-bit Web Audio chirps (`🔊` / `🔇` mute toggle).
+- **📈 Evolution Line Preview Strip**: Added a 4-stage pixel sprite Evolution Line strip under the XP bar and upgraded the Admin **Choose Household Partner** picker with real pixel sprites.
+- **🐾 Overview Hero & Monthly Quest Trail Companion**: Your live animated Pokémon partner now greets you right inside the **Overview Dashboard Hero** and stands on your active tile on the **Monthly Quest Trail** board (click either spot to make them hop & cheer!).
+
 ## [1.11.3] - 2026-12-17 — Desktop Sidebar Toggle & Icon Alignment Fix
 ### Fixed
 - **Desktop Topbar & Sidebar Collapse Alignment**: Added flex layout to `.topbar-left` on desktop so the sidebar collapse button (`◀`/`▶`) sits cleanly side-by-side next to the HouseQuest logo instead of stacking above it, and fixed `.nav-icon` column alignment across all sidebar items.

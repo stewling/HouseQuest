@@ -39,64 +39,315 @@ function applyKidModeClass() {
 // ============================================================================
 // 1. GROWING HOUSE MASCOT & MONTHLY POKEMON REGION QUEST TRAIL
 // ============================================================================
+let _mascotAudioCtx = null;
+
+function isMascotSfxEnabled() {
+  try {
+    return localStorage.getItem('hq_mascot_sfx') !== '0';
+  } catch {
+    return true;
+  }
+}
+
+function toggleMascotSfx() {
+  const next = !isMascotSfxEnabled();
+  try { localStorage.setItem('hq_mascot_sfx', next ? '1' : '0'); } catch {}
+  if (next) playMascotChirp('hop');
+  const btn = document.getElementById('mascot-sfx-btn');
+  if (btn) {
+    btn.textContent = next ? '🔊' : '🔇';
+    btn.title = next ? 'Partner Chirp Sound: ON (click to mute)' : 'Partner Chirp Sound: OFF (click to unmute)';
+  }
+}
+
+function getMascotAnimatedSpriteUrl(dex) {
+  return `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/versions/generation-v/black-white/animated/${dex}.gif`;
+}
+
+function getMascotStaticSpriteUrl(dex) {
+  return `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${dex}.png`;
+}
+
+function renderMascotEggSvg(accent = '#eab308', sizeCls = '') {
+  const safeAccent = /^#[0-9a-fA-F]{3,8}$/.test(accent) ? accent : '#eab308';
+  const gradId = `hqEggGrad-${safeAccent.slice(1)}-${sizeCls || 'lg'}`;
+  return `
+    <svg class="mascot-egg-svg ${sizeCls}" viewBox="0 0 64 78" aria-label="Pokémon Egg">
+      <defs>
+        <radialGradient id="${gradId}" cx="36%" cy="28%" r="72%">
+          <stop offset="0%" stop-color="#fffdf5"/>
+          <stop offset="68%" stop-color="#f3ead8"/>
+          <stop offset="100%" stop-color="#d5c6ac"/>
+        </radialGradient>
+      </defs>
+      <path d="M32 4 C48 4 58 28 58 48 C58 65 47 74 32 74 C17 74 6 65 6 48 C6 28 16 4 32 4 Z"
+            fill="url(#${gradId})" stroke="${safeAccent}" stroke-width="2.6"/>
+      <circle cx="23" cy="34" r="7" fill="${safeAccent}" opacity="0.85"/>
+      <circle cx="44" cy="48" r="8.5" fill="${safeAccent}" opacity="0.8"/>
+      <circle cx="28" cy="59" r="5" fill="${safeAccent}" opacity="0.72"/>
+      <circle cx="42" cy="24" r="4.5" fill="${safeAccent}" opacity="0.68"/>
+      <ellipse cx="24" cy="19" rx="5" ry="9" transform="rotate(-22 24 19)" fill="#ffffff" opacity="0.65"/>
+    </svg>
+  `;
+}
+
+function getMascotMoodIdleClass(m) {
+  const lbl = String(m?.mood?.label || '').toLowerCase();
+  if (lbl === 'sleepy') return 'is-sleepy';
+  if (lbl === 'grumpy') return 'is-grumpy';
+  return 'is-happy';
+}
+
+function renderMascotMoodBadgeHtml(m) {
+  const lbl = String(m?.mood?.label || '').toLowerCase();
+  if (lbl === 'sleepy') return '<div class="mascot-mood-zzz" aria-hidden="true">Zzz</div>';
+  if (lbl === 'grumpy') return '<div class="mascot-mood-grump" aria-hidden="true">💢</div>';
+  return '';
+}
+
+function renderMascotSpriteMarkup(m, opts = {}) {
+  if (!m) return '';
+  const size = opts.size || 'lg'; // 'lg' | 'md' | 'sm' | 'xs'
+  const animated = opts.animated !== false;
+  const dex = opts.dex !== undefined ? opts.dex : m.stage_dex;
+  const accent = m.accent || '#eab308';
+  const stageName = opts.name || m.stage_name || m.name || 'Partner';
+
+  if (!dex) {
+    const eggCls = size === 'sm' || size === 'xs' ? 'sm' : size === 'md' ? 'md' : '';
+    return renderMascotEggSvg(accent, eggCls);
+  }
+
+  const idleCls = opts.staticIdle ? '' : getMascotMoodIdleClass(m);
+  const src = animated ? getMascotAnimatedSpriteUrl(dex) : getMascotStaticSpriteUrl(dex);
+  const fallback = getMascotStaticSpriteUrl(dex);
+  return `<img class="mascot-pixel-sprite size-${size} ${idleCls}" src="${src}" onerror="this.onerror=null;this.src='${fallback}'" alt="${esc(stageName)}" decoding="async" />`;
+}
+
+function playMascotChirp(type = 'hop') {
+  if (!isMascotSfxEnabled()) return;
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!_mascotAudioCtx) _mascotAudioCtx = new AC();
+    if (_mascotAudioCtx.state === 'suspended') _mascotAudioCtx.resume();
+
+    const now = _mascotAudioCtx.currentTime;
+    const osc = _mascotAudioCtx.createOscillator();
+    const gain = _mascotAudioCtx.createGain();
+    osc.connect(gain);
+    gain.connect(_mascotAudioCtx.destination);
+
+    if (type === 'egg') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(320, now);
+      osc.frequency.exponentialRampToValueAtTime(480, now + 0.08);
+      osc.frequency.exponentialRampToValueAtTime(390, now + 0.16);
+      gain.gain.setValueAtTime(0.08, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+      osc.start(now);
+      osc.stop(now + 0.2);
+    } else if (type === 'attack') {
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(520, now);
+      osc.frequency.exponentialRampToValueAtTime(980, now + 0.09);
+      osc.frequency.exponentialRampToValueAtTime(660, now + 0.18);
+      osc.frequency.exponentialRampToValueAtTime(1180, now + 0.28);
+      gain.gain.setValueAtTime(0.05, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.31);
+      osc.start(now);
+      osc.stop(now + 0.32);
+    } else {
+      osc.type = 'sine';
+      const base = 520 + Math.random() * 150;
+      osc.frequency.setValueAtTime(base, now);
+      osc.frequency.exponentialRampToValueAtTime(base * 1.48, now + 0.09);
+      osc.frequency.exponentialRampToValueAtTime(base * 1.25, now + 0.16);
+      osc.frequency.exponentialRampToValueAtTime(base * 1.72, now + 0.24);
+      gain.gain.setValueAtTime(0.07, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.27);
+      osc.start(now);
+      osc.stop(now + 0.28);
+    }
+  } catch {}
+}
+
+function spawnMascotFx(fxId, forcedSpeech = null) {
+  const fx = document.getElementById(fxId);
+  if (!fx) return;
+  const m = state.data?.mascot;
+  if (!m) return;
+
+  const accent = m.accent || '#eab308';
+  const ring = document.createElement('div');
+  ring.className = 'mascot-shockwave';
+  ring.style.borderColor = accent;
+  fx.appendChild(ring);
+  setTimeout(() => ring.remove(), 600);
+
+  const baseParticles = m.stage_dex ? [...(m.particles || ['✨', '⭐']), '❤️'] : ['✨', '💫', '❓', '💛'];
+  for (let i = 0; i < 7; i++) {
+    const p = document.createElement('div');
+    p.className = 'mascot-fx-particle';
+    p.textContent = baseParticles[i % baseParticles.length];
+    const angle = (Math.PI * 2 * i) / 7 + (Math.random() - 0.5) * 0.4;
+    const dist = 30 + Math.random() * 26;
+    p.style.left = '50%';
+    p.style.top = '48%';
+    p.style.setProperty('--dx', `${Math.cos(angle) * dist}px`);
+    p.style.setProperty('--dy', `${Math.sin(angle) * dist - 16}px`);
+    fx.appendChild(p);
+    setTimeout(() => p.remove(), 980);
+  }
+
+  const prevBubble = fx.querySelector('.mascot-speech-pop');
+  if (prevBubble) prevBubble.remove();
+  const bubble = document.createElement('div');
+  bubble.className = 'mascot-speech-pop';
+  const moodLbl = String(m.mood?.label || '').toLowerCase();
+  if (forcedSpeech) {
+    bubble.textContent = forcedSpeech;
+  } else if (!m.stage_dex) {
+    bubble.textContent = 'Wiggle wiggle! ✨';
+  } else if (moodLbl === 'sleepy') {
+    bubble.textContent = 'Yawn... happy! 💤';
+  } else if (moodLbl === 'grumpy') {
+    bubble.textContent = 'Okay okay... ❤️';
+  } else {
+    const cries = m.cries && m.cries.length ? m.cries : ['Happy! ✨'];
+    bubble.textContent = cries[Math.floor(Math.random() * cries.length)];
+  }
+  fx.appendChild(bubble);
+  setTimeout(() => bubble.remove(), 1450);
+}
+
+function animateMascotSpot(wrapId, fxId, forcedAnim = null, forcedSpeech = null) {
+  const m = state.data?.mascot;
+  if (!m) return;
+  const isEgg = !m.stage_dex;
+  const pool = ['hop', 'squish', 'attack', 'spin'];
+  const animKind = isEgg ? 'egg' : (forcedAnim || pool[Math.floor(Math.random() * pool.length)]);
+
+  const wrap = document.getElementById(wrapId);
+  const el = wrap ? wrap.firstElementChild : null;
+  if (el) {
+    el.classList.remove('mascot-react-hop', 'mascot-react-spin', 'mascot-react-attack', 'mascot-react-squish', 'mascot-react-egg');
+    void el.offsetWidth;
+    el.classList.add(`mascot-react-${animKind}`);
+    setTimeout(() => el.classList.remove(`mascot-react-${animKind}`), 820);
+  }
+
+  spawnMascotFx(fxId, forcedSpeech);
+  playMascotChirp(animKind);
+}
+
+function cheerHouseMascot(wrapId = 'mascot-sprite-main', fxId = 'mascot-fx-main') {
+  const m = state.data?.mascot;
+  if (!m) return;
+  const speech = m.stage_dex ? `${m.name} used Cheer! ✨` : 'Something is moving inside! ✨';
+  animateMascotSpot(wrapId, fxId, 'attack', speech);
+}
+
 function renderMascotAndTrailSection() {
   const m = state.data?.mascot;
   const trail = state.data?.quest_trail;
   if (!m || !trail) return '';
   const isAdmin = state.data?.active_user?.role === 'admin';
   const isShared = state.data?.active_user?.role === 'household';
+  const sfxOn = isMascotSfxEnabled();
+  const habCls = `mascot-hab-${m.species || 'pikachu'}`;
 
   const packsOn = typeof isPackArenaEnabled === 'function' ? isPackArenaEnabled() : true;
   const tilesHtml = (trail.tiles || []).map(t => {
     const isHere = t.space === trail.current_space;
     const isPassed = t.space < trail.current_space;
-    const cls = `trail-tile ${isHere ? 'is-here' : ''} ${isPassed ? 'is-passed' : ''} trail-type-${t.type}`;
+    const cls = `trail-tile ${isHere ? 'is-here is-mascot-tile' : ''} ${isPassed ? 'is-passed' : ''} trail-type-${t.type}`;
     const displayIcon = (!packsOn && t.type === 'pack') ? '🪙' : t.icon;
     const displayTag = t.type === 'coins' ? gbp(t.amount_pence) : t.type === 'pack' ? (packsOn ? '80p Pack' : '£0.80') : t.type === 'boost' ? '+2' : 'FINISH';
     const displayLabel = (!packsOn && t.type === 'pack') ? 'Bonus Coin Chest (+£0.80 each)' : t.label;
     return `
-      <div class="${cls}" title="Space ${t.space}: ${esc(displayLabel)}">
+      <div class="${cls}"
+        ${isHere ? `onclick="animateMascotSpot('mascot-sprite-trail','mascot-fx-trail','hop')" title="${esc(m.name)} is on Space ${t.space}: ${esc(displayLabel)} — Click to hop!"` : `title="Space ${t.space}: ${esc(displayLabel)}"`}>
         <span class="trail-num">${t.space}</span>
-        <span class="trail-ico">${isHere ? esc(m.stage_icon) : esc(displayIcon)}</span>
+        ${isHere ? `
+          <div class="trail-mascot-wrap" id="mascot-sprite-trail">${renderMascotSpriteMarkup(m, { size: 'sm' })}</div>
+          <div class="mascot-fx-layer" id="mascot-fx-trail"></div>
+        ` : `<span class="trail-ico">${esc(displayIcon)}</span>`}
         ${t.type !== 'path' ? `<span class="trail-tag">${displayTag}</span>` : ''}
       </div>
     `;
   }).join('');
 
+  const evoStages = Array.isArray(m.stages) ? m.stages : [];
+  const evoStripHtml = evoStages.length ? `
+    <div class="mascot-evo-strip" aria-label="Evolution Line">
+      ${evoStages.map((st, idx) => {
+        const unlocked = idx <= (m.stage_index || 0);
+        const current = idx === (m.stage_index || 0);
+        const shortName = String(st.name || '').replace(/ Egg$/i, '');
+        const thumb = st.dex
+          ? `<img class="mascot-pixel-sprite size-xs" src="${getMascotStaticSpriteUrl(st.dex)}" alt="${esc(st.name)}" loading="lazy" />`
+          : renderMascotEggSvg(m.accent, 'sm');
+        return `
+          <div class="mascot-evo-node ${unlocked ? 'is-unlocked' : ''} ${current ? 'is-current' : ''}"
+            style="${current ? `--evo-accent:${esc(m.accent)};` : ''}"
+            title="${esc(st.name)} — ${st.min_xp} XP${current ? ' (Current)' : unlocked ? ' (Unlocked)' : ' (Locked)'}">
+            ${thumb}
+            <span>${esc(shortName)}</span>
+          </div>
+          ${idx < evoStages.length - 1 ? '<span class="mascot-evo-arrow" aria-hidden="true">➜</span>' : ''}
+        `;
+      }).join('')}
+    </div>
+  ` : '';
+
   return `
     <div class="two-col" style="margin-bottom:20px;">
-      <div class="card mascot-card" style="border-color:${esc(m.accent)}55;">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px;">
-          <div style="display:flex;align-items:center;gap:12px;">
-            <div class="mascot-avatar-orb" style="border-color:${esc(m.accent)};box-shadow:0 0 24px ${esc(m.accent)}44;" onclick="petHouseMascot()" title="Tap to cheer up ${esc(m.name)}!">
-              <span>${esc(m.stage_icon)}</span>
+      <div class="card mascot-card" style="border-color:${esc(m.accent)}55;--mascot-accent:${esc(m.accent)};">
+        <div class="mascot-card-top">
+          <div class="mascot-habitat-box" style="border-color:${esc(m.accent)};box-shadow:inset 0 0 22px rgba(0,0,0,0.45), 0 0 22px ${esc(m.accent)}40;"
+            onclick="animateMascotSpot('mascot-sprite-main','mascot-fx-main')"
+            title="Click to animate ${esc(m.name)}!">
+            <div class="mascot-habitat-bg ${habCls}">
+              <div class="mascot-habitat-stars"></div>
+              <div class="mascot-habitat-ground"></div>
             </div>
-            <div>
-              <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
-                <h2 style="font-size:1.15rem;font-weight:800;margin:0;">${esc(m.name)}</h2>
-                <span class="badge-pill" style="background:${esc(m.accent)}22;color:${esc(m.accent)};border:1px solid ${esc(m.accent)}55;">${esc(m.stage_name)}</span>
-                <span class="hp-pill ${m.mood.tone}">${esc(m.mood.icon)} ${esc(m.mood.label)}</span>
-              </div>
-              <div class="muted-xs" style="margin-top:3px;">${esc(m.stage_title)} • ${m.xp} House XP</div>
+            <div class="mascot-habitat-shadow"></div>
+            <div class="mascot-sprite-stage" id="mascot-sprite-main">
+              ${renderMascotSpriteMarkup(m, { size: 'lg' })}
             </div>
+            <div class="mascot-fx-layer" id="mascot-fx-main"></div>
+            ${renderMascotMoodBadgeHtml(m)}
           </div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <button class="btn btn-sm" onclick="petHouseMascot()">🤗 Pet</button>
-            ${isAdmin ? `<button class="btn btn-sm" onclick="openMascotConfigModal()">✏️ Edit</button>` : ''}
+
+          <div class="mascot-card-meta">
+            <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+              <h2 style="font-size:1.15rem;font-weight:800;margin:0;">${esc(m.name)}</h2>
+              <span class="badge-pill" style="background:${esc(m.accent)}22;color:${esc(m.accent)};border:1px solid ${esc(m.accent)}55;">${esc(m.stage_name)}</span>
+              <span class="hp-pill ${m.mood.tone}">${esc(m.mood.icon)} ${esc(m.mood.label)}</span>
+            </div>
+            <div class="muted-xs" style="margin-top:3px;">${esc(m.stage_title)} • ${m.xp} House XP</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:9px;">
+              <button type="button" class="btn btn-sm" onclick="petHouseMascot()">🤗 Pet</button>
+              <button type="button" class="btn btn-sm" onclick="cheerHouseMascot()">✨ Cheer!</button>
+              <button type="button" id="mascot-sfx-btn" class="btn btn-sm" onclick="toggleMascotSfx()" title="${sfxOn ? 'Partner Chirp Sound: ON (click to mute)' : 'Partner Chirp Sound: OFF (click to unmute)'}">${sfxOn ? '🔊' : '🔇'}</button>
+              ${isAdmin ? `<button type="button" class="btn btn-sm" onclick="openMascotConfigModal()">✏️ Edit</button>` : ''}
+            </div>
           </div>
         </div>
 
-        <div class="mascot-quote">"${esc(m.mood.quote)}"</div>
+        <div class="mascot-quote" style="border-left:3px solid ${esc(m.accent)};margin-top:12px;">"${esc(m.mood.quote)}"</div>
 
         <div style="margin-top:12px;">
-          <div style="display:flex;justify-content:space-between;font-size:0.78rem;margin-bottom:4px;">
+          <div style="display:flex;justify-content:space-between;font-size:0.78rem;margin-bottom:4px;gap:8px;flex-wrap:wrap;">
             <span class="muted-xs">Evolution Progress</span>
-            <strong>${m.next_stage ? `${m.xp} / ${m.next_stage.min_xp} XP → ${esc(m.next_stage.icon)} ${esc(m.next_stage.name)}` : '👑 Max Evolution Reached!'}</strong>
+            <strong>${m.next_stage ? `${m.xp} / ${m.next_stage.min_xp} XP → ${esc(m.next_stage.name)}` : '👑 Max Evolution Reached!'}</strong>
           </div>
           <div class="hp-bar-track" style="height:10px;">
             <div class="hp-bar-fill healthy" style="width:${m.pct_to_next}%;background:${esc(m.accent)};"></div>
           </div>
-          <div class="muted-xs" style="margin-top:6px;">Every chore or quest completed anywhere in the house feeds <strong>+5 XP</strong> to ${esc(m.name)} and earns <strong>+1 Quest Trail Star</strong>!</div>
+          ${evoStripHtml}
+          <div class="muted-xs" style="margin-top:8px;">Every chore or quest completed anywhere in the house feeds <strong>+5 XP</strong> to ${esc(m.name)} and earns <strong>+1 Quest Trail Star</strong>!</div>
         </div>
       </div>
 
@@ -143,7 +394,8 @@ function renderMascotAndTrailSection() {
   `;
 }
 
-async function petHouseMascot() {
+async function petHouseMascot(wrapId = 'mascot-sprite-main', fxId = 'mascot-fx-main') {
+  animateMascotSpot(wrapId, fxId);
   try {
     const res = await api('/api/mascot/pet', { method: 'POST', body: '{}' });
     toast(`🐾 ${res.message}`, 'gold');
@@ -158,6 +410,7 @@ async function rollQuestTrailDie() {
     const rewardText = (res.rewards_summary || []).length ? ` — ${res.rewards_summary.join(' ')}` : '';
     toast(`🎲 Rolled a ${res.die}! Advanced to Space ${res.space}/24${rewardText}`, 'gold');
     await refreshAll();
+    setTimeout(() => animateMascotSpot('mascot-sprite-trail', 'mascot-fx-trail', 'hop', `Space ${res.space}! 🎲`), 120);
   } catch (err) {
     toast(err.message, 'error');
   }
@@ -182,7 +435,11 @@ function openMascotConfigModal() {
           ${(m.all_species || []).map(sp => `
             <label class="mascot-species-opt ${sp.id === m.species ? 'active' : ''}">
               <input type="radio" name="species" value="${esc(sp.id)}" ${sp.id === m.species ? 'checked' : ''} style="display:none;" onchange="this.closest('.mascot-species-grid').querySelectorAll('.mascot-species-opt').forEach(el=>el.classList.remove('active'));this.closest('.mascot-species-opt').classList.add('active');" />
-              <div style="font-size:1.35rem;">${sp.stages.map(st => st.icon).join(' → ')}</div>
+              <div class="mascot-species-sprites">
+                ${sp.stages.slice(1).map(st => st.dex
+                  ? `<img class="mascot-pixel-sprite size-xs" src="${getMascotStaticSpriteUrl(st.dex)}" alt="${esc(st.name)}" loading="lazy" />`
+                  : `<span>${esc(st.icon)}</span>`).join('<span class="mascot-evo-arrow">→</span>')}
+              </div>
               <div style="font-weight:800;font-size:0.84rem;margin-top:4px;">${esc(sp.label)}</div>
               <div class="muted-xs">${sp.stages.slice(1).map(st => st.name).join(' → ')}</div>
             </label>

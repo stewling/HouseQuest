@@ -1948,7 +1948,7 @@ function renderOverviewView() {
           <div class="muted-xs" style="font-weight:700;">${esc(friendlyToday)}${holiday ? ` • ✈️ Holiday Mode Active` : ''}</div>
           <h1 class="dash-hero-title">${esc(d.household_icon || '⚡')} ${esc(d.household_name || 'HouseQuest HQ')}</h1>
           <div class="muted-xs" style="margin-top:3px;line-height:1.45;">
-            ${mascot ? `${esc(mascot.stage?.icon || '⚡')} <strong>${esc(mascot.name)}</strong> is ${esc(mascot.mood?.label || 'Happy')}` : ''}
+            ${mascot ? `${esc(mascot.stage_icon || '⚡')} <strong>${esc(mascot.name)}</strong> (${esc(mascot.stage_name || 'Partner')}) is ${esc(mascot.mood?.label || 'Happy')}` : ''}
             ${mascot && activeGoal ? ' • ' : ''}
             ${activeGoal ? `🤝 ${esc(activeGoal.title)}: <strong>${activeGoal.progress}/${activeGoal.target}</strong>` : ''}
           </div>
@@ -1963,13 +1963,32 @@ function renderOverviewView() {
         </div>
       </div>
 
-      <button type="button" class="dash-dinner-spot" onclick="switchTab('meals')" title="Open Weekly Meal Planner">
-        <div class="dash-dinner-kicker">🍽️ TONIGHT'S DINNER</div>
-        <div class="dash-dinner-val">
-          ${dinner ? `${esc(dinner.icon)} ${esc(dinner.title)}` : '<span class="muted">Not planned yet — Plan →</span>'}
-        </div>
-        ${dinner?.notes ? `<div class="muted-xs" style="margin-top:2px;">${esc(dinner.notes)}</div>` : ''}
-      </button>
+      <div class="dash-hero-right">
+        ${mascot && typeof renderMascotSpriteMarkup === 'function' ? `
+          <div class="dash-hero-partner mascot-hab-${esc(mascot.species || 'pikachu')}"
+            style="border-color:${esc(mascot.accent || '#eab308')}88;--mascot-accent:${esc(mascot.accent || '#eab308')};"
+            onclick="animateMascotSpot('mascot-sprite-overview','mascot-fx-overview')"
+            title="Click ${esc(mascot.name)} (${esc(mascot.stage_name)}) to cheer! Double-click to open Daily &amp; Perks."
+            ondblclick="switchTab('rewards')">
+            <div class="mascot-habitat-stars"></div>
+            <div class="dash-hero-partner-ground"></div>
+            <div class="dash-hero-partner-sprite" id="mascot-sprite-overview">
+              ${renderMascotSpriteMarkup(mascot, { size: 'md' })}
+            </div>
+            <div class="mascot-fx-layer" id="mascot-fx-overview"></div>
+            ${typeof renderMascotMoodBadgeHtml === 'function' ? renderMascotMoodBadgeHtml(mascot) : ''}
+            <span class="dash-hero-partner-tag">${esc(mascot.name)}</span>
+          </div>
+        ` : ''}
+
+        <button type="button" class="dash-dinner-spot" onclick="switchTab('meals')" title="Open Weekly Meal Planner">
+          <div class="dash-dinner-kicker">🍽️ TONIGHT'S DINNER</div>
+          <div class="dash-dinner-val">
+            ${dinner ? `${esc(dinner.icon)} ${esc(dinner.title)}` : '<span class="muted">Not planned yet — Plan →</span>'}
+          </div>
+          ${dinner?.notes ? `<div class="muted-xs" style="margin-top:2px;">${esc(dinner.notes)}</div>` : ''}
+        </button>
+      </div>
     </div>
 
     ${typeof renderOverviewHubRadar === 'function' ? renderOverviewHubRadar(ov.hub) : ''}
