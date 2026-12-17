@@ -8021,3 +8021,25 @@ body.kid-mode .q-task-desc {
 
 .cal-dot-hub { background: #c084fc; }
 .cal-dot-bin { background: #14b8a6; }
+
+.discover-recipe-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
+  gap: 10px;
+}
+
+.discover-recipe-card {
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--surface-inset);
+  border: 1px solid var(--border-strong);
+}
+
+.discover-recipe-thumb {
+  width: 100%;
+  height: 120px;
+  object-fit: cover;
+  display: block;
+}

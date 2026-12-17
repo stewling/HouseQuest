@@ -86,6 +86,69 @@ function addIngredientsToSharedShopping(db, ingredients, addedByUserId, skipPant
   return { added, skipped, skipped_pantry: skippedPantry };
 }
 
+function guessIngredientCategory(name) {
+  const s = String(name || '').toLowerCase();
+  if (/(chicken|beef|pork|lamb|steak|mince|bacon|sausage|turkey|salmon|cod|tuna|prawn|shrimp|fish|ham|duck|chorizo)/.test(s)) return 'Meat & Fish';
+  if (/(milk|cheese|butter|cream|yogurt|yoghurt|egg|parmesan|cheddar|mozzarella|feta)/.test(s)) return 'Dairy & Eggs';
+  if (/(onion|garlic|tomato|potato|carrot|pepper|spinach|lettuce|broccoli|mushroom|lemon|lime|apple|banana|chilli|chili|ginger|herb|coriander|parsley|basil|celery|leek|courgette|zucchini|pea|bean|cabbage|cucumber|avocado)/.test(s)) return 'Produce';
+  if (/(rice|pasta|spaghetti|noodle|flour|sugar|oil|vinegar|sauce|stock|tin|can|spice|cumin|paprika|curry|salt|pepper|bread|tortilla|wrap|lentil|chickpea|coconut)/.test(s)) return 'Pantry';
+  return 'Groceries';
+}
+
+function pickMealEmoji(title, srcCategory, area) {
+  const t = String(title || '').toLowerCase();
+  const c = String(srcCategory || '').toLowerCase();
+  const a = String(area || '').toLowerCase();
+  if (c === 'breakfast' || /pancake|omelette|egg|waffle/.test(t)) return '🍳';
+  if (c === 'dessert' || /cake|pie|tart|brownie|pudding|cookie/.test(t)) return '🍰';
+  if (c === 'pasta' || /pasta|spaghetti|lasagne|macaroni|penne|risotto/.test(t)) return '🍝';
+  if (/curry|tikka|masala|korma|biryani|vindaloo/.test(t) || a === 'indian') return '🍛';
+  if (/taco|burrito|fajita|enchilada|quesadilla|chili|chilli/.test(t) || a === 'mexican') return '🌮';
+  if (/pizza/.test(t)) return '🍕';
+  if (/burger/.test(t)) return '🍔';
+  if (/soup|stew|chowder|ramen|broth/.test(t)) return '🍲';
+  if (c === 'seafood' || /fish|salmon|prawn|shrimp|cod|tuna/.test(t)) return '🐟';
+  if (c === 'vegetarian' || c === 'vegan' || c === 'side' || /salad/.test(t)) return '🥗';
+  if (c === 'chicken') return '🍗';
+  if (c === 'beef' || c === 'lamb' || c === 'pork') return '🥩';
+  return '🍽️';
+}
+
+function normalizeMealDbRecipe(m) {
+  if (!m || !m.idMeal) return null;
+  const ingredients = [];
+  for (let i = 1; i <= 20; i++) {
+    const rawName = String(m[`strIngredient${i}`] || '').trim();
+    if (!rawName) continue;
+    const rawQty = String(m[`strMeasure${i}`] || '').trim();
+    ingredients.push({
+      name: rawName.slice(0, 100),
+      quantity: rawQty.slice(0, 40),
+      category: guessIngredientCategory(rawName),
+    });
+  }
+  const srcCat = String(m.strCategory || '').trim();
+  const area = String(m.strArea || '').trim();
+  const hqCategory = srcCat === 'Breakfast' ? 'Breakfast' : srcCat === 'Dessert' ? 'Treat / Takeaway' : 'Dinner';
+  const noteParts = [area, srcCat].filter(Boolean);
+  return {
+    external_id: String(m.idMeal),
+    title: String(m.strMeal || '').trim().slice(0, 80),
+    icon: pickMealEmoji(m.strMeal, srcCat, area),
+    category: hqCategory,
+    source_category: srcCat,
+    area,
+    thumb: String(m.strMealThumb || '').trim(),
+    notes: noteParts.join(' • '),
+    tags: String(m.strTags || '').trim().slice(0, 120),
+    instructions: String(m.strInstructions || '').replace(/\r\n/g, '\n').trim().slice(0, 3000),
+    ingredients,
+    servings: 4,
+    prep_mins: 30,
+    needs_lookup: false,
+  };
+}
+
 function getMondayOfIsoWeek(dateStr) {
   const base = /^\d{4}-\d{2}-\d{2}$/.test(String(dateStr || ''))
     ? new Date(`${dateStr}T00:00:00Z`)
@@ -240,6 +303,87 @@ async function handleExtrasApi({
     });
 
     return json(res, 200, { week_start: weekStart, week_end: weekEnd, days, recipes, plan: planRows });
+  }
+
+  // ==========================================================================
+  // 2B. ONLINE RECIPE DISCOVERY (FREE THEMEALDB API — ZERO API KEY NEEDED)
+  // ==========================================================================
+  if (method === 'GET' && pathname === '/api/meals/discover') {
+    const q = String(urlObj.searchParams.get('q') || '').trim().slice(0, 60);
+    const cat = String(urlObj.searchParams.get('category') || '').trim().slice(0, 40);
+    const isRandom = urlObj.searchParams.get('random') === '1';
+
+    try {
+      const fetchJson = async (url) => {
+        const r = await fetch(url, {
+          headers: { Accept: 'application/json', 'User-Agent': 'HouseQuest/1.10' },
+          signal: AbortSignal.timeout(8000),
+        });
+        if (!r.ok) throw new Error(`Recipe service returned ${r.status}`);
+        return r.json();
+      };
+
+      if (isRandom || (!q && !cat)) {
+        const calls = await Promise.all(
+          [1, 2, 3, 4].map(() => fetchJson('https://www.themealdb.com/api/json/v1/1/random.php').catch(() => ({ meals: [] })))
+        );
+        const seen = new Set();
+        const meals = [];
+        for (const resObj of calls) {
+          for (const raw of (resObj?.meals || [])) {
+            if (!raw?.idMeal || seen.has(raw.idMeal)) continue;
+            seen.add(raw.idMeal);
+            const norm = normalizeMealDbRecipe(raw);
+            if (norm) meals.push(norm);
+          }
+        }
+        return json(res, 200, { mode: 'random', meals });
+      }
+
+      if (q) {
+        const data = await fetchJson(`https://www.themealdb.com/api/json/v1/1/search.php?s=${encodeURIComponent(q)}`);
+        const meals = (data?.meals || []).slice(0, 12).map(normalizeMealDbRecipe).filter(Boolean);
+        return json(res, 200, { mode: 'search', query: q, meals });
+      }
+
+      if (cat) {
+        const data = await fetchJson(`https://www.themealdb.com/api/json/v1/1/filter.php?c=${encodeURIComponent(cat)}`);
+        const meals = (data?.meals || []).slice(0, 12).map(m => ({
+          external_id: String(m.idMeal),
+          title: String(m.strMeal || '').trim().slice(0, 80),
+          icon: pickMealEmoji(m.strMeal, cat, ''),
+          category: cat === 'Breakfast' ? 'Breakfast' : cat === 'Dessert' ? 'Treat / Takeaway' : 'Dinner',
+          source_category: cat,
+          area: '',
+          thumb: String(m.strMealThumb || '').trim(),
+          notes: cat,
+          ingredients: [],
+          instructions: '',
+          needs_lookup: true,
+        }));
+        return json(res, 200, { mode: 'category', category: cat, meals });
+      }
+    } catch (err) {
+      return json(res, 502, { error: `Could not reach online recipe database: ${err.message}` });
+    }
+  }
+
+  const discoverIdMatch = pathname.match(/^\/api\/meals\/discover\/(\d+)$/);
+  if (discoverIdMatch && method === 'GET') {
+    const extId = discoverIdMatch[1];
+    try {
+      const r = await fetch(`https://www.themealdb.com/api/json/v1/1/lookup.php?i=${encodeURIComponent(extId)}`, {
+        headers: { Accept: 'application/json', 'User-Agent': 'HouseQuest/1.10' },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!r.ok) throw new Error(`Recipe lookup returned ${r.status}`);
+      const data = await r.json();
+      const norm = normalizeMealDbRecipe((data?.meals || [])[0]);
+      if (!norm) return json(res, 404, { error: 'Recipe not found' });
+      return json(res, 200, { meal: norm });
+    } catch (err) {
+      return json(res, 502, { error: `Recipe lookup failed: ${err.message}` });
+    }
   }
 
   if (method === 'POST' && pathname === '/api/meals/recipes') {

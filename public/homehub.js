@@ -10,7 +10,7 @@
 // ============================================================================
 
 const hubState = {
-  subTab: 'bins', // bins | bills | vault | occasions | checklists | pets
+  subTab: 'bills', // bills | bins | vault | occasions | checklists | pets
   loaded: {},
   bins: [],
   bills: [],
@@ -109,11 +109,11 @@ function fmtDaysCountdown(days) {
 // ============================================================================
 function renderHomeHubView() {
   const petsOn = isPetCareEnabled();
-  if (!petsOn && hubState.subTab === 'pets') hubState.subTab = 'bins';
+  if (!petsOn && hubState.subTab === 'pets') hubState.subTab = 'bills';
 
   const tabs = [
-    { id: 'bins',       icon: '🗑️', label: 'Bin Days' },
     { id: 'bills',      icon: '🧾', label: 'Bills & Renewals' },
+    { id: 'bins',       icon: '🗑️', label: 'Bin Days' },
     { id: 'vault',      icon: '🏠', label: 'Home Vault' },
     { id: 'occasions',  icon: '🎂', label: 'Birthdays & Gifts' },
     { id: 'checklists', icon: '✈️', label: 'Trip Checklists' },

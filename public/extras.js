@@ -291,6 +291,7 @@ function renderMealsView() {
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button class="btn btn-gold" onclick="sendWeekMealsToShopping()">🛒 Send Week to Shopping</button>
+        <button class="btn btn-fun" onclick="openDiscoverRecipesModal()">🔍 Discover Recipes Online</button>
         <button class="btn btn-primary" onclick="openRecipeModal(null)">+ Add Recipe</button>
       </div>
     </div>
@@ -481,43 +482,47 @@ async function clearPlannedMeal(planDate, slot) {
   }
 }
 
-function openRecipeModal(recipeId) {
+function openRecipeModal(recipeId, prefill = null) {
   const existing = recipeId ? (state.mealsData?.recipes || []).find(r => Number(r.id) === Number(recipeId)) : null;
-  const ingLines = (existing?.ingredients || [])
+  const src = existing || prefill || null;
+  const ingLines = (src?.ingredients || [])
     .map(i => [i.name, i.quantity, i.category].filter(Boolean).join(' | '))
     .join('\n');
 
   openModal(`
-    <h2 style="font-family:'Space Grotesk',sans-serif;margin-bottom:12px;">${existing ? '✏️ Edit Recipe' : '🍽️ Add Household Meal Recipe'}</h2>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+      <h2 style="font-family:'Space Grotesk',sans-serif;margin:0;">${existing ? '✏️ Edit Recipe' : (prefill ? '✨ Import &amp; Customize Recipe' : '🍽️ Add Household Meal Recipe')}</h2>
+      ${!existing ? `<button type="button" class="btn btn-fun btn-xs" onclick="openDiscoverRecipesModal()">🔍 Search Online / 🎲 Ideas</button>` : ''}
+    </div>
     <form onsubmit="submitMealRecipe(event, ${existing ? existing.id : 'null'})">
       <div class="form-row">
         <div class="form-group">
           <label>Meal Name</label>
-          <input name="title" value="${esc(existing?.title || '')}" placeholder="e.g. Chicken Curry" maxlength="80" required />
+          <input name="title" value="${esc(src?.title || '')}" placeholder="e.g. Chicken Curry" maxlength="80" required />
         </div>
         <div class="form-group">
           <label>Emoji Icon</label>
-          ${renderEmojiPickerField('icon', existing?.icon || '🍝', 'rewards')}
+          ${renderEmojiPickerField('icon', src?.icon || '🍝', 'rewards')}
         </div>
       </div>
       <div class="form-row">
         <div class="form-group">
           <label>Meal Type</label>
           <select name="category">
-            ${['Dinner', 'Lunch', 'Breakfast', 'Treat / Takeaway'].map(c => `<option value="${c}" ${existing?.category === c ? 'selected' : ''}>${c}</option>`).join('')}
+            ${['Dinner', 'Lunch', 'Breakfast', 'Treat / Takeaway'].map(c => `<option value="${c}" ${src?.category === c ? 'selected' : ''}>${c}</option>`).join('')}
           </select>
         </div>
         <div class="form-group">
           <label>Prep Time (mins) &amp; Servings</label>
           <div style="display:flex;gap:6px;">
-            <input name="prep_mins" type="number" min="0" max="600" value="${existing?.prep_mins || ''}" placeholder="Mins (e.g. 30)" />
-            <input name="servings" type="number" min="1" max="24" value="${existing?.servings || 2}" placeholder="Serves" style="max-width:92px;" />
+            <input name="prep_mins" type="number" min="0" max="600" value="${src?.prep_mins || ''}" placeholder="Mins (e.g. 30)" />
+            <input name="servings" type="number" min="1" max="24" value="${src?.servings || 2}" placeholder="Serves" style="max-width:92px;" />
           </div>
         </div>
       </div>
       <div class="form-group">
         <label>Quick Note / Tags (optional)</label>
-        <input name="notes" value="${esc(existing?.notes || '')}" placeholder="e.g. Kid-friendly, slow cooker, batch cook..." maxlength="240" />
+        <input name="notes" value="${esc(src?.notes || '')}" placeholder="e.g. Kid-friendly, slow cooker, batch cook..." maxlength="240" />
       </div>
       <div class="form-group">
         <label>Ingredients (one per line: <code>Item | Quantity | Category</code>)</label>
@@ -525,7 +530,7 @@ function openRecipeModal(recipeId) {
       </div>
       <div class="form-group">
         <label>Cooking Steps / Instructions (optional)</label>
-        <textarea name="instructions" rows="4" maxlength="3000" placeholder="1. Fry onions until soft...&#10;2. Add spices and simmer 20 mins...">${esc(existing?.instructions || '')}</textarea>
+        <textarea name="instructions" rows="5" maxlength="3000" placeholder="1. Fry onions until soft...&#10;2. Add spices and simmer 20 mins...">${esc(src?.instructions || '')}</textarea>
       </div>
       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
         <button type="button" class="btn" onclick="closeModal()">Cancel</button>
@@ -533,6 +538,239 @@ function openRecipeModal(recipeId) {
       </div>
     </form>
   `);
+}
+
+// ============================================================================
+// ONLINE RECIPE DISCOVERY (FREE THEMEALDB API — SEARCH, BROWSE & SURPRISE ME)
+// ============================================================================
+const discoverRecipesState = {
+  query: '',
+  category: '',
+  loading: false,
+  error: '',
+  meals: [],
+  previewMeal: null,
+};
+
+function openDiscoverRecipesModal(initialQuery = '') {
+  discoverRecipesState.previewMeal = null;
+  discoverRecipesState.error = '';
+  if (initialQuery) discoverRecipesState.query = initialQuery;
+  renderDiscoverRecipesModal();
+  if (!discoverRecipesState.meals.length && !discoverRecipesState.loading) {
+    runDiscoverRecipesSearch({ random: true });
+  }
+}
+
+async function runDiscoverRecipesSearch({ query = null, category = null, random = false } = {}) {
+  discoverRecipesState.loading = true;
+  discoverRecipesState.error = '';
+  discoverRecipesState.previewMeal = null;
+  if (query !== null) {
+    discoverRecipesState.query = String(query).trim();
+    discoverRecipesState.category = '';
+  } else if (category !== null) {
+    discoverRecipesState.category = String(category);
+    discoverRecipesState.query = '';
+  } else if (random) {
+    discoverRecipesState.query = '';
+    discoverRecipesState.category = '';
+  }
+  renderDiscoverRecipesModal();
+
+  try {
+    let url = '/api/meals/discover?random=1';
+    if (!random && discoverRecipesState.query) {
+      url = `/api/meals/discover?q=${encodeURIComponent(discoverRecipesState.query)}`;
+    } else if (!random && discoverRecipesState.category) {
+      url = `/api/meals/discover?category=${encodeURIComponent(discoverRecipesState.category)}`;
+    }
+    const res = await api(url);
+    discoverRecipesState.meals = res.meals || [];
+  } catch (err) {
+    discoverRecipesState.error = err.message;
+    discoverRecipesState.meals = [];
+  } finally {
+    discoverRecipesState.loading = false;
+    renderDiscoverRecipesModal();
+  }
+}
+
+async function resolveDiscoveredMeal(extId) {
+  const existing = discoverRecipesState.meals.find(m => m.external_id === String(extId));
+  if (existing && !existing.needs_lookup) return existing;
+  const res = await api(`/api/meals/discover/${encodeURIComponent(extId)}`);
+  if (res.meal) {
+    const idx = discoverRecipesState.meals.findIndex(m => m.external_id === String(extId));
+    if (idx >= 0) discoverRecipesState.meals[idx] = res.meal;
+    return res.meal;
+  }
+  throw new Error('Could not load recipe details');
+}
+
+async function previewDiscoveredRecipe(extId) {
+  try {
+    discoverRecipesState.loading = true;
+    renderDiscoverRecipesModal();
+    const meal = await resolveDiscoveredMeal(extId);
+    discoverRecipesState.previewMeal = meal;
+  } catch (err) {
+    toast(err.message, 'error');
+  } finally {
+    discoverRecipesState.loading = false;
+    renderDiscoverRecipesModal();
+  }
+}
+
+async function customizeDiscoveredRecipe(extId) {
+  try {
+    const meal = await resolveDiscoveredMeal(extId);
+    openRecipeModal(null, meal);
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function importDiscoveredRecipe(extId, alsoSendToShopping = false) {
+  try {
+    const meal = await resolveDiscoveredMeal(extId);
+    const created = await api('/api/meals/recipes', {
+      method: 'POST',
+      body: JSON.stringify({
+        title: meal.title,
+        icon: meal.icon,
+        category: meal.category,
+        prep_mins: meal.prep_mins || 30,
+        servings: meal.servings || 4,
+        notes: meal.notes,
+        tags: meal.tags || '',
+        instructions: meal.instructions,
+        ingredients: meal.ingredients,
+      }),
+    });
+    if (alsoSendToShopping && created?.id) {
+      const shopRes = await api(`/api/meals/recipes/${created.id}/send-to-shopping`, { method: 'POST', body: '{}' });
+      const extras = [];
+      if (shopRes.skipped) extras.push(`${shopRes.skipped} already on list`);
+      if (shopRes.skipped_pantry) extras.push(`${shopRes.skipped_pantry} in Pantry`);
+      toast(`📖 Saved ${meal.title} & added ${shopRes.added} ingredients to Shopping List!${extras.length ? ` (${extras.join(', ')})` : ''}`, 'gold');
+    } else {
+      toast(`📖 Saved "${meal.title}" to your Household Recipe Book!`, 'gold');
+    }
+    await Promise.all([fetchMeals(state.mealsWeekStart), refreshAll(true)]);
+    renderCurrentTab();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+function submitDiscoverSearchForm(e) {
+  e.preventDefault();
+  const q = new FormData(e.target).get('q') || '';
+  runDiscoverRecipesSearch({ query: String(q) });
+}
+
+function renderDiscoverRecipesModal() {
+  const st = discoverRecipesState;
+  const quickCats = [
+    { id: 'Chicken', label: '🍗 Chicken' },
+    { id: 'Pasta', label: '🍝 Pasta' },
+    { id: 'Beef', label: '🥩 Beef' },
+    { id: 'Seafood', label: '🐟 Seafood' },
+    { id: 'Vegetarian', label: '🥗 Vegetarian' },
+    { id: 'Breakfast', label: '🍳 Breakfast' },
+    { id: 'Dessert', label: '🍰 Dessert' },
+  ];
+
+  if (st.previewMeal) {
+    const m = st.previewMeal;
+    openModal(`
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-xs" onclick="discoverRecipesState.previewMeal=null;renderDiscoverRecipesModal();">‹ Back to Results</button>
+        <button type="button" class="btn btn-xs" onclick="closeModal()">✕</button>
+      </div>
+      <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:12px;">
+        ${m.thumb ? `<img src="${esc(m.thumb)}" alt="${esc(m.title)}" style="width:92px;height:92px;border-radius:14px;object-fit:cover;border:1px solid var(--border-strong);flex-shrink:0;" />` : ''}
+        <div style="min-width:0;flex:1;">
+          <h2 style="font-family:'Space Grotesk',sans-serif;font-size:1.3rem;margin:0;">${esc(m.icon)} ${esc(m.title)}</h2>
+          <div class="muted-xs" style="margin-top:3px;">${esc(m.notes || m.category)} • ${(m.ingredients || []).length} ingredients</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;">
+            <button type="button" class="btn btn-gold btn-xs" onclick="importDiscoveredRecipe('${esc(m.external_id)}', true)">🛒 Save + Add to Shop</button>
+            <button type="button" class="btn btn-primary btn-xs" onclick="importDiscoveredRecipe('${esc(m.external_id)}', false)">💾 Save to Recipe Book</button>
+            <button type="button" class="btn btn-xs" onclick="customizeDiscoveredRecipe('${esc(m.external_id)}')">✏️ Customize First</button>
+          </div>
+        </div>
+      </div>
+      <div style="margin-bottom:12px;">
+        <div style="font-weight:800;font-size:0.86rem;margin-bottom:6px;">Ingredients</div>
+        <div class="recipe-ing-list">
+          ${(m.ingredients || []).map(i => `<span class="recipe-ing-pill">${esc(i.name)}${i.quantity ? ` (${esc(i.quantity)})` : ''}</span>`).join('')}
+        </div>
+      </div>
+      ${m.instructions ? `
+        <div>
+          <div style="font-weight:800;font-size:0.86rem;margin-bottom:6px;">How to Make It</div>
+          <div style="white-space:pre-wrap;font-size:0.84rem;line-height:1.55;max-height:240px;overflow-y:auto;padding:10px 12px;border-radius:10px;background:var(--surface-inset);border:1px solid var(--border);">${esc(m.instructions)}</div>
+        </div>
+      ` : ''}
+    `, false, true);
+    return;
+  }
+
+  const resultsHtml = st.loading
+    ? `<div style="text-align:center;padding:34px 12px;"><div class="spinner" style="margin:0 auto 10px;"></div><div class="muted-xs">Searching free recipe library…</div></div>`
+    : st.error
+    ? `<div class="auth-error-banner">${esc(st.error)}</div>`
+    : !st.meals.length
+    ? `<div class="muted-xs" style="text-align:center;padding:28px 12px;">No recipes found for "${esc(st.query)}" — try another ingredient or tap <strong>🎲 Surprise Me!</strong></div>`
+    : `
+      <div class="discover-recipe-grid">
+        ${st.meals.map(m => `
+          <div class="discover-recipe-card">
+            ${m.thumb ? `<img class="discover-recipe-thumb" src="${esc(m.thumb)}" alt="${esc(m.title)}" loading="lazy" />` : ''}
+            <div style="padding:10px;display:flex;flex-direction:column;gap:6px;flex:1;">
+              <div style="font-weight:800;font-size:0.9rem;line-height:1.25;">${esc(m.icon)} ${esc(m.title)}</div>
+              <div class="muted-xs">
+                ${esc(m.notes || m.category)}${m.ingredients?.length ? ` • ${m.ingredients.length} ingredients` : ''}
+              </div>
+              <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:auto;padding-top:4px;">
+                <button type="button" class="btn btn-xs" onclick="previewDiscoveredRecipe('${esc(m.external_id)}')">👁️ View</button>
+                <button type="button" class="btn btn-primary btn-xs" onclick="importDiscoveredRecipe('${esc(m.external_id)}', false)">💾 Save</button>
+                <button type="button" class="btn btn-gold btn-xs" onclick="importDiscoveredRecipe('${esc(m.external_id)}', true)" title="Save recipe &amp; add missing ingredients to Shared Shopping List">🛒 +Shop</button>
+                <button type="button" class="btn btn-xs" onclick="customizeDiscoveredRecipe('${esc(m.external_id)}')" title="Load into Add Recipe form to edit first">✏️</button>
+              </div>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    `;
+
+  openModal(`
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+      <div>
+        <h2 style="font-family:'Space Grotesk',sans-serif;font-size:1.3rem;margin:0;">🔍 Discover Online Recipes</h2>
+        <div class="muted-xs">Powered by TheMealDB (free) — pull full ingredients, shopping lists &amp; cooking steps in 1 click!</div>
+      </div>
+      <button type="button" class="btn btn-xs" onclick="closeModal()">✕</button>
+    </div>
+
+    <form onsubmit="submitDiscoverSearchForm(event)" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+      <input name="q" value="${esc(st.query)}" placeholder="Search e.g. curry, pasta, tacos, chicken, soup..." maxlength="60"
+             style="flex:1 1 200px;padding:9px 11px;border-radius:10px;border:1px solid var(--border-strong);background:var(--input-bg);color:var(--text);" />
+      <button type="submit" class="btn btn-primary btn-sm">🔍 Search</button>
+      <button type="button" class="btn btn-fun btn-sm" onclick="runDiscoverRecipesSearch({ random: true })">🎲 Surprise Me!</button>
+    </form>
+
+    <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:12px;">
+      ${quickCats.map(c => `
+        <button type="button" class="btn btn-xs ${st.category === c.id ? 'btn-gold' : ''}" onclick="runDiscoverRecipesSearch({ category: '${c.id}' })">${c.label}</button>
+      `).join('')}
+    </div>
+
+    <div style="max-height:56vh;overflow-y:auto;padding-right:2px;">
+      ${resultsHtml}
+    </div>
+  `, false, true);
 }
 
 async function submitMealRecipe(e, recipeId) {

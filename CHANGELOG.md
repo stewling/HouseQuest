@@ -2,6 +2,13 @@
 
 All notable changes to **HouseQuest** are documented in this file.
 
+## [1.10.2] - 2026-12-17 — Free Online Recipe Search & Home Hub Layout
+### Added
+- **🔍 Discover Online Recipes (Free TheMealDB Integration)**: Search for meal ideas by keyword, browse categories (`Chicken`, `Pasta`, `Beef`, `Seafood`, `Vegetarian`, `Breakfast`, `Dessert`), or tap **🎲 Surprise Me!** right from **🍽️ Meal Planner** or the **+ Add Recipe** modal. Preview full ingredients & step-by-step cooking instructions, **💾 Save** directly to your Recipe Book, **🛒 Save + Add Missing to Shopping List** (auto-skipping stocked Pantry items!), or **✏️ Customize First** inside the Add Recipe form.
+
+### Changed
+- **🏡 Home Hub Position & Tab Order**: Moved **🏡 Home Hub** right under **🏠 Overview** in the navigation menu and set **🧾 Bills & Renewals** first, followed by **🗑️ Bin Days**, then the remaining Home Hub tabs.
+
 ## [1.10.1] - 2026-12-17 — Extra Bin Collection Presets
 ### Added
 - **📦 Cardboard, 📰 Paper & 🛍️ Plastic Bags Bin Presets**: Added quick 1-tap presets (with icons, colours & notes) for **Cardboard**, **Paper**, and **Plastic Bags** in **🏡 Home Hub → 🗑️ Bin Days**.
