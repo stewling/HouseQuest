@@ -1950,5 +1950,489 @@ function renderOverviewHubRadar(hub) {
   }
 
   if (!chips.length) return '';
-  return `<div class="hub-radar-strip">${chips.join('')}</div>`;
+  const maxVisible = 4;
+  const expanded = Boolean(hubState.radarExpanded);
+  const visible = expanded ? chips : chips.slice(0, maxVisible);
+  const hiddenCount = Math.max(0, chips.length - maxVisible);
+  return `
+    <div class="hub-radar-strip">
+      ${visible.join('')}
+      ${hiddenCount > 0 ? `
+        <button type="button" class="hub-radar-chip hub-radar-more" onclick="hubState.radarExpanded=!hubState.radarExpanded;renderCurrentTab();">
+          ${expanded ? 'Show less ▴' : `+${hiddenCount} more ▾`}
+        </button>
+      ` : ''}
+    </div>
+  `;
 }
+
+// ============================================================================
+// 10. DESKTOP COLLAPSIBLE SIDEBAR (ICONS-ONLY MINI-RAIL)
+// ============================================================================
+function applySavedSidebarState() {
+  try {
+    const collapsed = localStorage.getItem('hq_rail_collapsed') === '1';
+    const ws = document.querySelector('.workspace');
+    const btn = document.getElementById('sidebar-collapse-btn');
+    if (ws) ws.classList.toggle('rail-collapsed', collapsed);
+    if (btn) {
+      btn.textContent = collapsed ? '▶' : '◀';
+      btn.title = collapsed ? 'Expand sidebar' : 'Collapse sidebar to icons';
+    }
+  } catch {}
+}
+
+function toggleDesktopSidebar() {
+  const ws = document.querySelector('.workspace');
+  if (!ws) return;
+  const collapsed = ws.classList.toggle('rail-collapsed');
+  try { localStorage.setItem('hq_rail_collapsed', collapsed ? '1' : '0'); } catch {}
+  const btn = document.getElementById('sidebar-collapse-btn');
+  if (btn) {
+    btn.textContent = collapsed ? '▶' : '◀';
+    btn.title = collapsed ? 'Expand sidebar' : 'Collapse sidebar to icons';
+  }
+}
+
+// ============================================================================
+// 11. GLOBAL QUICK SEARCH COMMAND PALETTE (Ctrl+K / Topbar 🔍)
+// ============================================================================
+const globalSearchState = {
+  open: false,
+  query: '',
+  results: [],
+  loading: false,
+  timer: null,
+};
+
+function openGlobalSearch() {
+  closeQuickAddMenu();
+  globalSearchState.open = true;
+  globalSearchState.query = '';
+  const root = document.getElementById('cmd-palette-root');
+  if (!root) return;
+  root.classList.remove('hidden');
+  root.innerHTML = `
+    <div class="cmd-palette-box" onclick="event.stopPropagation()">
+      <div class="cmd-palette-head">
+        <span>🔍</span>
+        <input id="cmd-palette-input" class="cmd-palette-input" type="text"
+               placeholder="Search chores, Home Vault (boiler, paint), bills, recipes, shopping, notes…"
+               autocomplete="off" spellcheck="false"
+               oninput="onGlobalSearchInput(this.value)" />
+        <button type="button" class="btn btn-xs" onclick="closeGlobalSearch()">ESC</button>
+      </div>
+      <div id="cmd-palette-results" class="cmd-palette-list">
+        <div class="muted-xs" style="text-align:center;padding:22px;">Loading quick suggestions…</div>
+      </div>
+    </div>
+  `;
+  const inp = document.getElementById('cmd-palette-input');
+  if (inp) setTimeout(() => inp.focus(), 20);
+  runGlobalSearchFetch('');
+}
+
+function closeGlobalSearch() {
+  globalSearchState.open = false;
+  const root = document.getElementById('cmd-palette-root');
+  if (root) {
+    root.classList.add('hidden');
+    root.innerHTML = '';
+  }
+}
+
+function onGlobalSearchInput(val) {
+  globalSearchState.query = String(val || '');
+  if (globalSearchState.timer) clearTimeout(globalSearchState.timer);
+  globalSearchState.timer = setTimeout(() => runGlobalSearchFetch(globalSearchState.query), 140);
+}
+
+async function runGlobalSearchFetch(q) {
+  const listEl = document.getElementById('cmd-palette-results');
+  if (!listEl) return;
+  try {
+    const res = await api(`/api/hub/search?q=${encodeURIComponent(q || '')}`);
+    globalSearchState.results = res.results || [];
+    if (!globalSearchState.open) return;
+    if (!globalSearchState.results.length) {
+      listEl.innerHTML = `<div class="muted-xs" style="text-align:center;padding:26px 12px;">No matches found for "${esc(q)}".</div>`;
+      return;
+    }
+    listEl.innerHTML = globalSearchState.results.map((item, idx) => `
+      <button type="button" class="cmd-palette-row" onclick="jumpToSearchResult(${idx})">
+        <span class="cmd-row-ico">${esc(item.icon || '🔎')}</span>
+        <div class="cmd-row-main">
+          <div class="cmd-row-title">${esc(item.title)}</div>
+          <div class="muted-xs">${esc(item.subtitle || '')}</div>
+        </div>
+        <span class="cmd-row-tag">${esc(item.tag)} →</span>
+      </button>
+    `).join('');
+  } catch (err) {
+    if (listEl) listEl.innerHTML = `<div class="muted-xs" style="text-align:center;padding:20px;color:var(--text-red);">${esc(err.message)}</div>`;
+  }
+}
+
+async function jumpToSearchResult(idx) {
+  const item = globalSearchState.results[idx];
+  closeGlobalSearch();
+  if (!item) return;
+  if (item.kind === 'chore') {
+    if (item.room_id) state.questsRoomFilter = String(item.room_id);
+    await switchTab('quests');
+  } else if (item.kind === 'vault') {
+    hubState.vaultFilter = 'all';
+    hubState.vaultSearch = item.title;
+    await openHomeHubSection('vault');
+  } else if (item.kind === 'bill') {
+    await openHomeHubSection('bills');
+  } else if (item.kind === 'bin') {
+    await openHomeHubSection('bins');
+  } else if (item.kind === 'occasion') {
+    hubState.expandedOccasionIds.add(item.id);
+    await openHomeHubSection('occasions');
+  } else if (item.kind === 'pet') {
+    await openHomeHubSection('pets');
+  } else if (item.kind === 'recipe') {
+    hubState.mealsSubTab = 'recipes';
+    await switchTab('meals');
+    if (typeof openViewRecipeModal === 'function') openViewRecipeModal(item.id);
+  } else if (item.kind === 'pantry') {
+    hubState.mealsSubTab = 'pantry';
+    hubState.pantrySearch = item.title;
+    await switchTab('meals');
+  } else if (item.kind === 'shopping') {
+    await switchTab('shopping');
+  } else if (item.kind === 'note') {
+    await switchTab('notes');
+  } else if (item.kind === 'event') {
+    await switchTab('calendar');
+  }
+}
+
+// ============================================================================
+// 12. TOPBAR QUICK-ADD MENU & MOBILE FLOATING QUICK-ADD SHEET
+// ============================================================================
+function toggleQuickAddMenu(ev) {
+  if (ev) ev.stopPropagation();
+  const menu = document.getElementById('quick-add-menu');
+  if (menu) menu.classList.toggle('hidden');
+}
+
+function closeQuickAddMenu() {
+  const menu = document.getElementById('quick-add-menu');
+  if (menu) menu.classList.add('hidden');
+}
+
+function openMobileQuickAddSheet() {
+  const petBtn = isPetCareEnabled()
+    ? `<button type="button" class="btn" style="width:100%;justify-content:flex-start;padding:12px 14px;" onclick="closeModal();runQuickAddAction('pet')">🐾 Quick Log Pet Care</button>`
+    : '';
+  openModal(`
+    <h2 style="font-family:'Space Grotesk',sans-serif;margin-bottom:12px;">＋ Quick Add</h2>
+    <div style="display:flex;flex-direction:column;gap:8px;">
+      <button type="button" class="btn btn-gold" style="width:100%;justify-content:flex-start;padding:12px 14px;" onclick="closeModal();runQuickAddAction('shopping')">🛒 Add Shopping Item</button>
+      <button type="button" class="btn" style="width:100%;justify-content:flex-start;padding:12px 14px;" onclick="closeModal();runQuickAddAction('note')">📝 Stick Fridge Note</button>
+      <button type="button" class="btn" style="width:100%;justify-content:flex-start;padding:12px 14px;" onclick="closeModal();runQuickAddAction('event')">📅 Add Calendar Event / Delivery</button>
+      ${petBtn}
+      <button type="button" class="btn btn-primary" style="width:100%;justify-content:flex-start;padding:12px 14px;" onclick="closeModal();runQuickAddAction('blitz')">⏱️ Start 15m Speed Clean Blitz</button>
+    </div>
+  `);
+}
+
+async function runQuickAddAction(action) {
+  closeQuickAddMenu();
+  if (action === 'shopping') {
+    openQuickShoppingModal();
+  } else if (action === 'note') {
+    if (typeof openNoteModal === 'function') openNoteModal(null);
+    else await switchTab('notes');
+  } else if (action === 'event') {
+    openFamilyEventModal(isoDateOffset(0));
+  } else if (action === 'pet') {
+    await openQuickPetLogModal();
+  } else if (action === 'blitz') {
+    if (typeof openSpeedCleanModal === 'function') openSpeedCleanModal();
+  }
+}
+
+function openQuickShoppingModal() {
+  openModal(`
+    <h2 style="font-family:'Space Grotesk',sans-serif;margin-bottom:12px;">🛒 Quick Add to Shopping List</h2>
+    <form onsubmit="submitQuickShoppingModal(event)">
+      <div class="form-row">
+        <div class="form-group">
+          <label>Item *</label>
+          <input name="name" placeholder="e.g. Milk, Bread, Batteries…" required maxlength="100" autofocus />
+        </div>
+        <div class="form-group">
+          <label>Quantity</label>
+          <input name="quantity" placeholder="e.g. 2, 500g" maxlength="40" />
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>List</label>
+          <select name="list_scope">
+            <option value="shared" selected>🏠 Shared Household List</option>
+            ${!isHouseholdAccount() ? `<option value="private">🔒 My Private List</option>` : ''}
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Category</label>
+          <select name="category">
+            <option value="Groceries">Groceries</option>
+            <option value="Produce">Produce</option>
+            <option value="Dairy & Eggs">Dairy &amp; Eggs</option>
+            <option value="Meat & Fish">Meat &amp; Fish</option>
+            <option value="Bakery">Bakery</option>
+            <option value="Household">Household</option>
+          </select>
+        </div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
+        <button type="button" class="btn" onclick="closeModal()">Cancel</button>
+        <button type="submit" class="btn btn-gold">+ Add to List</button>
+      </div>
+    </form>
+  `);
+}
+
+async function submitQuickShoppingModal(e) {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  try {
+    await api('/api/shopping', {
+      method: 'POST',
+      body: JSON.stringify({
+        list_scope: fd.get('list_scope') || 'shared',
+        name: fd.get('name'),
+        quantity: fd.get('quantity') || '',
+        category: fd.get('category') || 'Groceries',
+      }),
+    });
+    closeModal();
+    toast('🛒 Added to Shopping List!', 'gold');
+    await refreshAll(true);
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function openQuickPetLogModal() {
+  try {
+    const r = await api('/api/hub/pets');
+    const pets = r.pets || [];
+    if (!pets.length) {
+      await openHomeHubSection('pets');
+      openPetModal(null);
+      return;
+    }
+    const acts = [
+      { id: 'breakfast', label: '🥣 Breakfast' },
+      { id: 'dinner', label: '🍖 Dinner' },
+      { id: 'walk', label: '🦮 Walked' },
+      { id: 'meds', label: '💊 Meds' },
+      { id: 'litter', label: '🧼 Litter/Cage' },
+    ];
+    openModal(`
+      <h2 style="font-family:'Space Grotesk',sans-serif;margin-bottom:12px;">🐾 Quick Log Pet Care</h2>
+      <div style="display:flex;flex-direction:column;gap:10px;">
+        ${pets.map(p => `
+          <div style="padding:10px 12px;border-radius:12px;background:var(--surface-inset);border:1px solid var(--border);">
+            <div style="font-weight:800;margin-bottom:8px;">${esc(p.icon || '🐶')} ${esc(p.name)}</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              ${acts.map(a => `<button type="button" class="btn btn-xs" onclick="quickLogPetAndClose(${p.id}, '${a.id}')">${a.label}</button>`).join('')}
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    `);
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function quickLogPetAndClose(petId, actionType) {
+  try {
+    await api(`/api/hub/pets/${petId}/log`, { method: 'POST', body: JSON.stringify({ action_type: actionType }) });
+    closeModal();
+    toast('🐾 Pet care logged!', 'gold');
+    await refreshAll(true);
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+// ============================================================================
+// 13. KITCHEN TABLET / WALL DISPLAY MODE (Fullscreen Clock + Auto-Refresh 60s)
+// ============================================================================
+const wallModeState = {
+  active: false,
+  clockTimer: null,
+  refreshTimer: null,
+};
+
+function updateWallClockDom() {
+  const el = document.getElementById('hq-wall-clock');
+  if (!el) return;
+  const now = new Date();
+  el.textContent = now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+}
+
+function enterWallMode() {
+  closeQuickAddMenu();
+  closeGlobalSearch();
+  wallModeState.active = true;
+  document.body.classList.add('wall-mode');
+  if (state.tab !== 'overview') {
+    switchTab('overview');
+  } else {
+    renderCurrentTab();
+  }
+  updateWallClockDom();
+  if (wallModeState.clockTimer) clearInterval(wallModeState.clockTimer);
+  if (wallModeState.refreshTimer) clearInterval(wallModeState.refreshTimer);
+  wallModeState.clockTimer = setInterval(updateWallClockDom, 15000);
+  wallModeState.refreshTimer = setInterval(() => {
+    if (wallModeState.active && !document.hidden) {
+      refreshAll(true).catch(() => {});
+    }
+  }, 60000);
+}
+
+function exitWallMode() {
+  wallModeState.active = false;
+  document.body.classList.remove('wall-mode');
+  if (wallModeState.clockTimer) { clearInterval(wallModeState.clockTimer); wallModeState.clockTimer = null; }
+  if (wallModeState.refreshTimer) { clearInterval(wallModeState.refreshTimer); wallModeState.refreshTimer = null; }
+  renderCurrentTab();
+}
+
+function renderWallDisplayView(d, ov, avgHp, friendlyToday, urgentChores, dueTodos, shopItems, notes, dinner, tomorrowDinner) {
+  const hub = ov.hub || {};
+  const binsBanner = (hub.bins_tomorrow || []).length
+    ? { title: '🌙 PUT OUT TONIGHT', text: hub.bins_tomorrow.map(b => `${b.icon} ${b.name}`).join(' • '), cls: 'is-gold' }
+    : (hub.bins_today || []).length
+    ? { title: '🚛 BIN DAY TODAY', text: hub.bins_today.map(b => `${b.icon} ${b.name}`).join(' • '), cls: 'is-green' }
+    : null;
+  const nowTime = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  const comingUp = [
+    ...(hub.upcoming_events || []).slice(0, 3).map(e => `${esc(e.icon || '📅')} <strong>${esc(e.title)}</strong> <span class="muted-xs">(${esc(formatFriendlyDate(e.event_date))}${e.event_time ? ` ${esc(e.event_time)}` : ''})</span>`),
+    ...(hub.upcoming_bills || []).slice(0, 2).map(b => `${esc(b.icon || '🧾')} <strong>${esc(b.title)}</strong> <span class="muted-xs">(${fmtDaysCountdown(b.days_until)})</span>`),
+    ...(hub.upcoming_occasions || []).slice(0, 2).map(o => `${esc(o.icon || '🎂')} <strong>${esc(o.title)}</strong> <span class="muted-xs">(${fmtDaysCountdown(o.days_until)})</span>`),
+    ...(hub.expiring_pantry || []).slice(0, 2).map(p => `🥫 Use Soon: <strong>${esc(p.name)}</strong> <span class="muted-xs">(${p.days_left <= 0 ? 'today' : `${p.days_left}d`})</span>`),
+  ].slice(0, 5);
+
+  return `
+    <div class="wall-display-shell">
+      <div class="wall-top">
+        <div>
+          <div id="hq-wall-clock" class="wall-clock">${esc(nowTime)}</div>
+          <div class="wall-date">${esc(friendlyToday)} • ${esc(d.household_icon || '⚡')} ${esc(d.household_name || 'HouseQuest HQ')}</div>
+        </div>
+        <div class="wall-top-badges">
+          ${binsBanner ? `
+            <div class="wall-pill ${binsBanner.cls}">
+              <div class="wall-pill-kicker">${binsBanner.title}</div>
+              <div class="wall-pill-val">${esc(binsBanner.text)}</div>
+            </div>
+          ` : ''}
+          <div class="wall-pill ${avgHp <= 35 ? 'is-red' : avgHp <= 65 ? 'is-gold' : 'is-green'}">
+            <div class="wall-pill-kicker">HOUSE HP</div>
+            <div class="wall-pill-val mono">${avgHp}%</div>
+          </div>
+          <button type="button" class="btn btn-sm" onclick="exitWallMode()">✕ Exit Wall Mode <span class="muted-xs">↻ 60s</span></button>
+        </div>
+      </div>
+
+      <div class="wall-grid">
+        <div class="card wall-tile">
+          <h3>🧹 Urgent Today</h3>
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            ${urgentChores.slice(0, 4).map(c => `
+              <div class="dash-task-row">
+                <div style="min-width:0;flex:1;">
+                  <div class="dash-task-title">${esc(c.room_icon)} ${esc(c.title)}</div>
+                  <div class="muted-xs">${esc(c.room_name)} • ${c.health?.hp ?? 100}% HP</div>
+                </div>
+                <button type="button" class="btn btn-green btn-xs" onclick="completeChore(${c.id})">✓ Done</button>
+              </div>
+            `).join('')}
+            ${dueTodos.slice(0, 2).map(t => `
+              <div class="dash-task-row">
+                <div style="min-width:0;flex:1;">
+                  <div class="dash-task-title">📋 ${esc(t.title)}</div>
+                  <div class="muted-xs">Quest Due Today</div>
+                </div>
+                <button type="button" class="btn btn-primary btn-xs" onclick="completeTodo(${t.id})">✓ Done</button>
+              </div>
+            `).join('')}
+            ${(hub.pets_today || []).map(pt => `
+              <div class="wall-pet-row">
+                <span>${esc(pt.icon || '🐾')} <strong>${esc(pt.name)}:</strong> ${pt.last_feed_today ? `${esc(pt.last_feed_today.label)} (${esc(String(pt.last_feed_today.logged_at || '').slice(11, 16))})` : 'Not fed yet today'}</span>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="card wall-tile">
+          <h3>🍽️ Meals &amp; Coming Up</h3>
+          <div class="wall-dinner-box">
+            <div class="muted-xs" style="font-weight:800;letter-spacing:0.05em;">TONIGHT'S DINNER</div>
+            <div style="font-size:1.2rem;font-weight:800;margin-top:3px;">
+              ${dinner ? `${esc(dinner.icon)} ${esc(dinner.title)}` : 'Not planned yet'}
+            </div>
+            ${tomorrowDinner ? `<div class="muted-xs" style="margin-top:4px;">Tomorrow: <strong>${esc(tomorrowDinner.icon)} ${esc(tomorrowDinner.title)}</strong></div>` : ''}
+          </div>
+          <div style="display:flex;flex-direction:column;gap:7px;margin-top:10px;">
+            ${comingUp.length ? comingUp.map(line => `<div class="wall-event-row">${line}</div>`).join('') : `<div class="muted-xs">Nothing else upcoming — enjoy your day!</div>`}
+          </div>
+        </div>
+
+        <div class="card wall-tile">
+          <h3>📝 Fridge Notes &amp; 🛒 Shopping</h3>
+          ${notes.length ? notes.slice(0, 2).map(n => `
+            <div class="wall-postit note-${esc(n.color || 'yellow')}">
+              <div style="font-weight:800;">${esc(n.magnet_emoji || '📌')} ${esc(n.title || 'Note')}</div>
+              <div style="margin-top:3px;font-size:0.84rem;">${esc(String(n.body || '').slice(0, 140))}</div>
+            </div>
+          `).join('') : ''}
+          <div style="margin-top:10px;">
+            <div class="muted-xs" style="font-weight:800;margin-bottom:6px;">🛒 SHARED SHOPPING (${shopItems.length})</div>
+            ${shopItems.length ? `
+              <div style="display:flex;flex-direction:column;gap:5px;">
+                ${shopItems.slice(0, 6).map(it => `
+                  <button type="button" class="dash-shop-row" onclick="toggleOverviewShopItem(${it.id})">
+                    <span class="dash-shop-box"></span>
+                    <span style="flex:1;text-align:left;">${esc(it.name)}</span>
+                    ${it.quantity ? `<span class="muted-xs">${esc(it.quantity)}</span>` : ''}
+                  </button>
+                `).join('')}
+              </div>
+            ` : `<div class="muted-xs">All clear!</div>`}
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+// Global keyboard shortcuts (Ctrl+K for Quick Search, Escape closes Search / Quick Add / Wall Mode)
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    if (document.getElementById('app') && !document.getElementById('app').classList.contains('hidden')) {
+      e.preventDefault();
+      if (globalSearchState.open) closeGlobalSearch();
+      else openGlobalSearch();
+    }
+  } else if (e.key === 'Escape') {
+    if (globalSearchState.open) closeGlobalSearch();
+    closeQuickAddMenu();
+    if (wallModeState.active) exitWallMode();
+  }
+});
+
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#quick-add-wrap')) closeQuickAddMenu();
+});

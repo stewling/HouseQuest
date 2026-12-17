@@ -1932,6 +1932,10 @@ function renderOverviewView() {
   const notes = (ov.fridge_notes || []).slice(0, 2);
   const recentActs = (d.activity || []).filter(a => !a.is_undone).slice(0, 2);
 
+  if (typeof wallModeState !== 'undefined' && wallModeState.active && typeof renderWallDisplayView === 'function') {
+    return renderWallDisplayView(d, ov, avgHp, friendlyToday, urgentChores, dueTodos, shopItems, notes, dinner, tomorrowDinner);
+  }
+
   return `
     <!-- Wide Kitchen Wall Status Banner -->
     <div class="card dash-hero">
@@ -1951,6 +1955,7 @@ function renderOverviewView() {
           <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
             <button type="button" class="btn btn-primary btn-xs" onclick="openSpeedCleanModal()">⏱️ 15m Blitz</button>
             <button type="button" class="btn btn-xs" onclick="switchTab('homehub')">🏡 Home Hub</button>
+            <button type="button" class="btn btn-xs" onclick="enterWallMode()" title="Fullscreen Kitchen Tablet / Wall Display with live clock &amp; 60s auto-refresh">📺 Wall Mode</button>
             ${holiday ? `<button type="button" class="btn btn-xs" onclick="openHomeHubSection('checklists')">✈️ Trip Checklists</button>` : ''}
             ${!shared && u?.can_spin_today ? `<button type="button" class="btn btn-gold btn-xs" onclick="switchTab('rewards')">🎡 Daily Spin Ready</button>` : ''}
             ${!shared && u?.can_claim_free_pack_today ? `<button type="button" class="btn btn-gold btn-xs" onclick="switchTab('rewards')">🎁 Free Pack Ready</button>` : ''}

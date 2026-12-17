@@ -2,6 +2,18 @@
 
 All notable changes to **HouseQuest** are documented in this file.
 
+## [1.11.0] - 2026-12-17 — Major UI Polish Pack (7 Upgrades)
+### Added
+- **🧭 Grouped & Collapsible Desktop Sidebar**: Organized navigation into **Home**, **Chores**, **Games**, and **System** sections so everything fits cleanly on one screen, plus a persistent **◀ / ▶ Collapse** button for an icons-only mini-rail.
+- **📱 Thumb-Friendly Mobile Bottom Quick-Bar + Floating `+` Button**: Quick 5-slot mobile dock (**Overview**, **Hub**, **Quests**, **Shop**, **☰ More** slide-out drawer) plus a floating **＋** Quick-Add sheet on phones.
+- **🔍 Global Quick Search (`Ctrl+K` / Topbar Search)**: Instantly search across Chores, Home Vault (boiler, paint codes, warranties), Bills, Bin Days, Recipes, Pantry, Shopping Lists, Fridge Notes, Calendar Events, Birthdays, and Pets from anywhere in the app.
+- **➕ Topbar Quick-Add Menu**: 1-tap dropdown from any screen to Add Shopping Item, Stick Fridge Note, Add Calendar Event/Delivery, Quick Log Pet Care, or Start a 15m Speed Clean Blitz.
+- **📅 Calendar Priority Ordering, Hide Daily Chores & Week View**: Holidays, Events, Bins, Bills & Birthdays now appear first on every calendar day, with a **Hide Daily Chores** toggle and a full 7-day **Week View** alongside **Month View**.
+- **📺 Kitchen Tablet / Wall Display Mode**: 1-click **📺 Wall Mode** toggle on Overview hides sidebar & topbar chrome, displays a live clock, tonight's bins, dinner, urgent tasks, shopping & fridge notes, and auto-refreshes every 60 seconds.
+
+### Changed
+- **🎯 Compact Overview Radar & Readable 2×2 Co-Op Goals**: Overview Radar caps to the top 4 urgent items on one tidy row with a **`+N more ▾`** toggle, and Quests Monthly Co-Op Goals now display in a readable **2×2 grid** with zero text truncation.
+
 ## [1.10.2] - 2026-12-17 — Free Online Recipe Search & Home Hub Layout
 ### Added
 - **🔍 Discover Online Recipes (Free TheMealDB Integration)**: Search for meal ideas by keyword, browse categories (`Chicken`, `Pasta`, `Beef`, `Seafood`, `Vegetarian`, `Breakfast`, `Dessert`), or tap **🎲 Surprise Me!** right from **🍽️ Meal Planner** or the **+ Add Recipe** modal. Preview full ingredients & step-by-step cooking instructions, **💾 Save** directly to your Recipe Book, **🛒 Save + Add Missing to Shopping List** (auto-skipping stocked Pantry items!), or **✏️ Customize First** inside the Add Recipe form.

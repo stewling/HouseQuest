@@ -1380,6 +1380,11 @@ function renderHud() {
     roleTag.classList.add('hidden');
   }
   document.getElementById('nav-admin-btn').classList.toggle('hidden', !u.is_admin);
+  const adminSec = document.getElementById('nav-sec-admin');
+  if (adminSec) adminSec.classList.toggle('hidden', !u.is_admin);
+  const qaPetItem = document.getElementById('qa-pet-item');
+  if (qaPetItem) qaPetItem.classList.toggle('hidden', d.pet_care_enabled === false);
+  if (typeof applySavedSidebarState === 'function') applySavedSidebarState();
 
   document.querySelectorAll('.nav-btn[data-tab="packs"], .nav-btn[data-tab="vault"]').forEach(btn => {
     btn.classList.toggle('hidden', !packsOn);
@@ -1387,6 +1392,8 @@ function renderHud() {
   document.querySelectorAll('.nav-btn[data-tab="casino"]').forEach(btn => {
     btn.classList.toggle('hidden', !casinoOn || shared);
   });
+  const gamesSec = document.getElementById('nav-sec-games');
+  if (gamesSec) gamesSec.classList.toggle('hidden', !packsOn && (!casinoOn || shared) && shared);
   if (!packsOn && (state.tab === 'packs' || state.tab === 'vault')) {
     state.tab = 'quests';
   }
@@ -1502,6 +1509,9 @@ async function switchTab(tab) {
   state.tab = tab;
   document.querySelectorAll('.nav-btn').forEach(b => {
     b.classList.toggle('active', b.dataset.tab === tab);
+  });
+  document.querySelectorAll('#mobile-bottom-dock .dock-btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.dock === tab);
   });
   if (tab === 'overview' && typeof fetchOverview === 'function') await fetchOverview();
   if (tab === 'calendar') await fetchCalendar(state.calendarMonth);
@@ -2172,8 +2182,12 @@ async function goToCalendarToday() {
   renderCurrentTab();
 }
 
-function selectCalendarDay(dateStr) {
+async function selectCalendarDay(dateStr) {
   state.calendarSelectedDate = dateStr;
+  const targetMonth = String(dateStr || '').slice(0, 7);
+  if (targetMonth && targetMonth !== state.calendarMonth) {
+    await fetchCalendar(targetMonth);
+  }
   renderCurrentTab();
   const agenda = document.getElementById('cal-day-agenda');
   if (agenda && window.innerWidth <= 720) {
@@ -2186,18 +2200,123 @@ function setCalendarFilter(filter) {
   renderCurrentTab();
 }
 
+function setCalendarViewMode(mode) {
+  state.calendarViewMode = mode === 'week' ? 'week' : 'month';
+  try { localStorage.setItem('hq_cal_view', state.calendarViewMode); } catch {}
+  renderCurrentTab();
+}
+
+function toggleCalendarHideDaily(checked) {
+  state.calendarHideDaily = Boolean(checked);
+  try { localStorage.setItem('hq_cal_hide_daily', state.calendarHideDaily ? '1' : '0'); } catch {}
+  renderCurrentTab();
+}
+
+async function shiftCalendarWeek(deltaDays) {
+  const cur = state.calendarSelectedDate || state.calendarData?.today || isoDateOffset(0);
+  const dt = new Date(`${cur}T00:00:00Z`);
+  dt.setUTCDate(dt.getUTCDate() + deltaDays);
+  const nextIso = dt.toISOString().slice(0, 10);
+  state.calendarSelectedDate = nextIso;
+  const nextMonth = nextIso.slice(0, 7);
+  if (nextMonth !== state.calendarMonth) {
+    await fetchCalendar(nextMonth);
+  }
+  renderCurrentTab();
+}
+
+function buildCalendarDayChipsAndDots(ev, f, hideDaily) {
+  const showChores = f === 'all' || f === 'chores';
+  const showRewards = f === 'all' || f === 'rewards';
+  const showCompleted = f === 'all' || f === 'completed';
+
+  const hols = ev.holidays || [];
+  const dayOffs = (ev.rewards || []).filter(r => r.protects_streak);
+  const otherRewards = (ev.rewards || []).filter(r => !r.protects_streak);
+
+  const chips = [];
+  const dots = [];
+
+  // 1. Holidays & Day-Off Passes first
+  if (showRewards) {
+    for (const h of hols) {
+      const who = h.scope === 'household' ? 'Paused' : (h.user_name || 'Away');
+      chips.push(`<div class="cal-chip is-holiday" title="${esc(h.icon)} ${esc(h.title)} (${esc(h.start_date)} → ${esc(h.end_date)})">${esc(h.icon || '✈️')} ${esc(h.title)} (${esc(who)})</div>`);
+    }
+    for (const r of dayOffs) {
+      chips.push(`<div class="cal-chip is-dayoff" title="${esc(r.user_name)}: ${esc(r.reward_title)} (Streak & Goal Shield)">🛡️ ${esc(r.user_name)}: Day Off</div>`);
+    }
+    if (hols.length) dots.push(`<span class="cal-dot cal-dot-holiday" title="Holiday / Away"></span>`);
+    if (dayOffs.length) dots.push(`<span class="cal-dot cal-dot-dayoff" title="Day Off Pass"></span>`);
+  }
+
+  // 2. Family Events, Bins, Birthdays, Bills, Maintenance & Pet Meds prioritized ABOVE chores!
+  if (typeof appendCalendarHubChipsAndDots === 'function') {
+    appendCalendarHubChipsAndDots(ev, chips, dots, f);
+  }
+
+  // 3. Other Scheduled Rewards
+  if (showRewards) {
+    for (const r of otherRewards) {
+      chips.push(`<div class="cal-chip is-reward" title="${esc(r.user_name)}: ${esc(r.reward_title)}">${esc(r.reward_icon)} ${esc(r.reward_title)}</div>`);
+    }
+    if (otherRewards.length) dots.push(`<span class="cal-dot cal-dot-reward" title="Scheduled Reward"></span>`);
+  }
+
+  // 4. Chores & Quests (optionally hiding repetitive projected daily chores!)
+  if (showChores) {
+    const expFiltered = (ev.expiring || []).filter(c => !(hideDaily && c.is_projected && Number(c.interval_hours || 24) <= 24));
+    for (const c of expFiltered) {
+      if (c.kind === 'overdue') {
+        chips.push(`<div class="cal-chip is-overdue" title="OVERDUE (0% HP): ${esc(c.title)} (${esc(c.room_name)})">🔴 ${esc(c.title)}</div>`);
+      } else if (c.kind === 'expires' || c.kind === 'expired') {
+        chips.push(`<div class="cal-chip is-expires" title="Expires (0% HP): ${esc(c.title)} (${esc(c.room_name)})">⏰ ${esc(c.title)}</div>`);
+      } else {
+        chips.push(`<div class="cal-chip is-projected" title="Projected Cycle: ${esc(c.title)} (${esc(c.room_name)})">↻ ${esc(c.title)}</div>`);
+      }
+    }
+    for (const c of (ev.due_soon || [])) {
+      if (hideDaily && Number(c.interval_hours || 24) <= 24) continue;
+      chips.push(`<div class="cal-chip is-due" title="Due Soon (25% HP): ${esc(c.title)} (${esc(c.room_name)})">🟠 ${esc(c.title)}</div>`);
+    }
+    for (const t of (ev.todos || [])) {
+      chips.push(`<div class="cal-chip is-todo" title="Quest: ${esc(t.title)}">📋 ${esc(t.title)}</div>`);
+    }
+    if (expFiltered.some(c => !c.is_projected)) dots.push(`<span class="cal-dot cal-dot-overdue" title="Chore Expires / Overdue"></span>`);
+    if ((ev.due_soon || []).length || expFiltered.some(c => c.is_projected) || (ev.todos || []).length) dots.push(`<span class="cal-dot cal-dot-due" title="Due Soon / Projected"></span>`);
+  }
+
+  // 5. Completed & Co-Op Goals
+  if (showCompleted && (ev.completed || []).length > 0) {
+    chips.push(`<div class="cal-chip is-done">✓ ${ev.completed.length} done</div>`);
+    dots.push(`<span class="cal-dot cal-dot-done" title="Completed"></span>`);
+  }
+  if (f === 'all' && (ev.goals || []).length > 0) {
+    chips.push(`<div class="cal-chip is-goal">🤝 Goals Due</div>`);
+  }
+
+  return { chips, dots, hasHoliday: hols.length > 0, hasDayOff: dayOffs.length > 0 };
+}
+
 function renderCalendarView() {
   const cal = state.calendarData;
   if (!cal) {
     return `<div class="loading-screen"><div class="spinner"></div><p>Loading Monthly Calendar...</p></div>`;
   }
 
+  if (state.calendarViewMode === undefined) {
+    try { state.calendarViewMode = localStorage.getItem('hq_cal_view') || 'month'; } catch { state.calendarViewMode = 'month'; }
+  }
+  if (state.calendarHideDaily === undefined) {
+    try { state.calendarHideDaily = localStorage.getItem('hq_cal_hide_daily') !== '0'; } catch { state.calendarHideDaily = true; }
+  }
+
   const f = state.calendarFilter || 'all';
-  const showChores = f === 'all' || f === 'chores';
-  const showRewards = f === 'all' || f === 'rewards';
-  const showCompleted = f === 'all' || f === 'completed';
+  const viewMode = state.calendarViewMode === 'week' ? 'week' : 'month';
+  const hideDaily = Boolean(state.calendarHideDaily);
 
   const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const selDate = state.calendarSelectedDate || cal.today;
   const cells = [];
 
   for (let i = 0; i < cal.first_weekday; i++) {
@@ -2208,63 +2327,8 @@ function renderCalendarView() {
     const ds = `${cal.month_key}-${String(day).padStart(2, '0')}`;
     const ev = cal.events_by_date[ds] || { expiring: [], due_soon: [], completed: [], todos: [], rewards: [], holidays: [], goals: [] };
     const isToday = ds === cal.today;
-    const isSelected = ds === state.calendarSelectedDate;
-
-    const hols = ev.holidays || [];
-    const hasHoliday = hols.length > 0;
-    const dayOffs = ev.rewards.filter(r => r.protects_streak);
-    const otherRewards = ev.rewards.filter(r => !r.protects_streak);
-    const hasDayOff = dayOffs.length > 0;
-
-    // Build compact desktop chips (prioritize Holidays, Day Off, Rewards, Overdue/Expires, Due Soon, Completed)
-    const chips = [];
-    if (showRewards) {
-      for (const h of hols) {
-        const who = h.scope === 'household' ? 'Paused' : (h.user_name || 'Away');
-        chips.push(`<div class="cal-chip is-holiday" title="${esc(h.icon)} ${esc(h.title)} (${esc(h.start_date)} → ${esc(h.end_date)})">${esc(h.icon || '✈️')} ${esc(h.title)} (${esc(who)})</div>`);
-      }
-      for (const r of dayOffs) {
-        chips.push(`<div class="cal-chip is-dayoff" title="${esc(r.user_name)}: ${esc(r.reward_title)} (Streak & Goal Shield)">🛡️ ${esc(r.user_name)}: Day Off</div>`);
-      }
-      for (const r of otherRewards) {
-        chips.push(`<div class="cal-chip is-reward" title="${esc(r.user_name)}: ${esc(r.reward_title)}">${esc(r.reward_icon)} ${esc(r.reward_title)}</div>`);
-      }
-    }
-    if (showChores) {
-      for (const c of ev.expiring) {
-        if (c.kind === 'overdue') {
-          chips.push(`<div class="cal-chip is-overdue" title="OVERDUE (0% HP): ${esc(c.title)} (${esc(c.room_name)})">🔴 ${esc(c.title)}</div>`);
-        } else if (c.kind === 'expires' || c.kind === 'expired') {
-          chips.push(`<div class="cal-chip is-expires" title="Expires (0% HP): ${esc(c.title)} (${esc(c.room_name)})">⏰ ${esc(c.title)}</div>`);
-        } else {
-          chips.push(`<div class="cal-chip is-projected" title="Projected Cycle: ${esc(c.title)} (${esc(c.room_name)})">↻ ${esc(c.title)}</div>`);
-        }
-      }
-      for (const c of ev.due_soon) {
-        chips.push(`<div class="cal-chip is-due" title="Due Soon (25% HP): ${esc(c.title)} (${esc(c.room_name)})">🟠 ${esc(c.title)}</div>`);
-      }
-      for (const t of ev.todos) {
-        chips.push(`<div class="cal-chip is-todo" title="Quest: ${esc(t.title)}">📋 ${esc(t.title)}</div>`);
-      }
-    }
-    if (showCompleted && ev.completed.length > 0) {
-      chips.push(`<div class="cal-chip is-done">✓ ${ev.completed.length} done</div>`);
-    }
-    if (f === 'all' && ev.goals.length > 0) {
-      chips.push(`<div class="cal-chip is-goal">🤝 Goals Due</div>`);
-    }
-
-    // Mobile indicator dots
-    const dots = [];
-    if (showRewards && hasHoliday) dots.push(`<span class="cal-dot cal-dot-holiday" title="Holiday / Away"></span>`);
-    if (showRewards && dayOffs.length) dots.push(`<span class="cal-dot cal-dot-dayoff" title="Day Off Pass"></span>`);
-    if (showRewards && otherRewards.length) dots.push(`<span class="cal-dot cal-dot-reward" title="Scheduled Reward"></span>`);
-    if (showChores && ev.expiring.some(c => !c.is_projected)) dots.push(`<span class="cal-dot cal-dot-overdue" title="Chore Expires / Overdue"></span>`);
-    if (showChores && (ev.due_soon.length || ev.expiring.some(c => c.is_projected) || ev.todos.length)) dots.push(`<span class="cal-dot cal-dot-due" title="Due Soon / Projected"></span>`);
-    if (showCompleted && ev.completed.length) dots.push(`<span class="cal-dot cal-dot-done" title="Completed"></span>`);
-    if (typeof appendCalendarHubChipsAndDots === 'function') {
-      appendCalendarHubChipsAndDots(ev, chips, dots, f);
-    }
+    const isSelected = ds === selDate;
+    const { chips, dots, hasHoliday, hasDayOff } = buildCalendarDayChipsAndDots(ev, f, hideDaily);
 
     const visibleChips = chips.slice(0, 3);
     const extraCount = chips.length - visibleChips.length;
@@ -2285,8 +2349,49 @@ function renderCalendarView() {
       </button>`);
   }
 
+  // Build Week View 7-day columns centered on the Mon–Sun week of selDate
+  let weekGridHtml = '';
+  let weekLabel = cal.month_label;
+  if (viewMode === 'week') {
+    const baseDt = new Date(`${selDate}T00:00:00Z`);
+    const monOffset = (baseDt.getUTCDay() + 6) % 7;
+    const weekStartDt = new Date(Date.UTC(baseDt.getUTCFullYear(), baseDt.getUTCMonth(), baseDt.getUTCDate() - monOffset));
+    const weekCols = [];
+    let firstLbl = '';
+    let lastLbl = '';
+    for (let i = 0; i < 7; i++) {
+      const dObj = new Date(weekStartDt.getTime() + i * 86400000);
+      const ds = dObj.toISOString().slice(0, 10);
+      const dayLbl = dObj.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+      if (i === 0) firstLbl = dayLbl;
+      if (i === 6) lastLbl = dayLbl;
+      const inLoadedMonth = ds.startsWith(`${cal.month_key}-`);
+      const ev = cal.events_by_date[ds] || { expiring: [], due_soon: [], completed: [], todos: [], rewards: [], holidays: [], goals: [] };
+      const { chips, hasHoliday } = buildCalendarDayChipsAndDots(ev, f, hideDaily);
+      const isToday = ds === cal.today;
+      const isSelected = ds === selDate;
+      weekCols.push(`
+        <div class="cal-week-col ${isToday ? 'is-today' : ''} ${isSelected ? 'is-selected' : ''} ${hasHoliday ? 'has-holiday' : ''}"
+             onclick="selectCalendarDay('${ds}')">
+          <div class="cal-week-col-head">
+            <strong>${esc(dayLbl)}</strong>
+            ${isToday ? `<span class="tag-pill tag-daily" style="font-size:0.62rem;">Today</span>` : ''}
+          </div>
+          <div class="cal-week-col-body">
+            ${!inLoadedMonth
+              ? `<div class="muted-xs" style="padding:8px 0;">Tap to view ${esc(ds.slice(0, 7))}</div>`
+              : chips.length
+              ? chips.join('')
+              : `<div class="muted-xs" style="padding:8px 0;">Clear day ✨</div>`}
+          </div>
+        </div>
+      `);
+    }
+    weekLabel = `${firstLbl} – ${lastLbl}`;
+    weekGridHtml = `<div class="cal-week-grid">${weekCols.join('')}</div>`;
+  }
+
   // Selected day agenda panel
-  const selDate = state.calendarSelectedDate || cal.today;
   const selEv = cal.events_by_date[selDate] || { expiring: [], due_soon: [], completed: [], todos: [], rewards: [], holidays: [], goals: [] };
   const isSelTodayOrPast = selDate <= cal.today;
 
@@ -2553,12 +2658,20 @@ function renderCalendarView() {
     <div class="cal-card">
       <div class="cal-toolbar">
         <div class="cal-month-nav">
-          <button class="btn btn-xs" onclick="shiftCalendarMonth(-1)">‹ Prev</button>
-          <div class="cal-month-label">${esc(cal.month_label)}</div>
-          <button class="btn btn-xs" onclick="shiftCalendarMonth(1)">Next ›</button>
+          <button class="btn btn-xs" onclick="${viewMode === 'week' ? 'shiftCalendarWeek(-7)' : 'shiftCalendarMonth(-1)'}">‹ Prev</button>
+          <div class="cal-month-label">${esc(viewMode === 'week' ? weekLabel : cal.month_label)}</div>
+          <button class="btn btn-xs" onclick="${viewMode === 'week' ? 'shiftCalendarWeek(7)' : 'shiftCalendarMonth(1)'}">Next ›</button>
           <button class="btn btn-xs btn-primary" onclick="goToCalendarToday()">Today</button>
+          <div class="cal-view-switch" role="group" aria-label="Calendar view mode">
+            <button type="button" class="btn btn-xs ${viewMode === 'month' ? 'btn-gold' : ''}" onclick="setCalendarViewMode('month')">Month</button>
+            <button type="button" class="btn btn-xs ${viewMode === 'week' ? 'btn-gold' : ''}" onclick="setCalendarViewMode('week')">Week</button>
+          </div>
         </div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+          <label class="cal-hide-daily-pill" title="Hide repetitive projected daily chores so bins, bills &amp; events stand out">
+            <input type="checkbox" ${hideDaily ? 'checked' : ''} onchange="toggleCalendarHideDaily(this.checked)" style="width:auto;" />
+            <span>Hide Daily Chores</span>
+          </label>
           <button class="btn btn-xs ${f === 'all' ? 'btn-gold' : ''}" onclick="setCalendarFilter('all')">All</button>
           <button class="btn btn-xs ${f === 'home' ? 'btn-gold' : ''}" onclick="setCalendarFilter('home')">🏡 Home &amp; Events</button>
           <button class="btn btn-xs ${f === 'chores' ? 'btn-gold' : ''}" onclick="setCalendarFilter('chores')">Chores</button>
@@ -2577,12 +2690,14 @@ function renderCalendarView() {
         <span class="cal-legend-item"><span class="cal-dot cal-dot-done"></span> Completed</span>
       </div>
 
-      <div class="cal-weekdays">
-        ${weekdays.map(w => `<div class="cal-weekday">${w}</div>`).join('')}
-      </div>
-      <div class="cal-grid">
-        ${cells.join('')}
-      </div>
+      ${viewMode === 'week' ? weekGridHtml : `
+        <div class="cal-weekdays">
+          ${weekdays.map(w => `<div class="cal-weekday">${w}</div>`).join('')}
+        </div>
+        <div class="cal-grid">
+          ${cells.join('')}
+        </div>
+      `}
     </div>
 
     <div id="cal-day-agenda" class="card" style="margin-bottom:18px;">

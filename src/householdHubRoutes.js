@@ -428,6 +428,142 @@ async function handleHouseholdHubApi(req, res, urlObj, ctx) {
   const today = todayIsoDate();
 
   // ==========================================================================
+  // 0. GLOBAL UNIFIED HOUSEHOLD SEARCH (Ctrl+K Command Palette)
+  // ==========================================================================
+  if (method === 'GET' && pathname === '/api/hub/search') {
+    const q = String(urlObj.searchParams.get('q') || '').trim().toLowerCase().slice(0, 80);
+    const like = `%${q}%`;
+    const results = [];
+    const pushItem = (item) => {
+      if (results.length < 30) results.push(item);
+    };
+
+    try {
+      const chores = q
+        ? db.prepare(`
+            SELECT c.id, c.title, c.room_id, r.name AS room_name, r.icon AS room_icon
+            FROM chores c JOIN rooms r ON r.id = c.room_id
+            WHERE c.is_active = 1 AND (LOWER(c.title) LIKE ? OR LOWER(c.description) LIKE ? OR LOWER(r.name) LIKE ?)
+            LIMIT 6
+          `).all(like, like, like)
+        : db.prepare(`
+            SELECT c.id, c.title, c.room_id, r.name AS room_name, r.icon AS room_icon
+            FROM chores c JOIN rooms r ON r.id = c.room_id
+            WHERE c.is_active = 1 ORDER BY c.id ASC LIMIT 3
+          `).all();
+      for (const c of chores) {
+        pushItem({ kind: 'chore', id: c.id, room_id: c.room_id, icon: c.room_icon || '🧹', title: c.title, subtitle: `Chore • ${c.room_name}`, tag: 'Quests' });
+      }
+    } catch {}
+
+    try {
+      const vault = q
+        ? db.prepare(`
+            SELECT id, title, icon, category, room_or_area, brand_model, serial_or_code
+            FROM home_vault_items
+            WHERE LOWER(title) LIKE ? OR LOWER(room_or_area) LIKE ? OR LOWER(brand_model) LIKE ? OR LOWER(serial_or_code) LIKE ? OR LOWER(notes) LIKE ?
+            LIMIT 6
+          `).all(like, like, like, like, like)
+        : db.prepare(`SELECT id, title, icon, category, room_or_area, brand_model, serial_or_code FROM home_vault_items ORDER BY id DESC LIMIT 3`).all();
+      for (const v of vault) {
+        const sub = [v.room_or_area, v.brand_model, v.serial_or_code].filter(Boolean).join(' • ') || v.category;
+        pushItem({ kind: 'vault', id: v.id, icon: v.icon || '🏠', title: v.title, subtitle: `Home Vault • ${sub}`, tag: 'Home Vault' });
+      }
+    } catch {}
+
+    try {
+      const bills = q
+        ? db.prepare(`SELECT id, title, provider, icon, next_due_date, amount_pence FROM bills WHERE is_active = 1 AND (LOWER(title) LIKE ? OR LOWER(provider) LIKE ? OR LOWER(notes) LIKE ?) LIMIT 5`).all(like, like, like)
+        : db.prepare(`SELECT id, title, provider, icon, next_due_date, amount_pence FROM bills WHERE is_active = 1 ORDER BY next_due_date ASC LIMIT 2`).all();
+      for (const b of bills) {
+        pushItem({ kind: 'bill', id: b.id, icon: b.icon || '🧾', title: b.title, subtitle: `${b.provider ? `${b.provider} • ` : ''}Due ${b.next_due_date}`, tag: 'Bills' });
+      }
+    } catch {}
+
+    try {
+      const bins = q
+        ? db.prepare(`SELECT id, name, icon, frequency, notes FROM bin_schedules WHERE is_active = 1 AND (LOWER(name) LIKE ? OR LOWER(notes) LIKE ?) LIMIT 4`).all(like, like)
+        : db.prepare(`SELECT id, name, icon, frequency, notes FROM bin_schedules WHERE is_active = 1 ORDER BY id ASC LIMIT 2`).all();
+      for (const b of bins) {
+        pushItem({ kind: 'bin', id: b.id, icon: b.icon || '🗑️', title: b.name, subtitle: `Bin Schedule • ${b.frequency}`, tag: 'Bin Days' });
+      }
+    } catch {}
+
+    try {
+      const recipes = q
+        ? db.prepare(`SELECT id, title, icon, category, notes FROM meal_recipes WHERE LOWER(title) LIKE ? OR LOWER(ingredients_json) LIKE ? OR LOWER(notes) LIKE ? LIMIT 5`).all(like, like, like)
+        : db.prepare(`SELECT id, title, icon, category, notes FROM meal_recipes ORDER BY id DESC LIMIT 3`).all();
+      for (const r of recipes) {
+        pushItem({ kind: 'recipe', id: r.id, icon: r.icon || '🍽️', title: r.title, subtitle: `Recipe • ${r.category}${r.notes ? ` • ${r.notes}` : ''}`, tag: 'Recipes' });
+      }
+    } catch {}
+
+    try {
+      const pantry = q
+        ? db.prepare(`SELECT id, name, location, quantity, expiry_date FROM pantry_items WHERE LOWER(name) LIKE ? OR LOWER(notes) LIKE ? LIMIT 5`).all(like, like)
+        : [];
+      for (const p of pantry) {
+        pushItem({ kind: 'pantry', id: p.id, icon: '🥫', title: p.name, subtitle: `Pantry (${p.location})${p.quantity ? ` • ${p.quantity}` : ''}${p.expiry_date ? ` • Use by ${p.expiry_date}` : ''}`, tag: 'Pantry' });
+      }
+    } catch {}
+
+    try {
+      const shop = q
+        ? db.prepare(`
+            SELECT id, name, quantity, list_scope FROM shopping_items
+            WHERE is_checked = 0 AND (list_scope = 'shared' OR owner_user_id = ?) AND LOWER(name) LIKE ?
+            LIMIT 5
+          `).all(authUser.id, like)
+        : [];
+      for (const s of shop) {
+        pushItem({ kind: 'shopping', id: s.id, icon: '🛒', title: s.name, subtitle: `${s.list_scope === 'private' ? 'Private' : 'Shared'} Shopping${s.quantity ? ` • ${s.quantity}` : ''}`, tag: 'Shopping' });
+      }
+    } catch {}
+
+    try {
+      const notes = q
+        ? db.prepare(`
+            SELECT id, title, body, magnet_emoji, list_scope FROM fridge_notes
+            WHERE (list_scope = 'shared' OR owner_user_id = ?) AND (LOWER(title) LIKE ? OR LOWER(body) LIKE ?)
+            LIMIT 5
+          `).all(authUser.id, like, like)
+        : [];
+      for (const n of notes) {
+        pushItem({ kind: 'note', id: n.id, icon: n.magnet_emoji || '📝', title: n.title || 'Fridge Note', subtitle: String(n.body || '').slice(0, 70), tag: 'Notes' });
+      }
+    } catch {}
+
+    try {
+      const events = q
+        ? db.prepare(`SELECT id, title, icon, event_date, event_time FROM calendar_events WHERE LOWER(title) LIKE ? OR LOWER(notes) LIKE ? LIMIT 4`).all(like, like)
+        : [];
+      for (const ev of events) {
+        pushItem({ kind: 'event', id: ev.id, icon: ev.icon || '📅', title: ev.title, subtitle: `Calendar • ${ev.event_date}${ev.event_time ? ` ${ev.event_time}` : ''}`, tag: 'Calendar' });
+      }
+    } catch {}
+
+    try {
+      const occs = q
+        ? db.prepare(`SELECT id, title, icon, month, day FROM occasions WHERE LOWER(title) LIKE ? OR LOWER(person_name) LIKE ? LIMIT 4`).all(like, like)
+        : [];
+      for (const o of occs) {
+        pushItem({ kind: 'occasion', id: o.id, icon: o.icon || '🎂', title: o.title, subtitle: `Birthday / Special Date`, tag: 'Birthdays' });
+      }
+    } catch {}
+
+    try {
+      const pets = q
+        ? db.prepare(`SELECT id, name, icon, species, breed FROM pets WHERE LOWER(name) LIKE ? OR LOWER(breed) LIKE ? LIMIT 3`).all(like, like)
+        : [];
+      for (const p of pets) {
+        pushItem({ kind: 'pet', id: p.id, icon: p.icon || '🐾', title: p.name, subtitle: `Pet Care • ${p.species}${p.breed ? ` (${p.breed})` : ''}`, tag: 'Pet Care' });
+      }
+    } catch {}
+
+    return json(res, 200, { query: q, results });
+  }
+
+  // ==========================================================================
   // 1. BIN DAY & RECYCLING SCHEDULE
   // ==========================================================================
   if (method === 'GET' && pathname === '/api/hub/bins') {
