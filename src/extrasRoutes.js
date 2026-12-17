@@ -13,6 +13,7 @@
 
 const { getLevelFromXp, getHouseholdHolidays } = require('./economy');
 const { getWebhookConfig, sendWebhookMessage, dispatchWebhookEvent, checkDueSoonAlerts } = require('./webhooks');
+const { getHubOverviewSummary } = require('./householdHubRoutes');
 
 const GRADE_RANK = {
   Raw: 0,
@@ -42,12 +43,19 @@ function recordPulldexEntry(db, userId, catalogId, grade = 'Raw', valuePence = 0
   }
 }
 
-function addIngredientsToSharedShopping(db, ingredients, addedByUserId) {
+function addIngredientsToSharedShopping(db, ingredients, addedByUserId, skipPantry = true) {
   const existingRows = db.prepare(`
     SELECT LOWER(TRIM(name)) AS k FROM shopping_items
     WHERE list_scope = 'shared' AND is_checked = 0
   `).all();
   const existingSet = new Set(existingRows.map(r => r.k));
+  const pantrySet = new Set();
+  if (skipPantry) {
+    try {
+      const pRows = db.prepare(`SELECT LOWER(TRIM(name)) AS k FROM pantry_items WHERE low_stock = 0`).all();
+      for (const r of pRows) pantrySet.add(r.k);
+    } catch {}
+  }
   const ins = db.prepare(`
     INSERT INTO shopping_items (list_scope, owner_user_id, name, quantity, category, notes, added_by)
     VALUES ('shared', NULL, ?, ?, ?, ?, ?)
@@ -55,12 +63,17 @@ function addIngredientsToSharedShopping(db, ingredients, addedByUserId) {
 
   let added = 0;
   let skipped = 0;
+  let skippedPantry = 0;
   for (const ing of ingredients) {
     const name = String(ing?.name || '').trim().slice(0, 120);
     if (!name) continue;
     const key = name.toLowerCase();
     if (existingSet.has(key)) {
       skipped += 1;
+      continue;
+    }
+    if (pantrySet.has(key)) {
+      skippedPantry += 1;
       continue;
     }
     existingSet.add(key);
@@ -70,7 +83,7 @@ function addIngredientsToSharedShopping(db, ingredients, addedByUserId) {
     ins.run(name, qty, cat, notes, addedByUserId || null);
     added += 1;
   }
-  return { added, skipped };
+  return { added, skipped, skipped_pantry: skippedPantry };
 }
 
 function getMondayOfIsoWeek(dateStr) {
@@ -112,6 +125,18 @@ const BACKUP_TABLES = [
   'quest_trail_months',
   'casino_history',
   'fridge_notes',
+  'bin_schedules',
+  'pantry_items',
+  'home_vault_items',
+  'bills',
+  'calendar_events',
+  'pets',
+  'pet_care_logs',
+  'pet_meds',
+  'occasions',
+  'occasion_gifts',
+  'trip_checklists',
+  'trip_checklist_items',
 ];
 
 async function handleExtrasApi({
@@ -224,6 +249,10 @@ async function handleExtrasApi({
     const icon = String(body.icon || '🍽️').trim().slice(0, 8) || '🍽️';
     const category = String(body.category || 'Dinner').trim().slice(0, 30) || 'Dinner';
     const notes = String(body.notes || '').trim().slice(0, 240);
+    const prepMins = Math.max(0, Math.min(600, Math.round(Number(body.prep_mins) || 0)));
+    const servings = Math.max(1, Math.min(24, Math.round(Number(body.servings) || 2)));
+    const instructions = String(body.instructions || '').trim().slice(0, 3000);
+    const tags = String(body.tags || '').trim().slice(0, 120);
     const rawIngs = Array.isArray(body.ingredients) ? body.ingredients : [];
     const cleanIngs = rawIngs
       .map(i => ({
@@ -234,9 +263,9 @@ async function handleExtrasApi({
       .filter(i => i.name);
 
     const info = db.prepare(`
-      INSERT INTO meal_recipes (title, icon, category, ingredients_json, notes, created_by)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `).run(title, icon, category, JSON.stringify(cleanIngs), notes, authUser.id);
+      INSERT INTO meal_recipes (title, icon, category, prep_mins, servings, instructions, tags, ingredients_json, notes, created_by)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(title, icon, category, prepMins, servings, instructions, tags, JSON.stringify(cleanIngs), notes, authUser.id);
     return json(res, 201, { id: Number(info.lastInsertRowid) });
   }
 
@@ -251,6 +280,10 @@ async function handleExtrasApi({
     const icon = body.icon !== undefined ? (String(body.icon).trim().slice(0, 8) || '🍽️') : existing.icon;
     const category = body.category !== undefined ? String(body.category).trim().slice(0, 30) : existing.category;
     const notes = body.notes !== undefined ? String(body.notes).trim().slice(0, 240) : existing.notes;
+    const prepMins = body.prep_mins !== undefined ? Math.max(0, Math.min(600, Math.round(Number(body.prep_mins) || 0))) : (existing.prep_mins || 0);
+    const servings = body.servings !== undefined ? Math.max(1, Math.min(24, Math.round(Number(body.servings) || 2))) : (existing.servings || 2);
+    const instructions = body.instructions !== undefined ? String(body.instructions).trim().slice(0, 3000) : (existing.instructions || '');
+    const tags = body.tags !== undefined ? String(body.tags).trim().slice(0, 120) : (existing.tags || '');
     let ingredientsJson = existing.ingredients_json;
     if (Array.isArray(body.ingredients)) {
       const cleanIngs = body.ingredients
@@ -262,8 +295,11 @@ async function handleExtrasApi({
         .filter(i => i.name);
       ingredientsJson = JSON.stringify(cleanIngs);
     }
-    db.prepare(`UPDATE meal_recipes SET title = ?, icon = ?, category = ?, ingredients_json = ?, notes = ? WHERE id = ?`)
-      .run(title, icon, category, ingredientsJson, notes, id);
+    db.prepare(`
+      UPDATE meal_recipes
+      SET title = ?, icon = ?, category = ?, prep_mins = ?, servings = ?, instructions = ?, tags = ?, ingredients_json = ?, notes = ?
+      WHERE id = ?
+    `).run(title, icon, category, prepMins, servings, instructions, tags, ingredientsJson, notes, id);
     return json(res, 200, { ok: true });
   }
 
@@ -1037,6 +1073,9 @@ async function handleExtrasApi({
       LIMIT 4
     `).all().map(r => ({ ...r, is_pinned: Boolean(r.is_pinned) }));
 
+    const petOnRow = db.prepare(`SELECT value FROM settings WHERE key = 'pet_care_enabled'`).get();
+    const petCareOn = !petOnRow || petOnRow.value !== '0';
+
     return json(res, 200, {
       today,
       tomorrow,
@@ -1053,6 +1092,7 @@ async function handleExtrasApi({
         dinner: pickMeal(tomorrow, 'dinner'),
       },
       fridge_notes: fridgeNotes,
+      hub: getHubOverviewSummary(db, petCareOn),
     });
   }
 

@@ -5,6 +5,7 @@ const crypto = require('node:crypto');
 const { getWebhookConfig, dispatchWebhookEvent } = require('./webhooks');
 const { recordPulldexEntry, handleExtrasApi } = require('./extrasRoutes');
 const { getCasinoConfig, handleCasinoApi } = require('./casinoRoutes');
+const { handleHouseholdHubApi, getHubItemsForMonth } = require('./householdHubRoutes');
 const { getLocalVersionInfo, checkLatestVersion, getCachedUpdateSummary } = require('./version');
 const {
   getMascotState,
@@ -554,6 +555,7 @@ function getBootstrapData(authUser) {
     household_seasonal_effect: getSetting('household_seasonal_effect', 'none'),
     pack_arena_enabled: getSetting('pack_arena_enabled', '1') !== '0',
     casino_enabled: getSetting('casino_enabled', '1') !== '0',
+    pet_care_enabled: getSetting('pet_care_enabled', '1') !== '0',
     casino_config: getCasinoConfig(db),
     is_server_admin: isServerAdmin,
     households: listHouseholds({ includeStats: isServerAdmin }),
@@ -1646,6 +1648,12 @@ async function handleApiInTenant(req, res, urlObj, currentSlug) {
     });
     if (casinoHandled !== false) return casinoHandled;
 
+    // === HOUSEHOLD HUB MODULE (Bins, Pantry, Home Vault, Bills, Events, Pets, Birthdays, Trip Checklists) ===
+    const hubHandled = await handleHouseholdHubApi(req, res, urlObj, {
+      db, authUser, isAdmin, isShared: authUser.role === 'household', json, readJsonBody, logActivity,
+    });
+    if (hubHandled !== false) return hubHandled;
+
     // === FULL FILTERABLE HOUSEHOLD ACTIVITY LOG ===
     if (method === 'GET' && pathname === '/api/activity') {
       const filterUserId = Number(urlObj.searchParams.get('userId')) || 0;
@@ -1732,6 +1740,12 @@ async function handleApiInTenant(req, res, urlObj, currentSlug) {
             rewards: [],
             holidays: [],
             goals: [],
+            bins: [],
+            bills: [],
+            family_events: [],
+            occasions: [],
+            maintenance: [],
+            pet_meds: [],
           };
         }
         return eventsByDate[ds];
@@ -1948,6 +1962,19 @@ async function handleApiInTenant(req, res, urlObj, currentSlug) {
             dLast.goals.push(mg);
           }
         }
+      }
+
+      // 6. Household Hub calendar overlays (Bins, Bills, Family Events, Birthdays, Maintenance, Pet Meds)
+      const hubByDate = getHubItemsForMonth(db, monthKey, getSetting('pet_care_enabled', '1') !== '0');
+      for (const [ds, hItems] of Object.entries(hubByDate)) {
+        const dSlot = ensureDay(ds);
+        if (!dSlot) continue;
+        dSlot.bins.push(...(hItems.bins || []));
+        dSlot.bills.push(...(hItems.bills || []));
+        dSlot.family_events.push(...(hItems.family_events || []));
+        dSlot.occasions.push(...(hItems.occasions || []));
+        dSlot.maintenance.push(...(hItems.maintenance || []));
+        dSlot.pet_meds.push(...(hItems.pet_meds || []));
       }
 
       return json(res, 200, {
@@ -2364,6 +2391,10 @@ async function handleApiInTenant(req, res, urlObj, currentSlug) {
         db.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('casino_enabled', ?)`)
           .run(body.casino_enabled ? '1' : '0');
       }
+      if (typeof body.pet_care_enabled === 'boolean') {
+        db.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('pet_care_enabled', ?)`)
+          .run(body.pet_care_enabled ? '1' : '0');
+      }
       if (typeof body.household_seasonal_effect === 'string') {
         const allowed = ['none', 'auto', 'christmas', 'halloween', 'spring', 'summer', 'autumn', 'newyear'];
         const val = allowed.includes(body.household_seasonal_effect) ? body.household_seasonal_effect : 'none';
@@ -2373,6 +2404,7 @@ async function handleApiInTenant(req, res, urlObj, currentSlug) {
         ok: true,
         pack_arena_enabled: getSetting('pack_arena_enabled', '1') !== '0',
         casino_enabled: getSetting('casino_enabled', '1') !== '0',
+        pet_care_enabled: getSetting('pet_care_enabled', '1') !== '0',
         household_seasonal_effect: getSetting('household_seasonal_effect', 'none'),
       });
     }

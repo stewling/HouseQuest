@@ -760,6 +760,10 @@ function initSchema() {
   safeAddColumn(`ALTER TABLE chores ADD COLUMN schedule_type TEXT NOT NULL DEFAULT 'interval'`);
   safeAddColumn(`ALTER TABLE chores ADD COLUMN schedule_days TEXT NOT NULL DEFAULT ''`);
   safeAddColumn(`ALTER TABLE chores ADD COLUMN require_approval INTEGER NOT NULL DEFAULT 0`);
+  safeAddColumn(`ALTER TABLE meal_recipes ADD COLUMN prep_mins INTEGER NOT NULL DEFAULT 0`);
+  safeAddColumn(`ALTER TABLE meal_recipes ADD COLUMN servings INTEGER NOT NULL DEFAULT 2`);
+  safeAddColumn(`ALTER TABLE meal_recipes ADD COLUMN instructions TEXT NOT NULL DEFAULT ''`);
+  safeAddColumn(`ALTER TABLE meal_recipes ADD COLUMN tags TEXT NOT NULL DEFAULT ''`);
 
   // New tables for Strict Mode approvals, Cheers, Monthly Quest Trail & Native Web Push
   db.exec(`
@@ -852,7 +856,175 @@ function initSchema() {
 
     CREATE INDEX IF NOT EXISTS idx_fridge_notes_scope
       ON fridge_notes(list_scope, owner_user_id, is_pinned DESC, updated_at DESC);
+
+    -- === HOUSEHOLD HUB (BINS, PANTRY, HOME VAULT, BILLS, EVENTS, PETS, BIRTHDAYS, CHECKLISTS) ===
+    CREATE TABLE IF NOT EXISTS bin_schedules (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      icon TEXT NOT NULL DEFAULT '🗑️',
+      color TEXT NOT NULL DEFAULT '#64748b',
+      frequency TEXT NOT NULL DEFAULT 'weekly',
+      anchor_date TEXT NOT NULL,
+      notes TEXT NOT NULL DEFAULT '',
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS pantry_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      location TEXT NOT NULL DEFAULT 'cupboard',
+      quantity TEXT NOT NULL DEFAULT '1',
+      expiry_date TEXT,
+      low_stock INTEGER NOT NULL DEFAULT 0,
+      notes TEXT NOT NULL DEFAULT '',
+      updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS home_vault_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      category TEXT NOT NULL DEFAULT 'maintenance',
+      title TEXT NOT NULL,
+      icon TEXT NOT NULL DEFAULT '🏠',
+      room_or_area TEXT NOT NULL DEFAULT '',
+      brand_model TEXT NOT NULL DEFAULT '',
+      serial_or_code TEXT NOT NULL DEFAULT '',
+      last_done_date TEXT,
+      next_due_date TEXT,
+      warranty_expiry TEXT,
+      contact_info TEXT NOT NULL DEFAULT '',
+      notes TEXT NOT NULL DEFAULT '',
+      updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS bills (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      title TEXT NOT NULL,
+      provider TEXT NOT NULL DEFAULT '',
+      category TEXT NOT NULL DEFAULT 'utilities',
+      icon TEXT NOT NULL DEFAULT '🧾',
+      amount_pence INTEGER NOT NULL DEFAULT 0,
+      frequency TEXT NOT NULL DEFAULT 'monthly',
+      next_due_date TEXT NOT NULL,
+      auto_renew INTEGER NOT NULL DEFAULT 1,
+      remind_days_before INTEGER NOT NULL DEFAULT 14,
+      notes TEXT NOT NULL DEFAULT '',
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS calendar_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      title TEXT NOT NULL,
+      event_type TEXT NOT NULL DEFAULT 'event',
+      icon TEXT NOT NULL DEFAULT '📅',
+      event_date TEXT NOT NULL,
+      end_date TEXT,
+      event_time TEXT NOT NULL DEFAULT '',
+      assigned_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      notes TEXT NOT NULL DEFAULT '',
+      created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS pets (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      species TEXT NOT NULL DEFAULT 'Dog',
+      icon TEXT NOT NULL DEFAULT '🐶',
+      breed TEXT NOT NULL DEFAULT '',
+      vet_contact TEXT NOT NULL DEFAULT '',
+      notes TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS pet_care_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      pet_id INTEGER NOT NULL REFERENCES pets(id) ON DELETE CASCADE,
+      action_type TEXT NOT NULL,
+      label TEXT NOT NULL DEFAULT '',
+      note TEXT NOT NULL DEFAULT '',
+      logged_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      logged_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS pet_meds (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      pet_id INTEGER NOT NULL REFERENCES pets(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      interval_days INTEGER NOT NULL DEFAULT 30,
+      last_given_date TEXT,
+      next_due_date TEXT NOT NULL,
+      notes TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS occasions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      title TEXT NOT NULL,
+      person_name TEXT NOT NULL DEFAULT '',
+      occasion_type TEXT NOT NULL DEFAULT 'birthday',
+      icon TEXT NOT NULL DEFAULT '🎂',
+      month INTEGER NOT NULL,
+      day INTEGER NOT NULL,
+      birth_year INTEGER,
+      notes TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS occasion_gifts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      occasion_id INTEGER NOT NULL REFERENCES occasions(id) ON DELETE CASCADE,
+      author_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      idea TEXT NOT NULL,
+      price_hint TEXT NOT NULL DEFAULT '',
+      link_url TEXT NOT NULL DEFAULT '',
+      is_bought INTEGER NOT NULL DEFAULT 0,
+      is_private INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS trip_checklists (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      title TEXT NOT NULL,
+      icon TEXT NOT NULL DEFAULT '✈️',
+      notes TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS trip_checklist_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      checklist_id INTEGER NOT NULL REFERENCES trip_checklists(id) ON DELETE CASCADE,
+      label TEXT NOT NULL,
+      category TEXT NOT NULL DEFAULT 'General',
+      is_checked INTEGER NOT NULL DEFAULT 0,
+      sort_order INTEGER NOT NULL DEFAULT 0
+    );
   `);
+
+  // Seed one helpful starter checklist on fresh databases so Trip Checklists is ready out of the box
+  try {
+    const clCnt = db.prepare('SELECT COUNT(*) AS cnt FROM trip_checklists').get().cnt;
+    if (clCnt === 0) {
+      const insCl = db.prepare(`INSERT INTO trip_checklists (title, icon, notes) VALUES (?, ?, ?)`);
+      const insIt = db.prepare(`INSERT INTO trip_checklist_items (checklist_id, label, category, sort_order) VALUES (?, ?, ?, ?)`);
+      const c1 = Number(insCl.run('Leaving the House Checklist', '🏠', 'Quick safety & prep checks before heading away').lastInsertRowid);
+      const defaults = [
+        ['Lock all windows, doors & side gates', 'Security'],
+        ['Empty kitchen & bathroom bins', 'House Prep'],
+        ['Check fridge for food that will expire', 'House Prep'],
+        ['Turn off heating / hot water / non-essential plugs', 'Utilities'],
+        ['Turn on Holiday Mode in HouseQuest', 'House Prep'],
+        ['Keys, wallet, passports & phone chargers', 'Essentials'],
+      ];
+      defaults.forEach(([lbl, cat], idx) => insIt.run(c1, lbl, cat, idx));
+    }
+  } catch {}
 
   // Automatically enable streak & goal protection on existing Day Off / No-Chore passes
   db.exec(`
@@ -891,6 +1063,12 @@ function initSchema() {
     CREATE INDEX IF NOT EXISTS idx_push_user ON push_subscriptions(user_id);
     CREATE INDEX IF NOT EXISTS idx_casino_sess_user ON casino_sessions(user_id, game, status);
     CREATE INDEX IF NOT EXISTS idx_casino_hist_user ON casino_history(user_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_pantry_expiry ON pantry_items(expiry_date);
+    CREATE INDEX IF NOT EXISTS idx_bills_due ON bills(next_due_date, is_active);
+    CREATE INDEX IF NOT EXISTS idx_cal_events_date ON calendar_events(event_date);
+    CREATE INDEX IF NOT EXISTS idx_pet_logs_pet ON pet_care_logs(pet_id, logged_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_pet_meds_due ON pet_meds(next_due_date);
+    CREATE INDEX IF NOT EXISTS idx_occasion_gifts_occ ON occasion_gifts(occasion_id, author_user_id);
   `);
 }
 

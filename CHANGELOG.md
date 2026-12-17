@@ -2,6 +2,20 @@
 
 All notable changes to **HouseQuest** are documented in this file.
 
+## [1.10.0] - 2026-12-17 — Everyday Home Hub (9 New Household Features)
+### Added
+- **🏡 Home Hub** (single tidy sidebar section with 6 everyday tools, all backed by SQLite & full JSON Backup/Restore):
+  - **🗑️ Bin Day & Recycling Schedule**: Weekly, fortnightly, 3-weekly, or monthly bin rotations with quick presets (`Black Waste`, `Blue Recycling`, `Green Garden`, `Food Caddy`). Automatically shows **"Tonight: Put out..."** on the Overview Dashboard and marks your Calendar.
+  - **🧾 Bills, Subscriptions & Renewal Reminders**: Track recurring bills, insurance/broadband contract end dates, and MOT renewals with Monthly & Annual totals, Auto-Renew flags, Calendar dates, and 1-tap **✓ Paid / Renewed** (auto-advances next due date).
+  - **🏠 Home Info, Warranties & Maintenance Vault**: Searchable reference vault for boiler/car service dates, appliance warranties & serial numbers, room paint colour codes, bulb/filter specs, stopcock/fuse-box notes, and tradesperson contacts.
+  - **🎂 Birthdays, Anniversaries & Secret Gift Ideas**: Yearly countdowns with automatic age calculation on Calendar & Overview, plus per-occasion **🎁 Gift Ideas** that default to **🔒 Private to Me** (strictly hidden server-side from other household accounts so surprises stay secret!).
+  - **✈️ Reusable Holiday & Trip Checklists**: Starter **🏠 Leaving the House Checklist** + custom packing lists with progress bars, categories, 1-tap **♻️ Reset All**, and direct links to Holiday Mode.
+  - **🐾 Pet Care & Medication Log** *(toggleable in Admin Studio)*: Multi-pet cards with 1-tap **Breakfast / Dinner / Walked / Meds / Litter / Vet** timestamps (showing who fed them today) plus recurring flea/worming/booster schedules that sync to Calendar & Overview.
+- **📖 Upgraded Recipe Book & 🥫 Pantry / Freezer Inventory** (right inside **🍽️ Meal Planner**):
+  - Full Recipe Book with prep times, servings, full cooking instructions view, search/category filters, and 1-tap **📅 Plan Meal**.
+  - **🥫 Pantry & Freezer Inventory** with Freezer/Fridge/Cupboard/Supplies locations, Use-By alerts on Overview, 1-tap **🛒 Ran Out → Shop**, and smart Recipe-to-Shopping sync that automatically skips ingredients already stocked in your Pantry!
+- **📅 Shared Family Events & Deliveries on Calendar**: Add Deliveries (`📦`), Appointments (`🩺`), Guests (`👥`), Travel/Shifts (`🚗`), and Reminders (`📌`) directly on the Calendar with time, multi-day range, and Overview **Household Radar** visibility.
+
 ## [1.9.2] - 2026-12-17 — Casino Play 4 Fun & Pack Arena Open 4 Fun
 ### Added
 - **🎮 Casino — Play 4 Fun Mode**: Toggle between **🪙 Real Coins** and **🎮 Play 4 Fun** at the top of the Casino to play all 7 games (`Blackjack`, `Roulette`, `777 Slots`, `Mines`, `Plinko`, `Hi-Lo`, `Scratch Cards`) completely free! Zero coins are spent or credited, daily wager limits & stats remain untouched, and in-memory Play 4 Fun sessions are completely isolated from real sessions.

@@ -955,6 +955,8 @@ async function refreshAll(preserveScroll = true) {
     await fetchMeals(state.mealsWeekStart);
   } else if (state.tab === 'notes' && typeof fetchNotes === 'function') {
     await fetchNotes();
+  } else if (state.tab === 'homehub' && typeof fetchHubSubTab === 'function') {
+    await fetchHubSubTab(hubState.subTab);
   } else if (state.tab === 'casino' && typeof fetchCasinoState === 'function') {
     await fetchCasinoState();
   } else if (state.tab === 'vault') {
@@ -1504,8 +1506,12 @@ async function switchTab(tab) {
   if (tab === 'overview' && typeof fetchOverview === 'function') await fetchOverview();
   if (tab === 'calendar') await fetchCalendar(state.calendarMonth);
   if (tab === 'shopping') await Promise.all([fetchShopping(), fetchShoppingStaples()]);
-  if (tab === 'meals') await fetchMeals(state.mealsWeekStart);
+  if (tab === 'meals') {
+    await fetchMeals(state.mealsWeekStart);
+    if (typeof hubState !== 'undefined' && hubState.mealsSubTab === 'pantry' && typeof fetchPantry === 'function') await fetchPantry();
+  }
   if (tab === 'notes' && typeof fetchNotes === 'function') await fetchNotes();
+  if (tab === 'homehub' && typeof fetchHubSubTab === 'function') await fetchHubSubTab(hubState.subTab);
   if (tab === 'casino' && typeof fetchCasinoState === 'function') await fetchCasinoState();
   if (tab === 'packs') {
     const packs = state.data?.packs || [];
@@ -1549,6 +1555,7 @@ function renderCurrentTab() {
   else if (state.tab === 'shopping') main.innerHTML = renderShoppingView();
   else if (state.tab === 'meals') main.innerHTML = renderMealsView();
   else if (state.tab === 'notes') main.innerHTML = typeof renderNotesView === 'function' ? renderNotesView() : '';
+  else if (state.tab === 'homehub') main.innerHTML = typeof renderHomeHubView === 'function' ? renderHomeHubView() : '';
   else if (state.tab === 'packs') main.innerHTML = (shared ? renderSharedPersonalTabNotice('open Pokémon packs') : '') + renderPacksView();
   else if (state.tab === 'casino') main.innerHTML = (shared ? renderSharedPersonalTabNotice('play the Casino') : '') + (typeof renderCasinoView === 'function' ? renderCasinoView() : '');
   else if (state.tab === 'shop') main.innerHTML = (shared ? renderSharedPersonalTabNotice('redeem real-life rewards') : '') + renderShopView();
@@ -2247,9 +2254,6 @@ function renderCalendarView() {
       chips.push(`<div class="cal-chip is-goal">🤝 Goals Due</div>`);
     }
 
-    const visibleChips = chips.slice(0, 3);
-    const extraCount = chips.length - visibleChips.length;
-
     // Mobile indicator dots
     const dots = [];
     if (showRewards && hasHoliday) dots.push(`<span class="cal-dot cal-dot-holiday" title="Holiday / Away"></span>`);
@@ -2258,6 +2262,12 @@ function renderCalendarView() {
     if (showChores && ev.expiring.some(c => !c.is_projected)) dots.push(`<span class="cal-dot cal-dot-overdue" title="Chore Expires / Overdue"></span>`);
     if (showChores && (ev.due_soon.length || ev.expiring.some(c => c.is_projected) || ev.todos.length)) dots.push(`<span class="cal-dot cal-dot-due" title="Due Soon / Projected"></span>`);
     if (showCompleted && ev.completed.length) dots.push(`<span class="cal-dot cal-dot-done" title="Completed"></span>`);
+    if (typeof appendCalendarHubChipsAndDots === 'function') {
+      appendCalendarHubChipsAndDots(ev, chips, dots, f);
+    }
+
+    const visibleChips = chips.slice(0, 3);
+    const extraCount = chips.length - visibleChips.length;
 
     cells.push(`
       <button type="button"
@@ -2281,6 +2291,9 @@ function renderCalendarView() {
   const isSelTodayOrPast = selDate <= cal.today;
 
   const agendaBlocks = [];
+  if (typeof renderCalendarHubAgendaBlocks === 'function') {
+    agendaBlocks.push(...renderCalendarHubAgendaBlocks(selEv));
+  }
 
   // Holidays on selected date
   if (selEv.holidays && selEv.holidays.length) {
@@ -2511,7 +2524,8 @@ function renderCalendarView() {
         <p class="section-sub">See when chores are due or expire, plan holidays (pauses everything till you return), and track scheduled Rewards &amp; Day Off Passes.</p>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button class="btn btn-primary btn-sm" onclick="openHolidayModal('${esc(selDate)}')">✈️ Set Holiday / Away</button>
+        <button class="btn btn-primary btn-sm" onclick="openFamilyEventModal('${esc(selDate)}')">📅 + Add Event</button>
+        <button class="btn btn-sm" onclick="openHolidayModal('${esc(selDate)}')">✈️ Set Holiday / Away</button>
         <button class="btn btn-gold btn-sm" onclick="switchTab('shop')">🎁 Schedule Reward</button>
         ${isAdmin() ? `<button class="btn btn-sm" onclick="openAddTodoModal()">+ Add Quest</button>` : ''}
       </div>
@@ -2546,6 +2560,7 @@ function renderCalendarView() {
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
           <button class="btn btn-xs ${f === 'all' ? 'btn-gold' : ''}" onclick="setCalendarFilter('all')">All</button>
+          <button class="btn btn-xs ${f === 'home' ? 'btn-gold' : ''}" onclick="setCalendarFilter('home')">🏡 Home &amp; Events</button>
           <button class="btn btn-xs ${f === 'chores' ? 'btn-gold' : ''}" onclick="setCalendarFilter('chores')">Chores</button>
           <button class="btn btn-xs ${f === 'rewards' ? 'btn-gold' : ''}" onclick="setCalendarFilter('rewards')">Holidays &amp; Rewards</button>
           <button class="btn btn-xs ${f === 'completed' ? 'btn-gold' : ''}" onclick="setCalendarFilter('completed')">Completed</button>
@@ -2553,11 +2568,12 @@ function renderCalendarView() {
       </div>
 
       <div class="cal-legend">
-        <span class="cal-legend-item"><span class="cal-dot cal-dot-holiday"></span> Holiday / Away (Paused)</span>
-        <span class="cal-legend-item"><span class="cal-dot cal-dot-dayoff"></span> Day Off Pass (🛡️ Shield)</span>
-        <span class="cal-legend-item"><span class="cal-dot cal-dot-overdue"></span> Overdue / Expires (0% HP)</span>
-        <span class="cal-legend-item"><span class="cal-dot cal-dot-due"></span> Due Soon / Projected</span>
-        <span class="cal-legend-item"><span class="cal-dot cal-dot-reward"></span> Scheduled Reward</span>
+        <span class="cal-legend-item"><span class="cal-dot cal-dot-hub"></span> Events &amp; Birthdays</span>
+        <span class="cal-legend-item"><span class="cal-dot cal-dot-bin"></span> Bins, Bills &amp; Home</span>
+        <span class="cal-legend-item"><span class="cal-dot cal-dot-holiday"></span> Holiday / Away</span>
+        <span class="cal-legend-item"><span class="cal-dot cal-dot-dayoff"></span> Day Off (🛡️)</span>
+        <span class="cal-legend-item"><span class="cal-dot cal-dot-overdue"></span> Overdue / Expires</span>
+        <span class="cal-legend-item"><span class="cal-dot cal-dot-due"></span> Due Soon</span>
         <span class="cal-legend-item"><span class="cal-dot cal-dot-done"></span> Completed</span>
       </div>
 
@@ -2575,8 +2591,9 @@ function renderCalendarView() {
           📆 ${esc(formatLongDate(selDate))}${selDate === cal.today ? ' <span class="date-pill">Today</span>' : ''}
         </h2>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          <button class="btn btn-xs" onclick="openHolidayModal('${esc(selDate)}')">✈️ Set Holiday From Here</button>
-          <button class="btn btn-xs" onclick="switchTab('quests')">Quests Board</button>
+          <button class="btn btn-primary btn-xs" onclick="openFamilyEventModal('${esc(selDate)}')">📅 + Add Event Here</button>
+          <button class="btn btn-xs" onclick="openHolidayModal('${esc(selDate)}')">✈️ Set Holiday</button>
+          <button class="btn btn-xs" onclick="openHomeHubSection('checklists')">✈️ Trip Checklists</button>
         </div>
       </div>
       ${agendaHtml}
@@ -5503,6 +5520,23 @@ function renderAdminAccountsTab() {
                 ${cOn ? 'Disable Casino' : 'Enable Casino'}
               </button>
             </div>
+            ${(() => {
+              const petOn = state.data?.pet_care_enabled !== false;
+              return `
+                <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+                  <div style="flex:1;min-width:200px;">
+                    <div style="font-weight:800;font-size:0.92rem;">🐾 Pet Care &amp; Medication Log</div>
+                    <div class="muted-xs" style="margin-top:2px;line-height:1.45;">
+                      ${petOn
+                        ? 'Enabled — Track feeding, walks &amp; recurring flea/worming meds inside Home Hub.'
+                        : 'Hidden — Pet Care tab is hidden for households without pets.'}
+                    </div>
+                  </div>
+                  <button class="btn ${petOn ? 'btn-danger' : 'btn-green'} btn-sm" onclick="togglePetCareEnabled(${!petOn})">
+                    ${petOn ? 'Hide Pet Care' : 'Enable Pet Care'}
+                  </button>
+                </div>`;
+            })()}
             ${cOn ? `
             <form onsubmit="saveAdminCasinoSettings(event)" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border);display:grid;gap:10px;">
               <div class="form-row">

@@ -7927,3 +7927,97 @@ body.kid-mode .q-task-desc {
   color: var(--text);
   font-size: 0.84rem;
 }
+
+/* ============================================================================
+   HOME HUB, PANTRY, CALENDAR OVERLAYS & OVERVIEW RADAR
+   ============================================================================ */
+.hub-subtab-bar {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.hub-subtab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 13px;
+  border-radius: 11px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-card);
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 0.83rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.hub-subtab-btn:hover {
+  color: var(--text);
+  border-color: var(--gold);
+}
+
+.hub-subtab-btn.active {
+  background: var(--nav-active-bg);
+  border-color: var(--nav-active-border);
+  color: var(--nav-active-text);
+}
+
+.hub-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr));
+  gap: 12px;
+}
+
+.hub-item-card {
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--surface-inset);
+  border: 1px solid var(--border);
+}
+
+.hub-radar-strip {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.hub-radar-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-card);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.14s ease;
+  text-align: left;
+}
+
+.hub-radar-chip:hover {
+  transform: translateY(-1px);
+  border-color: var(--gold);
+}
+
+.hub-radar-chip.is-gold   { background: var(--chip-gold-bg); border-color: rgba(245, 158, 11, 0.45); }
+.hub-radar-chip.is-green  { background: var(--chip-green-bg); border-color: rgba(34, 197, 94, 0.45); }
+.hub-radar-chip.is-red    { background: var(--chip-red-bg); border-color: rgba(239, 68, 68, 0.45); }
+.hub-radar-chip.is-purple { background: var(--chip-purple-bg); border-color: rgba(168, 85, 247, 0.45); }
+.hub-radar-chip.is-pink   { background: var(--chip-pink-bg); border-color: rgba(236, 72, 153, 0.45); }
+.hub-radar-chip.is-blue   { background: var(--chip-blue-bg); border-color: rgba(56, 189, 248, 0.45); }
+
+.cal-chip.is-hub-event    { background: var(--chip-purple-bg); color: var(--text-purple); }
+.cal-chip.is-hub-bin      { background: var(--chip-green-bg); color: var(--text-green); }
+.cal-chip.is-hub-occasion { background: var(--chip-pink-bg); color: var(--text-pink); }
+.cal-chip.is-hub-bill     { background: var(--chip-gold-bg); color: var(--text-gold); }
+.cal-chip.is-hub-pet      { background: var(--chip-blue-bg); color: var(--text-blue); }
+
+.cal-dot-hub { background: #c084fc; }
+.cal-dot-bin { background: #14b8a6; }

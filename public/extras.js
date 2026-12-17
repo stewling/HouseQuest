@@ -169,6 +169,7 @@ function renderMealsView() {
     return `<div class="loading-screen"><div class="spinner"></div><p>Loading Weekly Meal Planner...</p></div>`;
   }
 
+  const sub = typeof hubState !== 'undefined' ? (hubState.mealsSubTab || 'plan') : 'plan';
   const today = isoDateOffset(0);
   const planMap = new Map();
   for (const p of md.plan || []) {
@@ -213,8 +214,17 @@ function renderMealsView() {
     })
     .join('');
 
-  const recipeCards = (md.recipes || []).length
-    ? md.recipes
+  const rSearch = typeof hubState !== 'undefined' ? (hubState.recipeSearch || '').trim().toLowerCase() : '';
+  const rCat = typeof hubState !== 'undefined' ? (hubState.recipeCategory || 'all') : 'all';
+  const filteredRecipes = (md.recipes || []).filter(rec => {
+    if (rCat !== 'all' && rec.category !== rCat) return false;
+    if (!rSearch) return true;
+    return [rec.title, rec.category, rec.notes, rec.tags, ...(rec.ingredients || []).map(i => i.name)]
+      .some(s => String(s || '').toLowerCase().includes(rSearch));
+  });
+
+  const recipeCards = filteredRecipes.length
+    ? filteredRecipes
         .map(rec => `
           <div class="card recipe-card">
             <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
@@ -222,10 +232,16 @@ function renderMealsView() {
                 <span style="font-size:1.5rem;">${esc(rec.icon || '🍽️')}</span>
                 <div style="min-width:0;">
                   <div style="font-weight:800;font-size:0.96rem;">${esc(rec.title)}</div>
-                  <div class="muted-xs">${esc(rec.category || 'Dinner')} • ${(rec.ingredients || []).length} ingredient${(rec.ingredients || []).length === 1 ? '' : 's'}</div>
+                  <div class="muted-xs">
+                    ${esc(rec.category || 'Dinner')}
+                    ${rec.prep_mins ? ` • ⏱️ ${rec.prep_mins}m` : ''}
+                    ${rec.servings ? ` • 🍽️ ${rec.servings}` : ''}
+                    • ${(rec.ingredients || []).length} ing.
+                  </div>
                 </div>
               </div>
               <div style="display:flex;gap:4px;flex-shrink:0;">
+                ${rec.instructions ? `<button class="btn btn-xs" onclick="openViewRecipeModal(${rec.id})" title="View cooking steps">📖</button>` : ''}
                 <button class="btn btn-xs" onclick="openRecipeModal(${rec.id})" title="Edit recipe">✏️</button>
                 <button class="btn btn-xs" onclick="deleteMealRecipe(${rec.id})" title="Delete recipe">✕</button>
               </div>
@@ -239,48 +255,157 @@ function renderMealsView() {
                 : ''
             }
             <div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap;">
-              <button class="btn btn-gold btn-xs" onclick="sendRecipeToShopping(${rec.id})">🛒 Add Ingredients to Shared List</button>
+              <button class="btn btn-gold btn-xs" onclick="sendRecipeToShopping(${rec.id})">🛒 Add Missing to Shop</button>
+              <button class="btn btn-primary btn-xs" onclick="openQuickScheduleRecipeModal(${rec.id})">📅 Plan Meal</button>
             </div>
           </div>`)
         .join('')
-    : `<div class="card muted" style="text-align:center;padding:28px;">No favourite meals saved yet — click <strong>+ Add Recipe</strong> to build your household cookbook!</div>`;
+    : `<div class="card muted" style="text-align:center;padding:28px;">No recipes matching this view — click <strong>+ Add Recipe</strong> to build your household cookbook!</div>`;
+
+  const subTabsHtml = `
+    <div class="hub-subtab-bar">
+      <button type="button" class="hub-subtab-btn ${sub === 'plan' ? 'active' : ''}" onclick="setMealsSubTab('plan')">📅 Weekly Plan</button>
+      <button type="button" class="hub-subtab-btn ${sub === 'recipes' ? 'active' : ''}" onclick="setMealsSubTab('recipes')">📖 Recipe Book (${(md.recipes || []).length})</button>
+      <button type="button" class="hub-subtab-btn ${sub === 'pantry' ? 'active' : ''}" onclick="setMealsSubTab('pantry')">🥫 Pantry &amp; Freezer</button>
+    </div>
+  `;
+
+  if (sub === 'pantry') {
+    return `
+      <div class="section-head">
+        <div>
+          <h1 class="section-title">🍽️ Meals, Recipes &amp; Pantry</h1>
+          <p class="section-sub">Plan weekly meals, save household recipes, and track what’s in your freezer &amp; cupboards.</p>
+        </div>
+      </div>
+      ${subTabsHtml}
+      ${typeof renderPantrySubView === 'function' ? renderPantrySubView() : ''}
+    `;
+  }
 
   return `
     <div class="section-head">
       <div>
-        <h1 class="section-title">🍽️ Weekly Meal Planner</h1>
-        <p class="section-sub">Plan your week's meals and send all ingredients straight to the Shared Household Shopping List in 1 click.</p>
+        <h1 class="section-title">🍽️ Meals, Recipes &amp; Pantry</h1>
+        <p class="section-sub">Plan your week's meals, save family recipes with steps, and send missing ingredients straight to Shopping.</p>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button class="btn btn-gold" onclick="sendWeekMealsToShopping()">🛒 Send Week to Shopping List</button>
+        <button class="btn btn-gold" onclick="sendWeekMealsToShopping()">🛒 Send Week to Shopping</button>
         <button class="btn btn-primary" onclick="openRecipeModal(null)">+ Add Recipe</button>
       </div>
     </div>
 
-    <div class="card" style="margin-bottom:18px;padding:12px 14px;">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
-        <div style="display:flex;gap:6px;align-items:center;">
-          <button class="btn btn-xs" onclick="shiftMealsWeek(-7)">‹ Prev Week</button>
-          <button class="btn btn-xs" onclick="goToThisMealsWeek()">This Week</button>
-          <button class="btn btn-xs" onclick="shiftMealsWeek(7)">Next Week ›</button>
+    ${subTabsHtml}
+
+    ${sub === 'plan' ? `
+      <div class="card" style="margin-bottom:18px;padding:12px 14px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+          <div style="display:flex;gap:6px;align-items:center;">
+            <button class="btn btn-xs" onclick="shiftMealsWeek(-7)">‹ Prev Week</button>
+            <button class="btn btn-xs" onclick="goToThisMealsWeek()">This Week</button>
+            <button class="btn btn-xs" onclick="shiftMealsWeek(7)">Next Week ›</button>
+          </div>
+          <strong style="font-family:'Space Grotesk',sans-serif;font-size:0.95rem;">
+            ${formatFriendlyDate(md.week_start)} — ${formatFriendlyDate(md.week_end)}
+          </strong>
         </div>
-        <strong style="font-family:'Space Grotesk',sans-serif;font-size:0.95rem;">
-          ${formatFriendlyDate(md.week_start)} — ${formatFriendlyDate(md.week_end)}
-        </strong>
+        <div class="meal-week-grid">${dayCards}</div>
       </div>
-      <div class="meal-week-grid">${dayCards}</div>
-    </div>
+    ` : ''}
 
     <div class="section-head" style="margin-bottom:12px;">
       <div>
-        <h2 class="section-title" style="font-size:1.22rem;">📖 Household Favourite Meals (${(md.recipes || []).length})</h2>
-        <p class="section-sub">Save go-to meals with ingredients so planning and shopping take seconds.</p>
+        <h2 class="section-title" style="font-size:1.22rem;">📖 Household Recipe Book (${filteredRecipes.length})</h2>
+        <p class="section-sub">Tap 🛒 to add only missing ingredients (automatically skips items already in your Pantry!).</p>
       </div>
-      <button class="btn btn-sm" onclick="openRecipeModal(null)">+ New Meal</button>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+        <input class="fridge-search-input" style="max-width:190px;" placeholder="🔍 Search recipes..." value="${esc(rSearch)}"
+               oninput="hubState.recipeSearch=this.value;renderCurrentTab();" />
+        <select onchange="hubState.recipeCategory=this.value;renderCurrentTab();" style="padding:7px 9px;border-radius:9px;border:1px solid var(--border-strong);background:var(--input-bg);color:var(--text);font-size:0.82rem;">
+          <option value="all" ${rCat === 'all' ? 'selected' : ''}>All Types</option>
+          ${['Dinner', 'Lunch', 'Breakfast', 'Treat / Takeaway'].map(c => `<option value="${c}" ${rCat === c ? 'selected' : ''}>${c}</option>`).join('')}
+        </select>
+      </div>
     </div>
 
     <div class="recipes-grid">${recipeCards}</div>
   `;
+}
+
+function openViewRecipeModal(recipeId) {
+  const rec = (state.mealsData?.recipes || []).find(r => Number(r.id) === Number(recipeId));
+  if (!rec) return;
+  openModal(`
+    <h2 style="font-family:'Space Grotesk',sans-serif;margin-bottom:6px;">${esc(rec.icon || '🍽️')} ${esc(rec.title)}</h2>
+    <div class="muted-xs" style="margin-bottom:12px;">
+      ${esc(rec.category || 'Dinner')}${rec.prep_mins ? ` • ⏱️ ${rec.prep_mins} mins` : ''}${rec.servings ? ` • 🍽️ Serves ${rec.servings}` : ''}${rec.tags ? ` • 🏷️ ${esc(rec.tags)}` : ''}
+    </div>
+    ${(rec.ingredients || []).length ? `
+      <div style="margin-bottom:12px;">
+        <div style="font-weight:800;font-size:0.86rem;margin-bottom:6px;">Ingredients</div>
+        <div class="recipe-ing-list">
+          ${rec.ingredients.map(i => `<span class="recipe-ing-pill">${esc(i.name)}${i.quantity ? ` (${esc(i.quantity)})` : ''}</span>`).join('')}
+        </div>
+      </div>
+    ` : ''}
+    ${rec.instructions ? `
+      <div style="margin-bottom:14px;">
+        <div style="font-weight:800;font-size:0.86rem;margin-bottom:6px;">Method / Steps</div>
+        <div style="white-space:pre-wrap;font-size:0.86rem;line-height:1.55;padding:10px 12px;border-radius:10px;background:var(--surface-inset);border:1px solid var(--border);">${esc(rec.instructions)}</div>
+      </div>
+    ` : ''}
+    <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">
+      <button type="button" class="btn btn-gold btn-sm" onclick="closeModal();sendRecipeToShopping(${rec.id})">🛒 Add Missing to Shop</button>
+      <button type="button" class="btn btn-primary btn-sm" onclick="closeModal();openQuickScheduleRecipeModal(${rec.id})">📅 Schedule Meal</button>
+      <button type="button" class="btn btn-sm" onclick="closeModal()">Close</button>
+    </div>
+  `);
+}
+
+function openQuickScheduleRecipeModal(recipeId) {
+  const rec = (state.mealsData?.recipes || []).find(r => Number(r.id) === Number(recipeId));
+  if (!rec) return;
+  openModal(`
+    <h2 style="font-family:'Space Grotesk',sans-serif;margin-bottom:6px;">📅 Schedule ${esc(rec.icon || '🍽️')} ${esc(rec.title)}</h2>
+    <p class="muted-xs" style="margin-bottom:12px;">Pick which day and meal slot to add this recipe to your Meal Planner.</p>
+    <form onsubmit="submitQuickScheduleRecipe(event, ${rec.id})">
+      <div class="form-row">
+        <div class="form-group">
+          <label>Date *</label>
+          ${renderDatePickerField('plan_date', isoDateOffset(0), true)}
+        </div>
+        <div class="form-group">
+          <label>Meal Slot</label>
+          <select name="slot">
+            <option value="dinner" selected>🌙 Dinner</option>
+            <option value="lunch">☀️ Lunch</option>
+            <option value="breakfast">🌅 Breakfast</option>
+          </select>
+        </div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
+        <button type="button" class="btn" onclick="closeModal()">Cancel</button>
+        <button type="submit" class="btn btn-primary">Add to Meal Plan</button>
+      </div>
+    </form>
+  `);
+}
+
+async function submitQuickScheduleRecipe(e, recipeId) {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  try {
+    await api('/api/meals/plan', {
+      method: 'PUT',
+      body: JSON.stringify({ plan_date: fd.get('plan_date'), slot: fd.get('slot'), recipe_id: recipeId }),
+    });
+    closeModal();
+    toast('📅 Recipe added to Meal Plan!', 'gold');
+    await fetchMeals(state.mealsWeekStart);
+    renderCurrentTab();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
 }
 
 function openPlanMealModal(planDate, slot) {
@@ -383,13 +508,24 @@ function openRecipeModal(recipeId) {
           </select>
         </div>
         <div class="form-group">
-          <label>Notes (optional)</label>
-          <input name="notes" value="${esc(existing?.notes || '')}" placeholder="Prep time or cooking tip..." maxlength="240" />
+          <label>Prep Time (mins) &amp; Servings</label>
+          <div style="display:flex;gap:6px;">
+            <input name="prep_mins" type="number" min="0" max="600" value="${existing?.prep_mins || ''}" placeholder="Mins (e.g. 30)" />
+            <input name="servings" type="number" min="1" max="24" value="${existing?.servings || 2}" placeholder="Serves" style="max-width:92px;" />
+          </div>
         </div>
       </div>
       <div class="form-group">
+        <label>Quick Note / Tags (optional)</label>
+        <input name="notes" value="${esc(existing?.notes || '')}" placeholder="e.g. Kid-friendly, slow cooker, batch cook..." maxlength="240" />
+      </div>
+      <div class="form-group">
         <label>Ingredients (one per line: <code>Item | Quantity | Category</code>)</label>
-        <textarea name="ingredients_text" rows="6" placeholder="Chicken breast | 500g | Meat & Fish&#10;Basmati rice | 1 bag | Pantry&#10;Onions | 2 | Produce">${esc(ingLines)}</textarea>
+        <textarea name="ingredients_text" rows="5" placeholder="Chicken breast | 500g | Meat & Fish&#10;Basmati rice | 1 bag | Pantry&#10;Onions | 2 | Produce">${esc(ingLines)}</textarea>
+      </div>
+      <div class="form-group">
+        <label>Cooking Steps / Instructions (optional)</label>
+        <textarea name="instructions" rows="4" maxlength="3000" placeholder="1. Fry onions until soft...&#10;2. Add spices and simmer 20 mins...">${esc(existing?.instructions || '')}</textarea>
       </div>
       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
         <button type="button" class="btn" onclick="closeModal()">Cancel</button>
@@ -416,7 +552,10 @@ async function submitMealRecipe(e, recipeId) {
     title: fd.get('title'),
     icon: fd.get('icon'),
     category: fd.get('category'),
+    prep_mins: Number(fd.get('prep_mins')) || 0,
+    servings: Number(fd.get('servings')) || 2,
     notes: fd.get('notes'),
+    instructions: fd.get('instructions'),
     ingredients,
   };
 
@@ -451,7 +590,10 @@ async function deleteMealRecipe(recipeId) {
 async function sendRecipeToShopping(recipeId) {
   try {
     const res = await api(`/api/meals/recipes/${recipeId}/send-to-shopping`, { method: 'POST', body: '{}' });
-    toast(`🛒 Added ${res.added} ingredient${res.added === 1 ? '' : 's'} for ${res.recipe_title} to Shared Shopping List!${res.skipped ? ` (${res.skipped} already on list)` : ''}`, 'gold');
+    const extras = [];
+    if (res.skipped) extras.push(`${res.skipped} already on list`);
+    if (res.skipped_pantry) extras.push(`${res.skipped_pantry} stocked in Pantry`);
+    toast(`🛒 Added ${res.added} ingredient${res.added === 1 ? '' : 's'} for ${res.recipe_title} to Shared Shopping List!${extras.length ? ` (${extras.join(', ')})` : ''}`, 'gold');
     await refreshAll(true);
   } catch (err) {
     toast(err.message, 'error');
@@ -1570,6 +1712,8 @@ function renderOverviewView() {
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
             <button type="button" class="btn btn-primary btn-xs" onclick="openSpeedCleanModal()">⏱️ 15m Blitz</button>
+            <button type="button" class="btn btn-xs" onclick="switchTab('homehub')">🏡 Home Hub</button>
+            ${holiday ? `<button type="button" class="btn btn-xs" onclick="openHomeHubSection('checklists')">✈️ Trip Checklists</button>` : ''}
             ${!shared && u?.can_spin_today ? `<button type="button" class="btn btn-gold btn-xs" onclick="switchTab('rewards')">🎡 Daily Spin Ready</button>` : ''}
             ${!shared && u?.can_claim_free_pack_today ? `<button type="button" class="btn btn-gold btn-xs" onclick="switchTab('rewards')">🎁 Free Pack Ready</button>` : ''}
           </div>
@@ -1584,6 +1728,8 @@ function renderOverviewView() {
         ${dinner?.notes ? `<div class="muted-xs" style="margin-top:2px;">${esc(dinner.notes)}</div>` : ''}
       </button>
     </div>
+
+    ${typeof renderOverviewHubRadar === 'function' ? renderOverviewHubRadar(ov.hub) : ''}
 
     <!-- 2x2 Kitchen Wall Hub Quadrant Grid (Meal Plan at Bottom) -->
     <div class="dash-quad-grid">

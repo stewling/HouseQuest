@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=68" />
+  <link rel="stylesheet" href="/styles.css?v=69" />
   <script>
     (function(){
       try {
@@ -137,6 +137,10 @@
           <span class="nav-label">Notes</span>
           <span id="nav-notes-badge" class="nav-badge hidden">0</span>
         </button>
+        <button class="nav-btn" data-tab="homehub" onclick="switchTab('homehub')">
+          <span class="nav-icon">🏡</span>
+          <span class="nav-label">Home Hub</span>
+        </button>
         <button class="nav-btn" data-tab="packs" onclick="switchTab('packs')">
           <span class="nav-icon">🎴</span>
           <span class="nav-label">Pack Arena</span>
@@ -170,7 +174,7 @@
         </button>
 
         <button id="nav-version-btn" class="nav-version-btn" onclick="closeMobileNav(); openVersionChangelogModal()" title="View app version, update status &amp; changelog">
-          <span id="nav-version-label" class="mono">⚡ v1.9.2</span>
+          <span id="nav-version-label" class="mono">⚡ v1.10.0</span>
           <span id="nav-version-badge" class="nav-version-badge hidden"></span>
         </button>
 
@@ -202,9 +206,10 @@
   <!-- Toast Container -->
   <div id="toast-root" class="toast-root"></div>
 
-  <script src="/app.js?v=68"></script>
-  <script src="/extras.js?v=68"></script>
-  <script src="/features.js?v=68"></script>
-  <script src="/casino.js?v=68"></script>
+  <script src="/app.js?v=69"></script>
+  <script src="/extras.js?v=69"></script>
+  <script src="/features.js?v=69"></script>
+  <script src="/casino.js?v=69"></script>
+  <script src="/homehub.js?v=69"></script>
 </body>
 </html>
