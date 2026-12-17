@@ -2,6 +2,10 @@
 
 All notable changes to **HouseQuest** are documented in this file.
 
+## [1.11.1] - 2026-12-17 — Cleaner Mobile Topbar
+### Changed
+- **Removed Redundant Mobile Hamburger Button**: Removed the top-left hamburger menu button on mobile (since **☰ More** in the bottom quick-bar opens the slide-out drawer), giving the mobile header extra breathing room, and moved the gold daily-reward indicator dot onto **☰ More**.
+
 ## [1.11.0] - 2026-12-17 — Major UI Polish Pack (7 Upgrades)
 ### Added
 - **🧭 Grouped & Collapsible Desktop Sidebar**: Organized navigation into **Home**, **Chores**, **Games**, and **System** sections so everything fits cleanly on one screen, plus a persistent **◀ / ▶ Collapse** button for an icons-only mini-rail.
