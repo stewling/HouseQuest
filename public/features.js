@@ -110,15 +110,20 @@ function renderMascotSpriteMarkup(m, opts = {}) {
   const size = opts.size || 'lg'; // 'lg' | 'md' | 'sm' | 'xs'
   const animated = opts.animated !== false;
   const dex = opts.dex !== undefined ? opts.dex : m.stage_dex;
+  const petSprite = opts.petSprite !== undefined ? opts.petSprite : m.stage_pet_sprite;
   const accent = m.accent || '#eab308';
   const stageName = opts.name || m.stage_name || m.name || 'Partner';
+  const idleCls = opts.staticIdle ? '' : getMascotMoodIdleClass(m);
+
+  if (petSprite && typeof renderTamagotchiPetSvg === 'function') {
+    return renderTamagotchiPetSvg(petSprite, { size, idleCls, name: stageName });
+  }
 
   if (!dex) {
     const eggCls = size === 'sm' || size === 'xs' ? 'sm' : size === 'md' ? 'md' : '';
     return renderMascotEggSvg(accent, eggCls);
   }
 
-  const idleCls = opts.staticIdle ? '' : getMascotMoodIdleClass(m);
   const src = animated ? getMascotAnimatedSpriteUrl(dex) : getMascotStaticSpriteUrl(dex);
   const fallback = getMascotStaticSpriteUrl(dex);
   return `<img class="mascot-pixel-sprite size-${size} ${idleCls}" src="${src}" onerror="this.onerror=null;this.src='${fallback}'" alt="${esc(stageName)}" decoding="async" />`;
@@ -185,7 +190,8 @@ function spawnMascotFx(fxId, forcedSpeech = null) {
   fx.appendChild(ring);
   setTimeout(() => ring.remove(), 600);
 
-  const baseParticles = m.stage_dex ? [...(m.particles || ['✨', '⭐']), '❤️'] : ['✨', '💫', '❓', '💛'];
+  const isHatched = Boolean(m.stage_dex || m.stage_pet_sprite);
+  const baseParticles = isHatched ? [...(m.particles || ['✨', '⭐']), '❤️'] : ['✨', '💫', '❓', '💛'];
   for (let i = 0; i < 7; i++) {
     const p = document.createElement('div');
     p.className = 'mascot-fx-particle';
@@ -207,7 +213,7 @@ function spawnMascotFx(fxId, forcedSpeech = null) {
   const moodLbl = String(m.mood?.label || '').toLowerCase();
   if (forcedSpeech) {
     bubble.textContent = forcedSpeech;
-  } else if (!m.stage_dex) {
+  } else if (!isHatched) {
     bubble.textContent = 'Wiggle wiggle! ✨';
   } else if (moodLbl === 'sleepy') {
     bubble.textContent = 'Yawn... happy! 💤';
@@ -224,7 +230,7 @@ function spawnMascotFx(fxId, forcedSpeech = null) {
 function animateMascotSpot(wrapId, fxId, forcedAnim = null, forcedSpeech = null) {
   const m = state.data?.mascot;
   if (!m) return;
-  const isEgg = !m.stage_dex;
+  const isEgg = !(m.stage_dex || m.stage_pet_sprite);
   const pool = ['hop', 'squish', 'attack', 'spin'];
   const animKind = isEgg ? 'egg' : (forcedAnim || pool[Math.floor(Math.random() * pool.length)]);
 
@@ -244,7 +250,8 @@ function animateMascotSpot(wrapId, fxId, forcedAnim = null, forcedSpeech = null)
 function cheerHouseMascot(wrapId = 'mascot-sprite-main', fxId = 'mascot-fx-main') {
   const m = state.data?.mascot;
   if (!m) return;
-  const speech = m.stage_dex ? `${m.name} used Cheer! ✨` : 'Something is moving inside! ✨';
+  const isHatched = Boolean(m.stage_dex || m.stage_pet_sprite);
+  const speech = isHatched ? `${m.name} used Cheer! ✨` : 'Something is moving inside! ✨';
   animateMascotSpot(wrapId, fxId, 'attack', speech);
 }
 
@@ -294,9 +301,11 @@ function renderMascotAndTrailSection() {
         const unlocked = idx <= (m.stage_index || 0);
         const current = idx === (m.stage_index || 0);
         const shortName = String(st.name || '').replace(/ Egg$/i, '');
-        const thumb = st.dex
-          ? `<img class="mascot-pixel-sprite size-xs" src="${getMascotStaticSpriteUrl(st.dex)}" alt="${esc(st.name)}" loading="lazy" />`
-          : renderMascotEggSvg(m.accent, 'sm');
+        const thumb = st.pet_sprite && typeof renderTamagotchiPetSvg === 'function'
+          ? renderTamagotchiPetSvg(st.pet_sprite, { size: 'xs', name: st.name })
+          : st.dex
+            ? `<img class="mascot-pixel-sprite size-xs" src="${getMascotStaticSpriteUrl(st.dex)}" alt="${esc(st.name)}" loading="lazy" />`
+            : renderMascotEggSvg(m.accent, 'sm');
         return `
           <div class="mascot-evo-node ${unlocked ? 'is-unlocked' : ''} ${current ? 'is-current' : ''}"
             style="${current ? `--evo-accent:${esc(m.accent)};` : ''}"
@@ -310,11 +319,16 @@ function renderMascotAndTrailSection() {
     </div>
   ` : '';
 
+  const xpSummary = m.next_stage
+    ? `${m.xp} / ${m.next_stage.min_xp} XP → ${esc(m.next_stage.name)}`
+    : `${m.xp} XP • 👑 Max Stage`;
+
   return `
-    <div class="two-col" style="margin-bottom:20px;">
-      <div class="card mascot-card" style="border-color:${esc(m.accent)}55;--mascot-accent:${esc(m.accent)};">
+    <div class="card mascot-trail-unified" style="border-color:${esc(m.accent)}44;--mascot-accent:${esc(m.accent)};margin-bottom:20px;">
+      <!-- Left: Compact Household Partner Habitat & Evolution Line -->
+      <div class="mascot-trail-partner-col">
         <div class="mascot-card-top">
-          <div class="mascot-habitat-box" style="border-color:${esc(m.accent)};box-shadow:inset 0 0 22px rgba(0,0,0,0.45), 0 0 22px ${esc(m.accent)}40;"
+          <div class="mascot-habitat-box" style="border-color:${esc(m.accent)};box-shadow:inset 0 0 22px rgba(0,0,0,0.45), 0 0 20px ${esc(m.accent)}40;"
             onclick="animateMascotSpot('mascot-sprite-main','mascot-fx-main')"
             title="Click to animate ${esc(m.name)}!">
             <div class="mascot-habitat-bg ${habCls}">
@@ -330,51 +344,41 @@ function renderMascotAndTrailSection() {
           </div>
 
           <div class="mascot-card-meta">
-            <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
-              <h2 style="font-size:1.15rem;font-weight:800;margin:0;">${esc(m.name)}</h2>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <h2 style="font-size:1.12rem;font-weight:800;margin:0;">${esc(m.name)}</h2>
               <span class="badge-pill" style="background:${esc(m.accent)}22;color:${esc(m.accent)};border:1px solid ${esc(m.accent)}55;">${esc(m.stage_name)}</span>
               <span class="hp-pill ${m.mood.tone}">${esc(m.mood.icon)} ${esc(m.mood.label)}</span>
             </div>
-            <div class="muted-xs" style="margin-top:3px;">${esc(m.stage_title)} • ${m.xp} House XP</div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:9px;">
-              <button type="button" class="btn btn-sm" onclick="petHouseMascot()">🤗 Pet</button>
-              <button type="button" class="btn btn-sm" onclick="cheerHouseMascot()">✨ Cheer!</button>
-              <button type="button" id="mascot-sfx-btn" class="btn btn-sm" onclick="toggleMascotSfx()" title="${sfxOn ? 'Partner Chirp Sound: ON (click to mute)' : 'Partner Chirp Sound: OFF (click to unmute)'}">${sfxOn ? '🔊' : '🔇'}</button>
-              ${isAdmin ? `<button type="button" class="btn btn-sm" onclick="openMascotConfigModal()">✏️ Edit</button>` : ''}
+            <div class="muted-xs" style="margin-top:3px;">${esc(m.stage_title)} • ${xpSummary}</div>
+            <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:8px;">
+              <button type="button" class="btn btn-xs" onclick="petHouseMascot()">🤗 Pet</button>
+              <button type="button" class="btn btn-xs" onclick="cheerHouseMascot()">✨ Cheer</button>
+              <button type="button" id="mascot-sfx-btn" class="btn btn-xs" onclick="toggleMascotSfx()" title="${sfxOn ? 'Partner Chirp Sound: ON (click to mute)' : 'Partner Chirp Sound: OFF (click to unmute)'}">${sfxOn ? '🔊' : '🔇'}</button>
+              ${isAdmin ? `<button type="button" class="btn btn-xs" onclick="openMascotConfigModal()">✏️ Edit</button>` : ''}
             </div>
           </div>
         </div>
 
-        <div class="mascot-quote" style="border-left:3px solid ${esc(m.accent)};margin-top:12px;">"${esc(m.mood.quote)}"</div>
-
-        <div style="margin-top:12px;">
-          <div style="display:flex;justify-content:space-between;font-size:0.78rem;margin-bottom:4px;gap:8px;flex-wrap:wrap;">
-            <span class="muted-xs">Evolution Progress</span>
-            <strong>${m.next_stage ? `${m.xp} / ${m.next_stage.min_xp} XP → ${esc(m.next_stage.name)}` : '👑 Max Evolution Reached!'}</strong>
-          </div>
-          <div class="hp-bar-track" style="height:10px;">
-            <div class="hp-bar-fill healthy" style="width:${m.pct_to_next}%;background:${esc(m.accent)};"></div>
-          </div>
-          ${evoStripHtml}
-          <div class="muted-xs" style="margin-top:8px;">Every chore or quest completed anywhere in the house feeds <strong>+5 XP</strong> to ${esc(m.name)} and earns <strong>+1 Quest Trail Star</strong>!</div>
-        </div>
+        <div class="mascot-quote" style="border-left:3px solid ${esc(m.accent)};margin-top:10px;">"${esc(m.mood.quote)}"</div>
+        ${evoStripHtml}
       </div>
 
-      <div class="card">
+      <!-- Right: Endless Monthly Quest Trail -->
+      <div class="mascot-trail-board-col">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
           <div>
             <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
-              <h2 style="font-size:1.15rem;font-weight:800;margin:0;">${esc(trail.theme_icon)} ${esc(trail.theme_name)}</h2>
+              <h2 style="font-size:1.1rem;font-weight:800;margin:0;">${esc(trail.theme_icon)} ${esc(trail.theme_name)}</h2>
               <span class="badge-pill" style="background:rgba(56,189,248,0.14);color:var(--accent);border:1px solid rgba(56,189,248,0.35);">Lap ${currentLap}</span>
               ${trail.is_new_record ? `<span class="badge-pill" style="background:rgba(245,158,11,0.18);color:var(--text-gold);border:1px solid rgba(245,158,11,0.45);">🔥 NEW RECORD!</span>` : ''}
             </div>
             <div class="muted-xs" style="margin-top:3px;">
-              Endless Monthly Trail • <strong>${trail.current_space}</strong> step${trail.current_space === 1 ? '' : 's'} this month • ⭐ ${trail.stars_total} stars
-              ${trail.best_record && trail.best_record.steps > 0 ? ` • 🏆 Best: <strong>${trail.best_record.steps}</strong>${trail.best_record.month_key !== trail.month_key ? ` (${esc(trail.best_record.month_key)})` : ' (this month)'}` : ''}
+              <strong>${trail.current_space}</strong> step${trail.current_space === 1 ? '' : 's'} this month • ⭐ ${trail.stars_total} stars
+              ${trail.best_record && trail.best_record.steps > 0 ? ` • 🏆 Best: <strong>${trail.best_record.steps}</strong>${trail.best_record.month_key !== trail.month_key ? ` (${esc(trail.best_record.month_key)})` : ''}` : ''}
             </div>
           </div>
-          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <span class="q-stat-pill">🎲 <strong>${trail.rolls_banked}</strong> roll${trail.rolls_banked === 1 ? '' : 's'} ready</span>
+          <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+            <span class="q-stat-pill">🎲 <strong>${trail.rolls_banked}</strong> ready</span>
             ${!isShared ? `
               <button class="btn btn-gold btn-sm" onclick="rollQuestTrailDie()" ${trail.can_roll_now ? '' : 'disabled'}>
                 🎲 Roll (1–${dieMax})
@@ -387,14 +391,14 @@ function renderMascotAndTrailSection() {
           ${tilesHtml}
         </div>
 
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-top:10px;font-size:0.78rem;" class="muted-xs">
-          <span>Every ${starsPerRoll} chores/quests = 1 roll (${trail.stars_to_next_roll} more star${trail.stars_to_next_roll === 1 ? '' : 's'} for next roll) • Endless laps all month!</span>
-          <span>Today: ${trail.rolls_today}/${trail.max_rolls_per_day} rolls used</span>
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-top:9px;font-size:0.76rem;" class="muted-xs">
+          <span>Every ${starsPerRoll} chores/quests = 1 roll (${trail.stars_to_next_roll} more for next) • Endless monthly laps</span>
+          <span>Today: ${trail.rolls_today}/${trail.max_rolls_per_day} rolls</span>
         </div>
 
         ${(trail.past_months || []).length ? `
           <div class="trail-records-strip">
-            <span class="muted-xs" style="font-weight:700;">🏆 Past Monthly Scores:</span>
+            <span class="muted-xs" style="font-weight:700;">🏆 Past Scores:</span>
             ${trail.past_months.slice(0, 4).map(pm => `
               <span class="trail-record-chip" title="${esc(pm.theme_name)} (${pm.laps} lap${pm.laps === 1 ? '' : 's'})">
                 ${esc(pm.month_key)}: <strong>${pm.steps} steps</strong>
@@ -404,9 +408,8 @@ function renderMascotAndTrailSection() {
         ` : ''}
 
         ${(trail.history || []).length ? `
-          <div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--border);font-size:0.78rem;">
-            <div class="muted-xs" style="font-weight:700;margin-bottom:4px;">Recent Trail Moves</div>
-            ${trail.history.slice(0, 3).map(h => `
+          <div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border);font-size:0.76rem;">
+            ${trail.history.slice(0, 2).map(h => `
               <div style="display:flex;justify-content:space-between;gap:8px;padding:2px 0;">
                 <span>${esc(h.avatar || '⚡')} <strong>${esc(h.by)}</strong> rolled 🎲 <strong>${h.die}</strong> → Step ${h.space} ${esc(h.tile_icon || '')}</span>
                 <span class="muted-xs">${esc(h.reward_summary || '')}</span>
@@ -442,9 +445,26 @@ async function rollQuestTrailDie() {
   }
 }
 
+function filterMascotSpeciesGrid(cat, btnEl) {
+  const modal = btnEl?.closest('.modal-card') || document.getElementById('modal-root');
+  if (!modal) return;
+  modal.querySelectorAll('.mascot-cat-tab').forEach(b => b.classList.remove('active'));
+  if (btnEl) btnEl.classList.add('active');
+  modal.querySelectorAll('.mascot-species-opt').forEach(card => {
+    const c = card.getAttribute('data-cat') || 'pokemon';
+    card.style.display = (cat === 'all' || c === cat) ? '' : 'none';
+  });
+}
+
 function openMascotConfigModal() {
   const m = state.data?.mascot;
   if (!m) return;
+  const allSp = m.all_species || [];
+  const pokeCount = allSp.filter(s => (s.category || 'pokemon') === 'pokemon').length;
+  const petCount = allSp.filter(s => s.category === 'pet').length;
+  const packsOn = typeof isPackArenaEnabled === 'function' ? isPackArenaEnabled() : true;
+  const defaultCat = (!packsOn && m.category === 'pet') ? 'pet' : 'all';
+
   openModal(`
     <div class="modal-head">
       <h2>🐾 Choose Household Partner</h2>
@@ -456,20 +476,36 @@ function openMascotConfigModal() {
         <input name="name" required maxlength="28" value="${esc(m.name)}" />
       </div>
       <div class="form-group">
-        <label>Partner Evolution Line</label>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+          <label style="margin:0;">Partner Evolution Line (hatches from Egg)</label>
+          <div class="mascot-cat-tabs">
+            <button type="button" class="mascot-cat-tab ${defaultCat === 'all' ? 'active' : ''}" onclick="filterMascotSpeciesGrid('all', this)">🐾 All (${allSp.length})</button>
+            <button type="button" class="mascot-cat-tab" onclick="filterMascotSpeciesGrid('pokemon', this)">⚡ Pokémon (${pokeCount})</button>
+            <button type="button" class="mascot-cat-tab ${defaultCat === 'pet' ? 'active' : ''}" onclick="filterMascotSpeciesGrid('pet', this)">🐣 Virtual Pets (${petCount})</button>
+          </div>
+        </div>
         <div class="mascot-species-grid">
-          ${(m.all_species || []).map(sp => `
-            <label class="mascot-species-opt ${sp.id === m.species ? 'active' : ''}">
+          ${allSp.map(sp => {
+            const cat = sp.category || 'pokemon';
+            const hiddenStyle = (defaultCat !== 'all' && cat !== defaultCat) ? 'display:none;' : '';
+            return `
+            <label class="mascot-species-opt ${sp.id === m.species ? 'active' : ''}" data-cat="${esc(cat)}" style="${hiddenStyle}">
               <input type="radio" name="species" value="${esc(sp.id)}" ${sp.id === m.species ? 'checked' : ''} style="display:none;" onchange="this.closest('.mascot-species-grid').querySelectorAll('.mascot-species-opt').forEach(el=>el.classList.remove('active'));this.closest('.mascot-species-opt').classList.add('active');" />
               <div class="mascot-species-sprites">
-                ${sp.stages.slice(1).map(st => st.dex
-                  ? `<img class="mascot-pixel-sprite size-xs" src="${getMascotStaticSpriteUrl(st.dex)}" alt="${esc(st.name)}" loading="lazy" />`
-                  : `<span>${esc(st.icon)}</span>`).join('<span class="mascot-evo-arrow">→</span>')}
+                ${sp.stages.slice(1).map(st => st.pet_sprite && typeof renderTamagotchiPetSvg === 'function'
+                  ? renderTamagotchiPetSvg(st.pet_sprite, { size: 'xs', name: st.name })
+                  : st.dex
+                    ? `<img class="mascot-pixel-sprite size-xs" src="${getMascotStaticSpriteUrl(st.dex)}" alt="${esc(st.name)}" loading="lazy" />`
+                    : `<span>${esc(st.icon)}</span>`).join('<span class="mascot-evo-arrow">→</span>')}
               </div>
-              <div style="font-weight:800;font-size:0.84rem;margin-top:4px;">${esc(sp.label)}</div>
+              <div style="font-weight:800;font-size:0.84rem;margin-top:4px;display:flex;align-items:center;justify-content:center;gap:5px;">
+                <span>${esc(sp.label)}</span>
+                <span class="mascot-cat-pill ${cat === 'pet' ? 'is-pet' : ''}">${cat === 'pet' ? 'Pet' : 'PKM'}</span>
+              </div>
               <div class="muted-xs">${sp.stages.slice(1).map(st => st.name).join(' → ')}</div>
             </label>
-          `).join('')}
+          `;
+          }).join('')}
         </div>
       </div>
       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">

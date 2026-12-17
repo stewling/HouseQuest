@@ -2,6 +2,15 @@
 
 All notable changes to **HouseQuest** are documented in this file.
 
+## [1.13.0] - 2026-12-17 — More Pokémon Egg Partners, Tamagotchi Virtual Pets & Unified Partner/Trail Card
+### Added
+- **🥚 5 New Pokémon Egg Evolution Lines (10 Total)**: Added **Shadow** (`Gastly → Haunter → Gengar`), **Dragon** (`Dratini → Dragonair → Dragonite`), **Joy** (`Togepi → Togetic → Togekiss`), **Psychic** (`Ralts → Kirlia → Gardevoir`), and **Frost** (`Piplup → Prinplup → Empoleon`) — all with animated pixel sprites and themed habitats.
+- **🐣 5 Original Tamagotchi-Style Virtual Pets (Non-Pokémon!)**: Added 5 original evolving pixel-art virtual pet lines with blinking eyes, animations, particles, and chirps for households that want a cozy pet without Pokémon: **Tama Blob** (`Bloop → Pipchi → Lumitchi`), **Mochi Cat** (`Bean Kit → Mochi Tabby → Royal Neko`), **Biscuit Pup** (`Puddle Pup → Biscuit Corgi → Captain Hound`), **Pocket Dragon** (`Hatchling → Winged Drake → Star Dragon`), and **Cottage Owl** (`Flufflet → Bramble Owl → Astral Owl`).
+- **🐾 Category Filter in Partner Picker**: Filter by **All (15)**, **⚡ Pokémon (10)**, or **🐣 Virtual Pets (5)** when choosing your household partner.
+
+### Changed
+- **📐 Streamlined Unified Partner & Monthly Trail Card**: Merged the Household Partner and Monthly Quest Trail into a single compact card and removed the bulky Evolution Progress section to eliminate wasted vertical space.
+
 ## [1.12.1] - 2026-12-17 — Endless Paced Monthly Quest Trail & High-Score Records
 ### Changed
 - **🗺️ Endless Monthly Quest Trail with Rolling Laps**: The Quest Trail no longer locks after Space 24 — completing Lap 1 awards the **Lap Finish** bonus (`+£1.00` each) and seamlessly rolls into **Lap 2 (Steps 25–48)**, **Lap 3 (Steps 49–72)**, and beyond all month long!

@@ -19,8 +19,10 @@ const { dispatchWebhookEvent } = require('./webhooks');
 const { getOrCreateVapidKeys, broadcastWebPush } = require('./webpush');
 
 const MASCOT_SPECIES = {
+  // === POKEMON EGG PARTNER LINES (10) ===
   pikachu: {
     id: 'pikachu',
+    category: 'pokemon',
     label: 'Electric Partner',
     accent: '#eab308',
     particles: ['⚡', '✨', '💛', '⭐'],
@@ -34,6 +36,7 @@ const MASCOT_SPECIES = {
   },
   charmander: {
     id: 'charmander',
+    category: 'pokemon',
     label: 'Flame Partner',
     accent: '#f97316',
     particles: ['🔥', '✨', '🧡', '💥'],
@@ -47,6 +50,7 @@ const MASCOT_SPECIES = {
   },
   bulbasaur: {
     id: 'bulbasaur',
+    category: 'pokemon',
     label: 'Sprout Partner',
     accent: '#22c55e',
     particles: ['🍃', '🌸', '💚', '✨'],
@@ -60,6 +64,7 @@ const MASCOT_SPECIES = {
   },
   squirtle: {
     id: 'squirtle',
+    category: 'pokemon',
     label: 'Tide Partner',
     accent: '#38bdf8',
     particles: ['💧', '🫧', '💙', '✨'],
@@ -73,6 +78,7 @@ const MASCOT_SPECIES = {
   },
   eevee: {
     id: 'eevee',
+    category: 'pokemon',
     label: 'Starlight Partner',
     accent: '#a855f7',
     particles: ['✨', '🌙', '💜', '🎀'],
@@ -82,6 +88,148 @@ const MASCOT_SPECIES = {
       { min_xp: 40, name: 'Eevee', icon: '🦊', title: 'Curious Buddy', dex: 133 },
       { min_xp: 150, name: 'Umbreon', icon: '🌙🦊', title: 'Moonlit Keeper', dex: 197 },
       { min_xp: 380, name: 'Sylveon', icon: '✨🎀', title: 'Radiant Guardian', dex: 700 },
+    ],
+  },
+  gastly: {
+    id: 'gastly',
+    category: 'pokemon',
+    label: 'Shadow Partner',
+    accent: '#8b5cf6',
+    particles: ['👻', '💜', '✨', '🌙'],
+    cries: ['Geng-geng! 👻', 'Heehee~! 💜', 'Boo! ✨', 'Spooky tidy! 🌙'],
+    stages: [
+      { min_xp: 0, name: 'Spooky Egg', icon: '🥚', title: 'Misty Egg', dex: null },
+      { min_xp: 40, name: 'Gastly', icon: '👻', title: 'Playful Wisp', dex: 92 },
+      { min_xp: 150, name: 'Haunter', icon: '👻💜', title: 'Midnight Helper', dex: 93 },
+      { min_xp: 380, name: 'Gengar', icon: '😈👻', title: 'Shadow Guardian', dex: 94 },
+    ],
+  },
+  dratini: {
+    id: 'dratini',
+    category: 'pokemon',
+    label: 'Dragon Partner',
+    accent: '#60a5fa',
+    particles: ['🐉', '✨', '💙', '⭐'],
+    cries: ['Dratini~! 💙', 'Soar high! ✨', 'Roar-happy! 🐉', 'Dragon pride! ⭐'],
+    stages: [
+      { min_xp: 0, name: 'Mystic Egg', icon: '🥚', title: 'Shimmering Egg', dex: null },
+      { min_xp: 40, name: 'Dratini', icon: '🐉', title: 'River Wyrm', dex: 147 },
+      { min_xp: 150, name: 'Dragonair', icon: '✨🐉', title: 'Sky Serpent', dex: 148 },
+      { min_xp: 380, name: 'Dragonite', icon: '👑🐉', title: 'Cloud Guardian', dex: 149 },
+    ],
+  },
+  togepi: {
+    id: 'togepi',
+    category: 'pokemon',
+    label: 'Joy Partner',
+    accent: '#f472b6',
+    particles: ['🎀', '✨', '💖', '🌸'],
+    cries: ['Toge-priii! 💖', 'Prii-prii! 🌸', 'Pure joy! ✨', 'Lucky charm! 🎀'],
+    stages: [
+      { min_xp: 0, name: 'Spotted Egg', icon: '🥚', title: 'Cheerful Egg', dex: null },
+      { min_xp: 40, name: 'Togepi', icon: '🐣', title: 'Joy Hatchling', dex: 175 },
+      { min_xp: 150, name: 'Togetic', icon: '🕊️✨', title: 'Happiness Keeper', dex: 176 },
+      { min_xp: 380, name: 'Togekiss', icon: '💖🕊️', title: 'Jubilee Guardian', dex: 468 },
+    ],
+  },
+  ralts: {
+    id: 'ralts',
+    category: 'pokemon',
+    label: 'Psychic Partner',
+    accent: '#34d399',
+    particles: ['🔮', '✨', '💚', '💫'],
+    cries: ['Ralts~! 💚', 'Peaceful vibes! ✨', 'Harmony! 💫', 'Radiant! 🔮'],
+    stages: [
+      { min_xp: 0, name: 'Dream Egg', icon: '🥚', title: 'Serene Egg', dex: null },
+      { min_xp: 40, name: 'Ralts', icon: '💚', title: 'Empathy Sprite', dex: 280 },
+      { min_xp: 150, name: 'Kirlia', icon: '💫💚', title: 'Graceful Keeper', dex: 281 },
+      { min_xp: 380, name: 'Gardevoir', icon: '✨🔮', title: 'Astral Guardian', dex: 282 },
+    ],
+  },
+  piplup: {
+    id: 'piplup',
+    category: 'pokemon',
+    label: 'Frost Partner',
+    accent: '#0ea5e9',
+    particles: ['❄️', '💧', '💙', '✨'],
+    cries: ['Pip-lup! 🐧', 'Chilly fresh! ❄️', 'Waddle proud! 💙', 'Sparkling ice! ✨'],
+    stages: [
+      { min_xp: 0, name: 'Glacier Egg', icon: '🥚', title: 'Frosty Egg', dex: null },
+      { min_xp: 40, name: 'Piplup', icon: '🐧', title: 'Proud Chick', dex: 393 },
+      { min_xp: 150, name: 'Prinplup', icon: '🐧💧', title: 'Tide Captain', dex: 394 },
+      { min_xp: 380, name: 'Empoleon', icon: '👑🐧', title: 'Emperor Guardian', dex: 395 },
+    ],
+  },
+
+  // === ORIGINAL TAMAGOTCHI-STYLE VIRTUAL PET LINES (5 — NON-POKEMON!) ===
+  pet_tama: {
+    id: 'pet_tama',
+    category: 'pet',
+    label: 'Tama Blob Pet',
+    accent: '#38bdf8',
+    particles: ['🎵', '✨', '💙', '⭐'],
+    cries: ['Bloop-beep! 🎵', 'Pichi-pi! ✨', 'Bouncy happy! 💙', 'Yay yay! ⭐'],
+    stages: [
+      { min_xp: 0, name: 'Pixel Egg', icon: '🥚', title: 'Retro Pet Egg', dex: null, pet_sprite: null },
+      { min_xp: 40, name: 'Bloop', icon: '🫧', title: 'Bouncy Baby', dex: null, pet_sprite: 'tama_1' },
+      { min_xp: 150, name: 'Pipchi', icon: '🐾', title: 'Playful Tama', dex: null, pet_sprite: 'tama_2' },
+      { min_xp: 380, name: 'Lumitchi', icon: '🌟', title: 'Starlight Tama', dex: null, pet_sprite: 'tama_3' },
+    ],
+  },
+  pet_cat: {
+    id: 'pet_cat',
+    category: 'pet',
+    label: 'Mochi Cat Pet',
+    accent: '#f472b6',
+    particles: ['🐾', '💖', '🐟', '✨'],
+    cries: ['Mew~! 💖', 'Purrrrr! 🐾', 'Cozy nap time! ✨', 'Meow meow! 🐟'],
+    stages: [
+      { min_xp: 0, name: 'Cozy Egg', icon: '🥚', title: 'Warm Nest Egg', dex: null, pet_sprite: null },
+      { min_xp: 40, name: 'Bean Kit', icon: '🐱', title: 'Tiny Kitten', dex: null, pet_sprite: 'cat_1' },
+      { min_xp: 150, name: 'Mochi Tabby', icon: '🐈', title: 'Bell-Collar Cat', dex: null, pet_sprite: 'cat_2' },
+      { min_xp: 380, name: 'Royal Neko', icon: '👑🐱', title: 'Crown House Cat', dex: null, pet_sprite: 'cat_3' },
+    ],
+  },
+  pet_dog: {
+    id: 'pet_dog',
+    category: 'pet',
+    label: 'Biscuit Pup Pet',
+    accent: '#f59e0b',
+    particles: ['🦴', '🐾', '💛', '✨'],
+    cries: ['Arf arf! 🦴', 'Wag wag! 💛', 'Good boy energy! ✨', 'Woof! 🐾'],
+    stages: [
+      { min_xp: 0, name: 'Speckled Egg', icon: '🥚', title: 'Wiggly Egg', dex: null, pet_sprite: null },
+      { min_xp: 40, name: 'Puddle Pup', icon: '🐶', title: 'Floppy Puppy', dex: null, pet_sprite: 'dog_1' },
+      { min_xp: 150, name: 'Biscuit Corgi', icon: '🐕', title: 'Bandana Buddy', dex: null, pet_sprite: 'dog_2' },
+      { min_xp: 380, name: 'Captain Hound', icon: '🦸🐶', title: 'Hero House Hound', dex: null, pet_sprite: 'dog_3' },
+    ],
+  },
+  pet_dragon: {
+    id: 'pet_dragon',
+    category: 'pet',
+    label: 'Pocket Dragon Pet',
+    accent: '#10b981',
+    particles: ['🔥', '💎', '💚', '✨'],
+    cries: ['Rawr~! 💚', 'Tiny flame! 🔥', 'Shiny hoard! 💎', 'Flap flap! ✨'],
+    stages: [
+      { min_xp: 0, name: 'Scaled Egg', icon: '🥚', title: 'Emerald Egg', dex: null, pet_sprite: null },
+      { min_xp: 40, name: 'Hatchling', icon: '🦎', title: 'Little Wyrm', dex: null, pet_sprite: 'dragon_1' },
+      { min_xp: 150, name: 'Winged Drake', icon: '🐲', title: 'Hearth Drake', dex: null, pet_sprite: 'dragon_2' },
+      { min_xp: 380, name: 'Star Dragon', icon: '👑🐲', title: 'Jade Sky Guardian', dex: null, pet_sprite: 'dragon_3' },
+    ],
+  },
+  pet_owl: {
+    id: 'pet_owl',
+    category: 'pet',
+    label: 'Cottage Owl Pet',
+    accent: '#c084fc',
+    particles: ['🌙', '✨', '🪶', '💜'],
+    cries: ['Hoo-hoo! 🌙', 'Fluff puff! 🪶', 'Wise & tidy! ✨', 'To-whit! 💜'],
+    stages: [
+      { min_xp: 0, name: 'Acorn Egg', icon: '🥚', title: 'Woodland Egg', dex: null, pet_sprite: null },
+      { min_xp: 40, name: 'Flufflet', icon: '🐣', title: 'Snowy Owlet', dex: null, pet_sprite: 'owl_1' },
+      { min_xp: 150, name: 'Bramble Owl', icon: '🦉', title: 'Cozy Scarf Owl', dex: null, pet_sprite: 'owl_2' },
+      { min_xp: 380, name: 'Astral Owl', icon: '🧙🦉', title: 'Starry Sage Owl', dex: null, pet_sprite: 'owl_3' },
     ],
   },
 };
@@ -129,6 +277,7 @@ function getMascotState(db, houseAvgHealth = 80) {
 
   return {
     species: speciesKey,
+    category: species.category || 'pokemon',
     species_label: species.label,
     accent: species.accent,
     particles: species.particles || ['✨', '⭐', '❤️'],
@@ -140,12 +289,14 @@ function getMascotState(db, houseAvgHealth = 80) {
     stage_icon: currentStage.icon,
     stage_title: currentStage.title,
     stage_dex: currentStage.dex ?? null,
+    stage_pet_sprite: currentStage.pet_sprite || null,
     stages: species.stages,
     next_stage: nextStage,
     pct_to_next: pctToNext,
     mood,
     all_species: Object.values(MASCOT_SPECIES).map(s => ({
       id: s.id,
+      category: s.category || 'pokemon',
       label: s.label,
       accent: s.accent,
       stages: s.stages,

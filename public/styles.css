@@ -5764,6 +5764,35 @@ body {
 .mascot-card {
   overflow: visible;
 }
+.mascot-trail-unified {
+  display: grid;
+  grid-template-columns: minmax(290px, 370px) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+  overflow: visible;
+}
+.mascot-trail-partner-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding-right: 18px;
+  border-right: 1px solid var(--border);
+}
+.mascot-trail-board-col {
+  min-width: 0;
+}
+@media (max-width: 960px) {
+  .mascot-trail-unified {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+  .mascot-trail-partner-col {
+    padding-right: 0;
+    padding-bottom: 14px;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+}
 .mascot-card-top {
   display: flex;
   align-items: center;
@@ -5860,6 +5889,59 @@ body {
 .mascot-hab-eevee { background: linear-gradient(180deg, #1e1038 0%, #4c1d95 58%, #2e1065 100%); }
 .mascot-hab-eevee .mascot-habitat-ground,
 .mascot-hab-eevee .dash-hero-partner-ground { background: linear-gradient(180deg, #581c87, #1e1038); }
+.mascot-hab-gastly { background: linear-gradient(180deg, #130b24 0%, #3b1c63 58%, #1e1038 100%); }
+.mascot-hab-gastly .mascot-habitat-ground,
+.mascot-hab-gastly .dash-hero-partner-ground { background: linear-gradient(180deg, #4c1d95, #1e0b36); }
+.mascot-hab-dratini { background: linear-gradient(180deg, #0d1f44 0%, #1d4ed8 58%, #172554 100%); }
+.mascot-hab-dratini .mascot-habitat-ground,
+.mascot-hab-dratini .dash-hero-partner-ground { background: linear-gradient(180deg, #2563eb, #1e3a8a); }
+.mascot-hab-togepi { background: linear-gradient(180deg, #3b1332 0%, #9d174d 58%, #500724 100%); }
+.mascot-hab-togepi .mascot-habitat-ground,
+.mascot-hab-togepi .dash-hero-partner-ground { background: linear-gradient(180deg, #be185d, #4c0519); }
+.mascot-hab-ralts { background: linear-gradient(180deg, #0a2926 0%, #047857 58%, #022c22 100%); }
+.mascot-hab-ralts .mascot-habitat-ground,
+.mascot-hab-ralts .dash-hero-partner-ground { background: linear-gradient(180deg, #059669, #064e3b); }
+.mascot-hab-piplup { background: linear-gradient(180deg, #0b2447 0%, #0284c7 58%, #082f49 100%); }
+.mascot-hab-piplup .mascot-habitat-ground,
+.mascot-hab-piplup .dash-hero-partner-ground { background: linear-gradient(180deg, #38bdf8, #0369a1); }
+/* Cozy Tamagotchi Virtual Pet Habitats */
+.mascot-hab-pet_tama { background: linear-gradient(180deg, #0f2544 0%, #0369a1 58%, #1e293b 100%); }
+.mascot-hab-pet_tama .mascot-habitat-ground,
+.mascot-hab-pet_tama .dash-hero-partner-ground { background: linear-gradient(180deg, #0ea5e9, #0c4a6e); }
+.mascot-hab-pet_cat { background: linear-gradient(180deg, #3b1634 0%, #9d174d 58%, #31102a 100%); }
+.mascot-hab-pet_cat .mascot-habitat-ground,
+.mascot-hab-pet_cat .dash-hero-partner-ground { background: linear-gradient(180deg, #db2777, #500724); }
+.mascot-hab-pet_dog { background: linear-gradient(180deg, #2d1b0c 0%, #b45309 58%, #451a03 100%); }
+.mascot-hab-pet_dog .mascot-habitat-ground,
+.mascot-hab-pet_dog .dash-hero-partner-ground { background: linear-gradient(180deg, #d97706, #451a03); }
+.mascot-hab-pet_dragon { background: linear-gradient(180deg, #07261d 0%, #047857 58%, #022c22 100%); }
+.mascot-hab-pet_dragon .mascot-habitat-ground,
+.mascot-hab-pet_dragon .dash-hero-partner-ground { background: linear-gradient(180deg, #10b981, #064e3b); }
+.mascot-hab-pet_owl { background: linear-gradient(180deg, #1b1038 0%, #5b21b6 58%, #1e1b4b 100%); }
+.mascot-hab-pet_owl .mascot-habitat-ground,
+.mascot-hab-pet_owl .dash-hero-partner-ground { background: linear-gradient(180deg, #6d28d9, #2e1065); }
+
+/* Tamagotchi SVG pixel sizing & eye blink / sparkle animation */
+.mascot-tama-svg.size-lg { width: 72px; height: 72px; }
+.mascot-tama-svg.size-md { width: 52px; height: 52px; }
+.mascot-tama-svg.size-sm { width: 34px; height: 34px; }
+.mascot-tama-svg.size-xs { width: 30px; height: 30px; }
+.mascot-tama-svg .tama-eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: tamaBlink 4.2s ease-in-out infinite;
+}
+.mascot-tama-svg .tama-sparkle {
+  animation: tamaTwinkle 1.6s ease-in-out infinite;
+}
+@keyframes tamaBlink {
+  0%, 92%, 100% { transform: scaleY(1); }
+  95%, 97% { transform: scaleY(0.15); }
+}
+@keyframes tamaTwinkle {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
 
 /* Pixel Sprites & Sizes */
 .mascot-pixel-sprite {
@@ -6112,6 +6194,43 @@ body {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
   gap: 8px;
+  max-height: 360px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.mascot-cat-tabs {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.mascot-cat-tab {
+  border: 1px solid var(--border-strong);
+  background: var(--surface-inset);
+  color: var(--text-muted);
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.mascot-cat-tab.active {
+  background: var(--nav-active-bg);
+  border-color: var(--gold);
+  color: var(--text);
+}
+.mascot-cat-pill {
+  font-size: 0.6rem;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(234, 179, 8, 0.16);
+  color: var(--text-gold);
+  border: 1px solid rgba(234, 179, 8, 0.35);
+}
+.mascot-cat-pill.is-pet {
+  background: rgba(56, 189, 248, 0.16);
+  color: var(--accent);
+  border-color: rgba(56, 189, 248, 0.35);
 }
 .mascot-species-opt {
   padding: 10px;
