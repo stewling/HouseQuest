@@ -988,6 +988,74 @@ async function handleExtrasApi({
     return json(res, 200, { ok: true });
   }
 
+  // ==========================================================================
+  // 10. OVERVIEW DASHBOARD SUMMARY (Today's Meals, Shared Shopping & Fridge Notes)
+  // ==========================================================================
+  if (method === 'GET' && pathname === '/api/overview') {
+    const now = new Date();
+    const today = now.toISOString().slice(0, 10);
+    const tomorrow = new Date(now.getTime() + 86400000).toISOString().slice(0, 10);
+
+    const sharedItems = db.prepare(`
+      SELECT id, name, quantity, category, is_checked
+      FROM shopping_items
+      WHERE list_scope = 'shared' AND is_checked = 0
+      ORDER BY id DESC
+      LIMIT 8
+    `).all().map(r => ({ ...r, is_checked: Boolean(r.is_checked) }));
+
+    const sharedTotal = db.prepare(`
+      SELECT COUNT(*) AS cnt FROM shopping_items
+      WHERE list_scope = 'shared' AND is_checked = 0
+    `).get().cnt;
+
+    const mealRows = db.prepare(`
+      SELECT mp.plan_date, mp.slot, mp.custom_title, mp.notes,
+             mr.title AS recipe_title, mr.icon AS recipe_icon
+      FROM meal_plan mp
+      LEFT JOIN meal_recipes mr ON mr.id = mp.recipe_id
+      WHERE mp.plan_date IN (?, ?)
+    `).all(today, tomorrow);
+
+    const pickMeal = (dateStr, slot) => {
+      const m = mealRows.find(r => r.plan_date === dateStr && r.slot === slot);
+      if (!m) return null;
+      return {
+        title: m.recipe_title || m.custom_title || '',
+        icon: m.recipe_icon || '🍽️',
+        notes: m.notes || '',
+      };
+    };
+
+    const fridgeNotes = db.prepare(`
+      SELECT n.id, n.title, n.body, n.color, n.is_pinned, n.magnet_emoji, n.updated_at,
+             cu.name AS created_by_name, cu.avatar AS created_by_avatar
+      FROM fridge_notes n
+      LEFT JOIN users cu ON cu.id = n.created_by
+      WHERE n.list_scope = 'shared'
+      ORDER BY n.is_pinned DESC, n.updated_at DESC, n.id DESC
+      LIMIT 4
+    `).all().map(r => ({ ...r, is_pinned: Boolean(r.is_pinned) }));
+
+    return json(res, 200, {
+      today,
+      tomorrow,
+      shopping_shared: sharedItems,
+      shopping_shared_total: sharedTotal,
+      today_meals: {
+        breakfast: pickMeal(today, 'breakfast'),
+        lunch: pickMeal(today, 'lunch'),
+        dinner: pickMeal(today, 'dinner'),
+      },
+      tomorrow_meals: {
+        breakfast: pickMeal(tomorrow, 'breakfast'),
+        lunch: pickMeal(tomorrow, 'lunch'),
+        dinner: pickMeal(tomorrow, 'dinner'),
+      },
+      fridge_notes: fridgeNotes,
+    });
+  }
+
   return false;
 }
 

@@ -2,6 +2,15 @@
 
 All notable changes to **HouseQuest** are documented in this file.
 
+## [1.9.0] - 2026-12-17 — Overview Dashboard (Kitchen Wall Hub)
+### Added
+- **🏠 Overview Dashboard (Default Landing Page)**: Calm 2×2 Kitchen Wall Hub giving an instant at-a-glance snapshot of the household:
+  - **Top Status Banner**: Overall House Cleanliness HP ring, date, Mascot mood, Monthly Co-Op progress, Holiday Mode indicator, quick **⏱️ 15m Blitz** & **🎡 Daily Spin** buttons, and a **🍽️ Tonight's Dinner** spotlight.
+  - **🧹 Rooms & Urgent Tasks**: Color-coded Room HP mini-bars (click any room to jump straight into it) + top urgent chores & due-today quests with 1-tap **✓ Done**.
+  - **🛒 Shared Shopping**: Live unchecked household items with 1-tap check-off and an inline **Quick Add Grocery** bar right on the dashboard.
+  - **📝 Fridge Notes & Activity**: Pinned & latest magnetic Post-It notes straight from the Shared Fridge Door + recent household completions.
+  - **🍽️ Meal Plan (Bottom Quadrant)**: Today's Lunch & Dinner cards plus a **Tomorrow's Dinner** preview strip.
+
 ## [1.8.0] - 2026-12-17 — Fridge Post-It Notepad, Team Speed Clean Blitz & Mobile Casino Grid
 ### Added
 - **📝 Fridge Post-It Notepad (Shared Fridge Board + Private Notes)**: Stick colourful magnetic Post-It notes onto your household's shared brushed-steel Fridge Door — or keep personal memos in your own **🔒 Private Notes** board (strictly private per user, server-side enforced). Includes 6 pastel Post-It colours, 10 fridge magnets, Pin-to-Top, live search, colour filters, and full JSON backup/restore support.

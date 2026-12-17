@@ -23,6 +23,16 @@ Complete decaying room chores, recurring quests, and breakable Monthly Co-Op Hou
 
 ---
 
+### 🏠 Overview Dashboard (Kitchen Wall Hub)
+- **At-a-Glance Daily Snapshot**: Opens directly onto a clean 2×2 Kitchen Wall Hub showing your House Cleanliness HP ring, Mascot mood, Monthly Co-Op progress, **Tonight's Dinner** spotlight, and 1-tap **⏱️ 15m Blitz** / **🎡 Daily Spin** buttons.
+- **Rooms & Urgent Tasks**: Clickable color-coded Room HP mini-bars plus your top urgent chores & due-today quests with 1-tap **✓ Done**.
+- **Shared Shopping + Quick Add**: Check off groceries or add a new item right from the dashboard without switching pages.
+- **Fridge Notes & Today's Meal Plan**: Displays pinned Fridge Post-Its, latest household activity, Today's Lunch & Dinner, and Tomorrow's Dinner preview at the bottom.
+
+![Overview Dashboard — Kitchen Wall Hub](docs/screenshots/43-overview-dashboard.png)
+
+---
+
 ### 🧹 Responsive Quests Board (Desktop Focus Queue + Mobile Smart Accordions), Room HP & 4 Monthly Co-Op Goals
 - **Calm, Decluttered Responsive Layout**:
   - **🎯 Desktop Focus Queue (`> 768px`)**: Surfaces what actually needs doing right now (`🔥 Due Soon`) in spacious, single-column task rows with room filter pills (showing live green/amber/red HP dots), `🏠 All Chores`, and `📋 Quests` — plus a single compact Status Strip with inline colored **House Cleanliness** & **Critical Tasks** HP bars, collapsible **🤝 4 Monthly Co-Op Goals** drawer, Spin/Pack chips, and a compact **`+ Add / Manage ▾`** Admin menu.

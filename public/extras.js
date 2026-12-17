@@ -1437,3 +1437,314 @@ async function deleteNote(noteId) {
     toast(err.message, 'error');
   }
 }
+
+
+// ============================================================================
+// OVERVIEW DASHBOARD (KITCHEN WALL HUB — MEAL PLAN AT BOTTOM)
+// ============================================================================
+const overviewState = {
+  data: null,
+  loaded: false,
+};
+
+async function fetchOverview() {
+  try {
+    overviewState.data = await api('/api/overview');
+    overviewState.loaded = true;
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+function jumpToRoomFromOverview(roomId) {
+  state.questsRoomFilter = String(roomId);
+  switchTab('quests');
+}
+
+async function toggleOverviewShopItem(itemId) {
+  try {
+    await api(`/api/shopping/${itemId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ is_checked: true }),
+    });
+    toast('✓ Checked off shopping list!');
+    await refreshAll();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function quickAddOverviewShopItem(e) {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  const name = String(fd.get('name') || '').trim();
+  if (!name) return;
+  try {
+    await api('/api/shopping', {
+      method: 'POST',
+      body: JSON.stringify({ name, list_scope: 'shared', category: 'Groceries' }),
+    });
+    e.target.reset();
+    toast(`🛒 Added "${name}" to Shared Shopping!`, 'gold');
+    await refreshAll();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+function formatOverviewTimeAgo(isoStr) {
+  if (!isoStr) return '';
+  const ts = Date.parse(isoStr.includes('T') ? isoStr : `${isoStr}Z`);
+  if (Number.isNaN(ts)) return '';
+  const mins = Math.max(1, Math.round((Date.now() - ts) / 60000));
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.round(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  return `${Math.round(hrs / 24)}d ago`;
+}
+
+function renderOverviewView() {
+  if (!overviewState.loaded) {
+    fetchOverview().then(() => renderCurrentTab());
+    return `<div class="card" style="padding:36px;text-align:center;">Loading House Overview…</div>`;
+  }
+
+  const d = state.data || {};
+  const ov = overviewState.data || {};
+  const u = activeUser();
+  const shared = isHouseholdAccount();
+  const rooms = d.rooms || [];
+  const allChores = rooms.flatMap(r => (r.chores || []).map(c => ({ ...c, room_name: r.name, room_icon: r.icon })));
+  const avgHp = allChores.length
+    ? Math.round(allChores.reduce((sum, c) => sum + (c.health?.hp ?? 100), 0) / allChores.length)
+    : 100;
+  const hpClass = avgHp <= 35 ? 'is-critical' : avgHp <= 65 ? 'is-warning' : 'is-healthy';
+  const todayStr = ov.today || new Date().toISOString().slice(0, 10);
+  const friendlyToday = new Date(`${todayStr}T12:00:00Z`).toLocaleDateString('en-GB', {
+    weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC',
+  });
+
+  // Top 3 priority items (most urgent chores + any uncompleted quests due today/overdue)
+  const urgentChores = allChores
+    .slice()
+    .sort((a, b) => (a.health?.hp ?? 100) - (b.health?.hp ?? 100))
+    .slice(0, 3);
+  const dueTodos = (d.todos || [])
+    .filter(t => !t.completed_at && t.due_date && t.due_date <= todayStr)
+    .slice(0, 2);
+
+  // Mascot & Co-Op summary line
+  const mascot = d.mascot;
+  const goals = d.monthly_goals?.goals || [];
+  const activeGoal = goals.find(g => g.status === 'active') || goals[0];
+  const holiday = d.active_household_holiday;
+
+  // Meals
+  const lunch = ov.today_meals?.lunch;
+  const dinner = ov.today_meals?.dinner;
+  const tomorrowDinner = ov.tomorrow_meals?.dinner;
+
+  // Shopping
+  const shopItems = ov.shopping_shared || [];
+  const shopTotal = Number(ov.shopping_shared_total || shopItems.length);
+
+  // Fridge Notes + Recent Activity
+  const notes = (ov.fridge_notes || []).slice(0, 2);
+  const recentActs = (d.activity || []).filter(a => !a.is_undone).slice(0, 2);
+
+  return `
+    <!-- Wide Kitchen Wall Status Banner -->
+    <div class="card dash-hero">
+      <div class="dash-hero-left">
+        <div class="dash-hp-ring ${hpClass}" onclick="switchTab('quests')" title="Overall House Cleanliness">
+          <span class="dash-hp-num mono">${avgHp}%</span>
+          <span class="dash-hp-lbl">HP</span>
+        </div>
+        <div style="min-width:0;">
+          <div class="muted-xs" style="font-weight:700;">${esc(friendlyToday)}${holiday ? ` • ✈️ Holiday Mode Active` : ''}</div>
+          <h1 class="dash-hero-title">${esc(d.household_icon || '⚡')} ${esc(d.household_name || 'HouseQuest HQ')}</h1>
+          <div class="muted-xs" style="margin-top:3px;line-height:1.45;">
+            ${mascot ? `${esc(mascot.stage?.icon || '⚡')} <strong>${esc(mascot.name)}</strong> is ${esc(mascot.mood?.label || 'Happy')}` : ''}
+            ${mascot && activeGoal ? ' • ' : ''}
+            ${activeGoal ? `🤝 ${esc(activeGoal.title)}: <strong>${activeGoal.progress}/${activeGoal.target}</strong>` : ''}
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
+            <button type="button" class="btn btn-primary btn-xs" onclick="openSpeedCleanModal()">⏱️ 15m Blitz</button>
+            ${!shared && u?.can_spin_today ? `<button type="button" class="btn btn-gold btn-xs" onclick="switchTab('rewards')">🎡 Daily Spin Ready</button>` : ''}
+            ${!shared && u?.can_claim_free_pack_today ? `<button type="button" class="btn btn-gold btn-xs" onclick="switchTab('rewards')">🎁 Free Pack Ready</button>` : ''}
+          </div>
+        </div>
+      </div>
+
+      <button type="button" class="dash-dinner-spot" onclick="switchTab('meals')" title="Open Weekly Meal Planner">
+        <div class="dash-dinner-kicker">🍽️ TONIGHT'S DINNER</div>
+        <div class="dash-dinner-val">
+          ${dinner ? `${esc(dinner.icon)} ${esc(dinner.title)}` : '<span class="muted">Not planned yet — Plan →</span>'}
+        </div>
+        ${dinner?.notes ? `<div class="muted-xs" style="margin-top:2px;">${esc(dinner.notes)}</div>` : ''}
+      </button>
+    </div>
+
+    <!-- 2x2 Kitchen Wall Hub Quadrant Grid (Meal Plan at Bottom) -->
+    <div class="dash-quad-grid">
+      <!-- Q1: Rooms & Urgent Tasks -->
+      <section class="card dash-quad-card">
+        <div class="dash-quad-head">
+          <h2>🧹 Rooms &amp; Urgent Tasks</h2>
+          <button type="button" class="btn btn-xs" onclick="switchTab('quests')">Quests →</button>
+        </div>
+
+        ${rooms.length ? `
+          <div class="dash-room-grid">
+            ${rooms.slice(0, 6).map(r => {
+              const hp = Number(r.avg_hp ?? 100);
+              const cls = hp <= 30 ? 'critical' : hp <= 65 ? 'warning' : 'healthy';
+              return `
+                <button type="button" class="dash-room-pill" onclick="jumpToRoomFromOverview(${r.id})">
+                  <div class="dash-room-top">
+                    <span class="dash-room-name">${esc(r.icon)} ${esc(r.name)}</span>
+                    <span class="mono" style="font-weight:800;font-size:0.74rem;">${hp}%</span>
+                  </div>
+                  <div class="hp-bar-track" style="height:6px;margin-top:5px;">
+                    <div class="hp-bar-fill ${cls}" style="width:${Math.max(4, hp)}%;"></div>
+                  </div>
+                </button>
+              `;
+            }).join('')}
+          </div>
+        ` : ''}
+
+        <div class="dash-task-list">
+          ${urgentChores.map(c => {
+            const hp = c.health?.hp ?? 100;
+            const status = c.health?.status || 'healthy';
+            return `
+              <div class="dash-task-row">
+                <div style="min-width:0;flex:1;">
+                  <div class="dash-task-title">${esc(c.room_icon)} ${esc(c.title)}</div>
+                  <div class="muted-xs">
+                    ${esc(c.room_name)} • <span class="mono" style="color:var(--text-gold);font-weight:700;">+${gbp(c.reward_pence)}</span>
+                    • <span class="hp-pill ${status}" style="padding:1px 6px;font-size:0.68rem;">${hp}% HP</span>
+                  </div>
+                </div>
+                <button type="button" class="btn btn-green btn-xs" onclick="completeChore(${c.id})">✓ Done</button>
+              </div>
+            `;
+          }).join('')}
+
+          ${dueTodos.map(t => `
+            <div class="dash-task-row">
+              <div style="min-width:0;flex:1;">
+                <div class="dash-task-title">📋 ${esc(t.title)}</div>
+                <div class="muted-xs">
+                  Quest Due Today • <span class="mono" style="color:var(--text-gold);font-weight:700;">+${gbp(t.reward_pence)}</span>
+                </div>
+              </div>
+              <button type="button" class="btn btn-primary btn-xs" onclick="completeTodo(${t.id})">✓ Done</button>
+            </div>
+          `).join('')}
+
+          ${!urgentChores.length && !dueTodos.length ? `<div class="muted-xs" style="text-align:center;padding:12px;">✨ Everything is sparkling clean!</div>` : ''}
+        </div>
+      </section>
+
+      <!-- Q2: Shared Shopping + Quick Add -->
+      <section class="card dash-quad-card">
+        <div class="dash-quad-head">
+          <h2>🛒 Shared Shopping (${shopTotal})</h2>
+          <button type="button" class="btn btn-xs" onclick="switchTab('shopping')">Manage →</button>
+        </div>
+
+        <div class="dash-shop-list">
+          ${shopItems.length ? shopItems.slice(0, 6).map(it => `
+            <button type="button" class="dash-shop-row" onclick="toggleOverviewShopItem(${it.id})" title="Tap to check off">
+              <span class="dash-shop-box"></span>
+              <span class="dash-shop-name">${esc(it.name)}</span>
+              ${it.quantity ? `<span class="muted-xs" style="flex-shrink:0;">${esc(it.quantity)}</span>` : ''}
+            </button>
+          `).join('') : `
+            <div class="muted-xs" style="text-align:center;padding:18px 8px;">
+              🛒 Shared shopping list is clear! Add something below.
+            </div>
+          `}
+          ${shopTotal > 6 ? `<div class="muted-xs" style="text-align:center;padding-top:4px;">+${shopTotal - 6} more on full list</div>` : ''}
+        </div>
+
+        <form class="dash-quick-add" onsubmit="quickAddOverviewShopItem(event)">
+          <input name="name" maxlength="120" placeholder="Quick add grocery item…" required />
+          <button type="submit" class="btn btn-primary btn-sm">+ Add</button>
+        </form>
+      </section>
+
+      <!-- Q3: Fridge Notes & Activity -->
+      <section class="card dash-quad-card">
+        <div class="dash-quad-head">
+          <h2>📝 Fridge Notes &amp; Activity</h2>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="btn btn-gold btn-xs" onclick="openNoteEditorModal(null)">+ Note</button>
+            <button type="button" class="btn btn-xs" onclick="switchTab('notes')">Notes →</button>
+          </div>
+        </div>
+
+        ${notes.length ? `
+          <div class="dash-mini-postit-grid">
+            ${notes.map(n => `
+              <div class="dash-mini-postit note-${esc(n.color || 'yellow')}" onclick="switchTab('notes')">
+                <div class="dash-mini-postit-title">${esc(n.magnet_emoji || '📌')} ${esc(n.title || 'Fridge Note')}</div>
+                <div class="dash-mini-postit-body">${esc((n.body || '').slice(0, 110))}${(n.body || '').length > 110 ? '…' : ''}</div>
+              </div>
+            `).join('')}
+          </div>
+        ` : `
+          <div class="muted-xs" style="text-align:center;padding:16px 8px;">
+            📝 No notes stuck on the fridge yet — tap <strong>+ Note</strong> to leave one for the house!
+          </div>
+        `}
+
+        ${recentActs.length ? `
+          <div class="dash-recent-strip">
+            ${recentActs.map(a => `
+              <div class="dash-recent-line">
+                <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(a.summary)}</span>
+                <span class="muted-xs" style="flex-shrink:0;">${esc(formatOverviewTimeAgo(a.created_at))}</span>
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
+      </section>
+
+      <!-- Q4: Meal Plan (Bottom Quadrant) -->
+      <section class="card dash-quad-card">
+        <div class="dash-quad-head">
+          <h2>🍽️ Meal Plan</h2>
+          <button type="button" class="btn btn-xs" onclick="switchTab('meals')">Full Week →</button>
+        </div>
+
+        <div class="dash-meal-pair">
+          <button type="button" class="dash-meal-box" onclick="switchTab('meals')">
+            <div class="dash-meal-kicker">TODAY • LUNCH</div>
+            <div class="dash-meal-title">
+              ${lunch ? `${esc(lunch.icon)} ${esc(lunch.title)}` : '<span class="muted">Tap to plan lunch</span>'}
+            </div>
+            ${lunch?.notes ? `<div class="muted-xs" style="margin-top:3px;">${esc(lunch.notes)}</div>` : ''}
+          </button>
+
+          <button type="button" class="dash-meal-box is-dinner" onclick="switchTab('meals')">
+            <div class="dash-meal-kicker" style="color:var(--accent);">TODAY • DINNER</div>
+            <div class="dash-meal-title">
+              ${dinner ? `${esc(dinner.icon)} ${esc(dinner.title)}` : '<span class="muted">Tap to plan dinner</span>'}
+            </div>
+            ${dinner?.notes ? `<div class="muted-xs" style="margin-top:3px;">${esc(dinner.notes)}</div>` : ''}
+          </button>
+        </div>
+
+        <button type="button" class="dash-tomorrow-bar" onclick="switchTab('meals')">
+          <span class="muted-xs" style="font-weight:700;">Tomorrow's Dinner</span>
+          <span style="font-weight:800;font-size:0.84rem;">
+            ${tomorrowDinner ? `${esc(tomorrowDinner.icon)} ${esc(tomorrowDinner.title)}` : '<span class="muted-xs">Not planned yet →</span>'}
+          </span>
+        </button>
+      </section>
+    </div>
+  `;
+}

@@ -9,7 +9,7 @@ const state = {
   authMode: 'login', // 'login' | 'register'
   authInfo: null,
   selectedLoginUsername: '',
-  tab: 'quests',
+  tab: 'overview',
   adminSubTab: 'odds', // 'odds' | 'packs' | 'import' | 'accounts'
   data: null,
   adminPacks: [],
@@ -824,7 +824,9 @@ async function refreshAll(preserveScroll = true) {
   }
 
   renderHud();
-  if (state.tab === 'calendar') {
+  if (state.tab === 'overview' && typeof fetchOverview === 'function') {
+    await fetchOverview();
+  } else if (state.tab === 'calendar') {
     await fetchCalendar(state.calendarMonth);
   } else if (state.tab === 'shopping') {
     await Promise.all([fetchShopping(), fetchShoppingStaples()]);
@@ -1347,6 +1349,9 @@ function renderHud() {
   const dXpText = document.getElementById('drawer-xp-text');
   if (dXpText) dXpText.textContent = `${u.xp} / ${nextReq} XP`;
   if (typeof updateNavVersionPill === 'function') updateNavVersionPill();
+  document.querySelectorAll('.nav-btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.tab === state.tab);
+  });
 }
 
 function toggleMobileNav() {
@@ -1375,6 +1380,7 @@ async function switchTab(tab) {
   document.querySelectorAll('.nav-btn').forEach(b => {
     b.classList.toggle('active', b.dataset.tab === tab);
   });
+  if (tab === 'overview' && typeof fetchOverview === 'function') await fetchOverview();
   if (tab === 'calendar') await fetchCalendar(state.calendarMonth);
   if (tab === 'shopping') await Promise.all([fetchShopping(), fetchShoppingStaples()]);
   if (tab === 'meals') await fetchMeals(state.mealsWeekStart);
@@ -1416,7 +1422,8 @@ function renderCurrentTab() {
   const main = document.getElementById('main-content');
   if (!state.data) return;
   const shared = isHouseholdAccount();
-  if (state.tab === 'quests') main.innerHTML = renderQuestsView();
+  if (state.tab === 'overview') main.innerHTML = typeof renderOverviewView === 'function' ? renderOverviewView() : renderQuestsView();
+  else if (state.tab === 'quests') main.innerHTML = renderQuestsView();
   else if (state.tab === 'calendar') main.innerHTML = renderCalendarView();
   else if (state.tab === 'shopping') main.innerHTML = renderShoppingView();
   else if (state.tab === 'meals') main.innerHTML = renderMealsView();
