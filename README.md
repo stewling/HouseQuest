@@ -71,6 +71,15 @@ Complete decaying room chores, recurring quests, and breakable Monthly Co-Op Hou
 
 ---
 
+### 📝 Fridge Post-It Notepad (Shared Fridge Board + 🔒 Private Notes)
+- **🏠 Shared Household Fridge Board**: Stick colourful magnetic Post-It notes on a brushed-steel family fridge door for bin days, Wi-Fi codes, dinner plans, or quick reminders — readable and editable by everyone in the household (including Shared Kiosk logins).
+- **🔒 Personal Private Notes**: Every individual user gets their own private Post-It board completely hidden from all other accounts (enforced server-side).
+- **6 Pastel Post-It Colours, 10 Fridge Magnets & Pin-to-Top**: Pick colours (*Butter Yellow, Mint Green, Sky Blue, Blush Pink, Peach Orange, Lavender*), pick a magnet icon, pin critical notes to the top, and filter instantly by keyword or colour dot.
+
+![Fridge Post-It Notepad — Shared & Private Boards](docs/screenshots/42-fridge-notes.png)
+
+---
+
 ### 🎴 CrownCards-Style Pack Arena & 8 Selectable Foil Booster Styles
 - **10 Pack Tiers (£0.80 → £1,000.00)**: *Poké Penny Rip (£0.80)*, *Starter Booster (£2)*, *Trainer Select (£5)*, *Gym Leader Rip (£12)*, *Elite Four Slab Pack (£25)*, *Master Ball Vault (£50)*, *Champion Gold Pack (£100)*, *Mythical Grail Box (£250)*, *Vintage WOTC Case (£500)*, and *Crown Sovereign Grail (£1,000)*.
 - **Default Pack + 7 Selectable Theme Packs**: **⚡ Poké-Split Classic** is the default booster style, with 7 extra theme packs selectable anytime from Pack Arena (`🎨 Theme Packs`) or the Theme Picker — saved per user and carried consistently through the Pack Arena, 20-Pack Mystery Ring, and Foil Tear-Open stage:

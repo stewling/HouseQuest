@@ -2,6 +2,13 @@
 
 All notable changes to **HouseQuest** are documented in this file.
 
+## [1.8.0] - 2026-12-17 — Fridge Post-It Notepad & Mobile Casino Grid
+### Added
+- **📝 Fridge Post-It Notepad (Shared Fridge Board + Private Notes)**: Stick colourful magnetic Post-It notes onto your household's shared brushed-steel Fridge Door — or keep personal memos in your own **🔒 Private Notes** board (strictly private per user, server-side enforced). Includes 6 pastel Post-It colours, 10 fridge magnets, Pin-to-Top, live search, colour filters, and full JSON backup/restore support.
+
+### Changed
+- **📱 Mobile Casino Game Picker**: Replaced the horizontally scrollable Casino tab bar with a clean wrapped grid so all 7 Casino games are immediately visible at once on phones with zero sideways scrolling.
+
 ## [1.7.0] - 2026-12-16 — Casino (7 Games) & Internet Security Hardening
 ### Added
 - **🎰 Toggleable Casino (Independent from Pack Arena)**: Run **Both** (Pack Arena + Casino), **Pack Arena Only**, **Casino Only**, or **Chores-Only** per household! Toggleable anytime in **Admin Studio → Accounts & Settings** and selectable when creating new households.

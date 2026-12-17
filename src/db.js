@@ -833,6 +833,24 @@ function initSchema() {
       summary TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
+
+    CREATE TABLE IF NOT EXISTS fridge_notes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      list_scope TEXT NOT NULL DEFAULT 'shared',
+      owner_user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+      title TEXT NOT NULL DEFAULT '',
+      body TEXT NOT NULL DEFAULT '',
+      color TEXT NOT NULL DEFAULT 'yellow',
+      is_pinned INTEGER NOT NULL DEFAULT 0,
+      magnet_emoji TEXT NOT NULL DEFAULT '📌',
+      created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_fridge_notes_scope
+      ON fridge_notes(list_scope, owner_user_id, is_pinned DESC, updated_at DESC);
   `);
 
   // Automatically enable streak & goal protection on existing Day Off / No-Chore passes
@@ -1180,6 +1198,21 @@ function seedDefaults() {
   db.prepare(`INSERT OR IGNORE INTO settings (key, value) VALUES ('mascot_species', 'pikachu')`).run();
   db.prepare(`INSERT OR IGNORE INTO settings (key, value) VALUES ('mascot_name', 'Sparky')`).run();
   db.prepare(`INSERT OR IGNORE INTO settings (key, value) VALUES ('mascot_xp', '0')`).run();
+
+  const notesSeeded = db.prepare(`SELECT value FROM settings WHERE key = 'notes_seeded'`).get();
+  if (!notesSeeded) {
+    const existingNotes = db.prepare('SELECT COUNT(*) AS cnt FROM fridge_notes').get().cnt;
+    if (existingNotes === 0) {
+      db.prepare(`
+        INSERT INTO fridge_notes (list_scope, owner_user_id, title, body, color, is_pinned, magnet_emoji)
+        VALUES ('shared', NULL, ?, ?, 'yellow', 1, '📌')
+      `).run(
+        'Welcome to the Fridge Board!',
+        'Stick shared family notes here — bin days, Wi-Fi info, reminders, or dinner ideas.\n\nSwitch to 🔒 Private Notes anytime for your own personal Post-Its!'
+      );
+    }
+    db.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('notes_seeded', '1')`).run();
+  }
 }
 
 function ensureRegistryInitialized() {

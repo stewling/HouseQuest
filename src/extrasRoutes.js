@@ -111,6 +111,7 @@ const BACKUP_TABLES = [
   'activity_cheers',
   'quest_trail_months',
   'casino_history',
+  'fridge_notes',
 ];
 
 async function handleExtrasApi({
@@ -874,6 +875,117 @@ async function handleExtrasApi({
       chores_updated: choresUpdated,
       todos_updated: todosUpdated,
     });
+  }
+
+  // ==========================================================================
+  // 9. FRIDGE POST-IT NOTEPAD (Shared Household Board + Private Notes per User)
+  // ==========================================================================
+  const VALID_NOTE_COLORS = new Set(['yellow', 'mint', 'sky', 'pink', 'peach', 'lavender']);
+
+  if (method === 'GET' && pathname === '/api/notes') {
+    const mapNote = r => ({
+      ...r,
+      is_pinned: Boolean(r.is_pinned),
+    });
+    const shared = db.prepare(`
+      SELECT n.*,
+             cu.name AS created_by_name, cu.avatar AS created_by_avatar,
+             uu.name AS updated_by_name, uu.avatar AS updated_by_avatar
+      FROM fridge_notes n
+      LEFT JOIN users cu ON cu.id = n.created_by
+      LEFT JOIN users uu ON uu.id = n.updated_by
+      WHERE n.list_scope = 'shared'
+      ORDER BY n.is_pinned DESC, n.updated_at DESC, n.id DESC
+    `).all().map(mapNote);
+
+    const priv = authUser.role === 'household'
+      ? []
+      : db.prepare(`
+          SELECT n.*,
+                 cu.name AS created_by_name, cu.avatar AS created_by_avatar,
+                 uu.name AS updated_by_name, uu.avatar AS updated_by_avatar
+          FROM fridge_notes n
+          LEFT JOIN users cu ON cu.id = n.created_by
+          LEFT JOIN users uu ON uu.id = n.updated_by
+          WHERE n.list_scope = 'private' AND n.owner_user_id = ?
+          ORDER BY n.is_pinned DESC, n.updated_at DESC, n.id DESC
+        `).all(authUser.id).map(mapNote);
+
+    return json(res, 200, { shared, private: priv });
+  }
+
+  if (method === 'POST' && pathname === '/api/notes') {
+    const body = await readJsonBody(req);
+    const scope = body.list_scope === 'private' ? 'private' : 'shared';
+    if (scope === 'private' && authUser.role === 'household') {
+      return json(res, 403, { error: 'Sign into your personal account to create Private Notes!' });
+    }
+    const title = String(body.title || '').trim().slice(0, 80);
+    const text = String(body.body || '').trim().slice(0, 2000);
+    if (!title && !text) {
+      return json(res, 400, { error: 'Write a title or note text first!' });
+    }
+    const color = VALID_NOTE_COLORS.has(body.color) ? body.color : 'yellow';
+    const isPinned = body.is_pinned ? 1 : 0;
+    const magnet = String(body.magnet_emoji || '📌').trim().slice(0, 8) || '📌';
+    const ownerId = scope === 'private' ? authUser.id : null;
+
+    const info = db.prepare(`
+      INSERT INTO fridge_notes (list_scope, owner_user_id, title, body, color, is_pinned, magnet_emoji, created_by, updated_by)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(scope, ownerId, title, text, color, isPinned, magnet, authUser.id, authUser.id);
+
+    return json(res, 201, { ok: true, id: Number(info.lastInsertRowid) });
+  }
+
+  const noteMatch = pathname.match(/^\/api\/notes\/(\d+)$/);
+  if (noteMatch && method === 'PATCH') {
+    const id = Number(noteMatch[1]);
+    const existing = db.prepare('SELECT * FROM fridge_notes WHERE id = ?').get(id);
+    if (!existing) return json(res, 404, { error: 'Note not found' });
+    if (existing.list_scope === 'private' && existing.owner_user_id !== authUser.id) {
+      return json(res, 403, { error: 'Forbidden' });
+    }
+
+    const body = await readJsonBody(req);
+    const title = body.title !== undefined ? String(body.title).trim().slice(0, 80) : existing.title;
+    const text = body.body !== undefined ? String(body.body).trim().slice(0, 2000) : existing.body;
+    if (!title && !text) {
+      return json(res, 400, { error: 'Note cannot be completely empty' });
+    }
+    const color = body.color !== undefined && VALID_NOTE_COLORS.has(body.color) ? body.color : existing.color;
+    const isPinned = typeof body.is_pinned === 'boolean' ? (body.is_pinned ? 1 : 0) : existing.is_pinned;
+    const magnet = body.magnet_emoji !== undefined ? (String(body.magnet_emoji).trim().slice(0, 8) || '📌') : existing.magnet_emoji;
+
+    let nextScope = existing.list_scope;
+    let nextOwner = existing.owner_user_id;
+    if (body.list_scope === 'shared' || body.list_scope === 'private') {
+      if (body.list_scope === 'private' && authUser.role === 'household') {
+        return json(res, 403, { error: 'Sign into your personal account for Private Notes' });
+      }
+      nextScope = body.list_scope;
+      nextOwner = nextScope === 'private' ? authUser.id : null;
+    }
+
+    db.prepare(`
+      UPDATE fridge_notes
+      SET list_scope = ?, owner_user_id = ?, title = ?, body = ?, color = ?, is_pinned = ?, magnet_emoji = ?,
+          updated_by = ?, updated_at = datetime('now')
+      WHERE id = ?
+    `).run(nextScope, nextOwner, title, text, color, isPinned, magnet, authUser.id, id);
+
+    return json(res, 200, { ok: true, id });
+  }
+
+  if (noteMatch && method === 'DELETE') {
+    const id = Number(noteMatch[1]);
+    const existing = db.prepare('SELECT * FROM fridge_notes WHERE id = ?').get(id);
+    if (!existing) return json(res, 404, { error: 'Note not found' });
+    if (existing.list_scope === 'private' && existing.owner_user_id !== authUser.id) {
+      return json(res, 403, { error: 'Forbidden' });
+    }
+    db.prepare('DELETE FROM fridge_notes WHERE id = ?').run(id);
+    return json(res, 200, { ok: true });
   }
 
   return false;

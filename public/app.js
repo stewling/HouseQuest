@@ -830,6 +830,8 @@ async function refreshAll(preserveScroll = true) {
     await Promise.all([fetchShopping(), fetchShoppingStaples()]);
   } else if (state.tab === 'meals') {
     await fetchMeals(state.mealsWeekStart);
+  } else if (state.tab === 'notes' && typeof fetchNotes === 'function') {
+    await fetchNotes();
   } else if (state.tab === 'casino' && typeof fetchCasinoState === 'function') {
     await fetchCasinoState();
   } else if (state.tab === 'vault') {
@@ -1301,6 +1303,17 @@ function renderHud() {
     }
   }
 
+  const notesBadge = document.getElementById('nav-notes-badge');
+  if (notesBadge) {
+    const nCnt = Number(d.notes_shared_count || 0) + Number(d.notes_private_count || 0);
+    if (nCnt > 0) {
+      notesBadge.textContent = nCnt;
+      notesBadge.classList.remove('hidden');
+    } else {
+      notesBadge.classList.add('hidden');
+    }
+  }
+
   const vaultBadge = document.getElementById('nav-vault-badge');
   if (!shared && u.vault_stats.card_count > 0) {
     vaultBadge.textContent = u.vault_stats.card_count;
@@ -1365,6 +1378,7 @@ async function switchTab(tab) {
   if (tab === 'calendar') await fetchCalendar(state.calendarMonth);
   if (tab === 'shopping') await Promise.all([fetchShopping(), fetchShoppingStaples()]);
   if (tab === 'meals') await fetchMeals(state.mealsWeekStart);
+  if (tab === 'notes' && typeof fetchNotes === 'function') await fetchNotes();
   if (tab === 'casino' && typeof fetchCasinoState === 'function') await fetchCasinoState();
   if (tab === 'packs') {
     const packs = state.data?.packs || [];
@@ -1406,6 +1420,7 @@ function renderCurrentTab() {
   else if (state.tab === 'calendar') main.innerHTML = renderCalendarView();
   else if (state.tab === 'shopping') main.innerHTML = renderShoppingView();
   else if (state.tab === 'meals') main.innerHTML = renderMealsView();
+  else if (state.tab === 'notes') main.innerHTML = typeof renderNotesView === 'function' ? renderNotesView() : '';
   else if (state.tab === 'packs') main.innerHTML = (shared ? renderSharedPersonalTabNotice('open Pokémon packs') : '') + renderPacksView();
   else if (state.tab === 'casino') main.innerHTML = (shared ? renderSharedPersonalTabNotice('play the Casino') : '') + (typeof renderCasinoView === 'function' ? renderCasinoView() : '');
   else if (state.tab === 'shop') main.innerHTML = (shared ? renderSharedPersonalTabNotice('redeem real-life rewards') : '') + renderShopView();

@@ -1101,3 +1101,339 @@ if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/sw.js').catch(() => {});
   });
 }
+
+
+// ============================================================================
+// FRIDGE POST-IT NOTEPAD (SHARED HOUSEHOLD FRIDGE BOARD + PRIVATE NOTES)
+// ============================================================================
+const NOTE_COLORS = [
+  { id: 'yellow',   label: 'Butter Yellow', swatch: '#fef08a' },
+  { id: 'mint',     label: 'Mint Green',    swatch: '#bbf7d0' },
+  { id: 'sky',      label: 'Sky Blue',      swatch: '#bae6fd' },
+  { id: 'pink',     label: 'Blush Pink',    swatch: '#fbcfe8' },
+  { id: 'peach',    label: 'Peach Orange',  swatch: '#fed7aa' },
+  { id: 'lavender', label: 'Lavender',      swatch: '#e9d5ff' },
+];
+
+const NOTE_MAGNETS = ['📌', '🧲', '⭐', '❤️', '⚡', '🍀', '🏠', '💡', '🔥', '🎯'];
+
+const notesState = {
+  scope: 'shared', // 'shared' | 'private'
+  search: '',
+  colorFilter: 'all',
+  shared: [],
+  private: [],
+  loaded: false,
+};
+
+async function fetchNotes() {
+  try {
+    const res = await api('/api/notes');
+    notesState.shared = res.shared || [];
+    notesState.private = res.private || [];
+    notesState.loaded = true;
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+function setNotesScope(scope) {
+  if (scope === 'private' && isHouseholdAccount()) {
+    return toast('Sign into your personal account to view your Private Notes!', 'info');
+  }
+  notesState.scope = scope;
+  renderCurrentTab();
+}
+
+function setNotesColorFilter(color) {
+  notesState.colorFilter = color;
+  renderCurrentTab();
+}
+
+function setNotesSearch(val) {
+  notesState.search = String(val || '');
+  const grid = document.getElementById('hq-postit-grid-wrap');
+  if (grid) {
+    grid.innerHTML = renderPostItGridInner();
+  } else {
+    renderCurrentTab();
+  }
+}
+
+function formatNoteDateShort(isoStr) {
+  if (!isoStr) return '';
+  const d = new Date(isoStr.includes('T') ? isoStr : `${isoStr}Z`);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+}
+
+function renderPostItGridInner() {
+  const isPrivate = notesState.scope === 'private';
+  const rawList = isPrivate ? notesState.private : notesState.shared;
+  const q = notesState.search.trim().toLowerCase();
+  const filtered = rawList.filter(n => {
+    if (notesState.colorFilter !== 'all' && n.color !== notesState.colorFilter) return false;
+    if (q) {
+      const hay = `${n.title || ''} ${n.body || ''} ${n.created_by_name || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  if (!filtered.length) {
+    return `
+      <div class="postit-empty">
+        <div style="font-size:2.4rem;margin-bottom:6px;">${isPrivate ? '🔒' : '📝'}</div>
+        <div style="font-weight:800;margin-bottom:4px;">${q || notesState.colorFilter !== 'all' ? 'No matching Post-It notes found' : (isPrivate ? 'Your private notepad is empty' : 'Nothing stuck on the fridge yet!')}</div>
+        <div class="muted-xs" style="margin-bottom:14px;">
+          ${isPrivate ? 'Only you can see notes you stick here — great for personal reminders, gift ideas, or quick lists.' : 'Stick family reminders, Wi-Fi passwords, bin days, or messages for the household.'}
+        </div>
+        <button class="btn btn-gold btn-sm" onclick="openNoteEditorModal(null)">➕ Stick a Note</button>
+      </div>
+    `;
+  }
+
+  const tilts = [-1.2, 0.9, -0.6, 1.3, -0.9, 0.7];
+  return `
+    <div class="postit-grid">
+      ${filtered.map((n, idx) => {
+        const tilt = tilts[(n.id + idx) % tilts.length];
+        const authorName = n.updated_by_name || n.created_by_name || '';
+        const authorAvatar = n.updated_by_avatar || n.created_by_avatar || '';
+        const dateStr = formatNoteDateShort(n.updated_at || n.created_at);
+        return `
+          <article class="postit-card note-${esc(n.color || 'yellow')} ${n.is_pinned ? 'is-pinned' : ''}" style="--tilt:${tilt}deg;">
+            <div class="postit-magnet" title="${n.is_pinned ? 'Pinned to top' : 'Magnet'}">${esc(n.magnet_emoji || '📌')}</div>
+            <div class="postit-top-actions">
+              <button type="button" class="postit-icon-btn ${n.is_pinned ? 'is-active' : ''}"
+                      onclick="togglePinNote(${n.id})" title="${n.is_pinned ? 'Unpin note' : 'Pin to top'}">📌</button>
+              <button type="button" class="postit-icon-btn"
+                      onclick="openNoteEditorModal(${n.id})" title="Edit note">✏️</button>
+              <button type="button" class="postit-icon-btn is-del"
+                      onclick="deleteNote(${n.id})" title="Peel off (Delete)">🗑️</button>
+            </div>
+            <div class="postit-content" onclick="openNoteEditorModal(${n.id})">
+              ${n.title ? `<h3 class="postit-title">${esc(n.title)}</h3>` : ''}
+              ${n.body ? `<div class="postit-body">${esc(n.body)}</div>` : ''}
+            </div>
+            <div class="postit-footer">
+              <span class="postit-meta">${authorAvatar ? `${esc(authorAvatar)} ` : ''}${esc(authorName || (isPrivate ? 'Private' : 'Household'))}</span>
+              <span class="postit-meta">${esc(dateStr)}</span>
+            </div>
+          </article>
+        `;
+      }).join('')}
+    </div>
+  `;
+}
+
+function renderNotesView() {
+  if (!notesState.loaded) {
+    fetchNotes().then(() => renderCurrentTab());
+    return `<div class="card" style="padding:36px;text-align:center;">Loading Fridge Notes…</div>`;
+  }
+  const shared = isHouseholdAccount();
+  if (shared && notesState.scope === 'private') notesState.scope = 'shared';
+  const isPrivate = notesState.scope === 'private';
+
+  return `
+    <div class="section-head">
+      <div>
+        <h1 class="section-title">📝 Fridge Notepad</h1>
+        <p class="section-sub">Stick colourful Post-It notes on the shared household fridge board — or keep personal memos in your private notepad.</p>
+      </div>
+      <button class="btn btn-gold" onclick="openNoteEditorModal(null)">➕ Stick a Note</button>
+    </div>
+
+    <div class="fridge-toolbar">
+      <div class="fridge-scope-tabs">
+        <button type="button" class="btn btn-sm ${!isPrivate ? 'btn-primary' : ''}" onclick="setNotesScope('shared')">
+          🏠 Shared Fridge (${notesState.shared.length})
+        </button>
+        ${!shared ? `
+          <button type="button" class="btn btn-sm ${isPrivate ? 'btn-primary' : ''}" onclick="setNotesScope('private')">
+            🔒 My Private Notes (${notesState.private.length})
+          </button>
+        ` : ''}
+      </div>
+
+      <div class="fridge-filters">
+        <input type="search" value="${esc(notesState.search)}" placeholder="🔍 Search notes…"
+               class="fridge-search-input" oninput="setNotesSearch(this.value)" />
+        <div class="fridge-color-dots" role="group" aria-label="Filter by Post-It color">
+          <button type="button" class="fridge-dot-btn is-all ${notesState.colorFilter === 'all' ? 'active' : ''}"
+                  onclick="setNotesColorFilter('all')" title="All colours">All</button>
+          ${NOTE_COLORS.map(c => `
+            <button type="button" class="fridge-dot-btn ${notesState.colorFilter === c.id ? 'active' : ''}"
+                    style="background:${c.swatch};" onclick="setNotesColorFilter('${c.id}')" title="${esc(c.label)}"></button>
+          `).join('')}
+        </div>
+      </div>
+    </div>
+
+    <div class="fridge-board ${isPrivate ? 'is-private' : ''}">
+      <div class="fridge-board-header">
+        <span>${isPrivate ? '🔒 Personal Private Board — Only visible to you' : '🧲 Household Fridge Door — Shared with everyone in ' + esc(state.data?.household_name || 'your home')}</span>
+      </div>
+      <div id="hq-postit-grid-wrap">
+        ${renderPostItGridInner()}
+      </div>
+    </div>
+  `;
+}
+
+function openNoteEditorModal(noteId = null) {
+  const allNotes = [...notesState.shared, ...notesState.private];
+  const existing = noteId ? allNotes.find(n => Number(n.id) === Number(noteId)) : null;
+  const shared = isHouseholdAccount();
+  const curScope = existing ? existing.list_scope : (shared ? 'shared' : notesState.scope);
+  const curColor = existing ? existing.color : 'yellow';
+  const curMagnet = existing ? (existing.magnet_emoji || '📌') : '📌';
+  const curPinned = existing ? Boolean(existing.is_pinned) : false;
+
+  openModal(`
+    <div class="modal-head">
+      <h2>${existing ? '✏️ Edit Post-It Note' : '📝 Stick a New Post-It'}</h2>
+      <button class="modal-close" onclick="closeModal()">✕</button>
+    </div>
+
+    <form onsubmit="submitNoteForm(event, ${existing ? existing.id : 'null'})">
+      ${!shared ? `
+      <div class="form-group">
+        <label>Board</label>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <label class="note-radio-pill">
+            <input type="radio" name="list_scope" value="shared" ${curScope === 'shared' ? 'checked' : ''} />
+            <span>🏠 Shared Fridge Board</span>
+          </label>
+          <label class="note-radio-pill">
+            <input type="radio" name="list_scope" value="private" ${curScope === 'private' ? 'checked' : ''} />
+            <span>🔒 My Private Notes</span>
+          </label>
+        </div>
+      </div>
+      ` : `<input type="hidden" name="list_scope" value="shared" />`}
+
+      <div class="form-group">
+        <label>Title (optional)</label>
+        <input name="title" maxlength="80" value="${esc(existing?.title || '')}" placeholder="e.g. Bin Day, Wi-Fi Password, Vet Appointment…" />
+      </div>
+
+      <div class="form-group">
+        <label>Note</label>
+        <textarea name="body" rows="5" maxlength="2000" placeholder="Write your Post-It note here…">${esc(existing?.body || '')}</textarea>
+      </div>
+
+      <div class="form-row">
+        <div class="form-group">
+          <label>Post-It Colour</label>
+          <input type="hidden" id="note-color-input" name="color" value="${esc(curColor)}" />
+          <div style="display:flex;gap:8px;flex-wrap:wrap;padding-top:4px;">
+            ${NOTE_COLORS.map(c => `
+              <button type="button" class="note-swatch-pick ${curColor === c.id ? 'selected' : ''}"
+                      data-note-color="${c.id}" style="background:${c.swatch};" title="${esc(c.label)}"
+                      onclick="pickNoteEditorColor('${c.id}')"></button>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label>Fridge Magnet</label>
+          <input type="hidden" id="note-magnet-input" name="magnet_emoji" value="${esc(curMagnet)}" />
+          <div style="display:flex;gap:5px;flex-wrap:wrap;padding-top:2px;">
+            ${NOTE_MAGNETS.map(m => `
+              <button type="button" class="note-magnet-pick ${curMagnet === m ? 'selected' : ''}"
+                      data-note-magnet="${m}" onclick="pickNoteEditorMagnet('${m}')">${m}</button>
+            `).join('')}
+          </div>
+        </div>
+      </div>
+
+      <label style="display:flex;align-items:center;gap:8px;font-size:0.86rem;font-weight:700;margin:4px 0 14px;cursor:pointer;">
+        <input type="checkbox" name="is_pinned" value="1" ${curPinned ? 'checked' : ''} style="width:auto;" />
+        📌 Pin this note to the top of the fridge
+      </label>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        ${existing ? `<button type="button" class="btn btn-danger btn-sm" onclick="closeModal(); deleteNote(${existing.id})">🗑️ Delete</button>` : '<span></span>'}
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn" onclick="closeModal()">Cancel</button>
+          <button type="submit" class="btn btn-gold">${existing ? '💾 Save Note' : '📌 Stick to Fridge'}</button>
+        </div>
+      </div>
+    </form>
+  `);
+}
+
+function pickNoteEditorColor(colorId) {
+  const inp = document.getElementById('note-color-input');
+  if (inp) inp.value = colorId;
+  document.querySelectorAll('.note-swatch-pick').forEach(b => {
+    b.classList.toggle('selected', b.dataset.noteColor === colorId);
+  });
+}
+
+function pickNoteEditorMagnet(emoji) {
+  const inp = document.getElementById('note-magnet-input');
+  if (inp) inp.value = emoji;
+  document.querySelectorAll('.note-magnet-pick').forEach(b => {
+    b.classList.toggle('selected', b.dataset.noteMagnet === emoji);
+  });
+}
+
+async function submitNoteForm(e, noteId = null) {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  const payload = {
+    list_scope: fd.get('list_scope') === 'private' ? 'private' : 'shared',
+    title: String(fd.get('title') || '').trim(),
+    body: String(fd.get('body') || '').trim(),
+    color: String(fd.get('color') || 'yellow'),
+    magnet_emoji: String(fd.get('magnet_emoji') || '📌'),
+    is_pinned: fd.get('is_pinned') === '1',
+  };
+  if (!payload.title && !payload.body) {
+    return toast('Write a title or note text first!', 'error');
+  }
+  try {
+    if (noteId) {
+      await api(`/api/notes/${noteId}`, { method: 'PATCH', body: JSON.stringify(payload) });
+      toast('📝 Post-It updated!', 'gold');
+    } else {
+      await api('/api/notes', { method: 'POST', body: JSON.stringify(payload) });
+      notesState.scope = payload.list_scope;
+      toast(payload.list_scope === 'private' ? '🔒 Stuck to your Private Notes!' : '📌 Stuck to the Shared Fridge!', 'gold');
+    }
+    closeModal();
+    await refreshAll();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function togglePinNote(noteId) {
+  const allNotes = [...notesState.shared, ...notesState.private];
+  const n = allNotes.find(x => Number(x.id) === Number(noteId));
+  if (!n) return;
+  try {
+    await api(`/api/notes/${noteId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ is_pinned: !n.is_pinned }),
+    });
+    await fetchNotes();
+    renderCurrentTab();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function deleteNote(noteId) {
+  if (!confirm('Peel off and delete this Post-It note?')) return;
+  try {
+    await api(`/api/notes/${noteId}`, { method: 'DELETE' });
+    toast('Note removed from the fridge.');
+    await refreshAll();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}

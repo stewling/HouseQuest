@@ -298,9 +298,9 @@ function renderCasinoView() {
       </div>
     </div>
 
-    <div class="q-focus-pills" style="margin-bottom:14px;">
+    <div class="casino-game-grid" style="margin-bottom:14px;">
       ${gameTabs.map(t => `
-        <button type="button" class="q-pill ${g === t.id ? 'active' : ''}" onclick="setCasinoGame('${t.id}')">
+        <button type="button" class="casino-game-tab ${g === t.id ? 'active' : ''}" onclick="setCasinoGame('${t.id}')">
           <span>${t.icon}</span><span>${t.label}</span>
         </button>
       `).join('')}

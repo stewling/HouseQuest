@@ -489,6 +489,16 @@ function getBootstrapData(authUser) {
         WHERE list_scope = 'private' AND owner_user_id = ? AND is_checked = 0
       `).get(authUser.id).cnt;
 
+  const notesSharedCount = db.prepare(`
+    SELECT COUNT(*) AS cnt FROM fridge_notes WHERE list_scope = 'shared'
+  `).get().cnt;
+  const notesPrivateCount = authUser.role === 'household'
+    ? 0
+    : db.prepare(`
+        SELECT COUNT(*) AS cnt FROM fridge_notes
+        WHERE list_scope = 'private' AND owner_user_id = ?
+      `).get(authUser.id).cnt;
+
   const pendingTradesCount = authUser.role === 'household'
     ? 0
     : db.prepare(`SELECT COUNT(*) AS cnt FROM card_trades WHERE to_user_id = ? AND status = 'pending'`).get(authUser.id).cnt;
@@ -563,6 +573,8 @@ function getBootstrapData(authUser) {
     pending_trades_count: pendingTradesCount,
     shopping_shared_count: shoppingSharedCount,
     shopping_private_count: shoppingPrivateCount,
+    notes_shared_count: notesSharedCount,
+    notes_private_count: notesPrivateCount,
     users,
     active_user: activeUser,
     rooms: roomsWithChores,
