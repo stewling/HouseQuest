@@ -2,6 +2,10 @@
 
 All notable changes to **HouseQuest** are documented in this file.
 
+## [1.13.1] - 2026-12-17 — Split Chore Admin Undo Fix
+### Fixed
+- **↩️ Split Chore Undo (`chore_split`)**: Enabled Admin **Undo** on both the primary and companion `chore_split` Household Log entries, reversing every participant's coins/XP/chore count, restoring the chore's previous HP, and atomically marking all linked split entries as `[UNDONE]` so they can never be double-undone.
+
 ## [1.13.0] - 2026-12-17 — More Pokémon Egg Partners, Tamagotchi Virtual Pets & Unified Partner/Trail Card
 ### Added
 - **🥚 5 New Pokémon Egg Evolution Lines (10 Total)**: Added **Shadow** (`Gastly → Haunter → Gengar`), **Dragon** (`Dratini → Dragonair → Dragonite`), **Joy** (`Togepi → Togetic → Togekiss`), **Psychic** (`Ralts → Kirlia → Gardevoir`), and **Frost** (`Piplup → Prinplup → Empoleon`) — all with animated pixel sprites and themed habitats.

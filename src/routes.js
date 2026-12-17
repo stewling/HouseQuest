@@ -128,10 +128,11 @@ async function readJsonBody(req, maxBytes = 1e6) {
 }
 
 function logActivity(userId, type, summary, deltaPence = 0, meta = {}) {
-  db.prepare(`
+  const info = db.prepare(`
     INSERT INTO activity_log (user_id, type, summary, delta_pence, meta_json)
     VALUES (?, ?, ?, ?, ?)
   `).run(userId || null, type, summary, deltaPence, JSON.stringify(meta));
+  return Number(info?.lastInsertRowid || 0);
 }
 
 function stripSecrets(user) {
@@ -411,7 +412,7 @@ function getBootstrapData(authUser) {
     return {
       ...row,
       note: typeof meta.note === 'string' ? meta.note : '',
-      can_undo: ['chore', 'todo'].includes(row.type) && !meta.undone,
+      can_undo: ['chore', 'chore_split', 'todo'].includes(row.type) && !meta.undone,
       is_undone: Boolean(meta.undone),
       cheer_count: Number(row.cheer_count || 0),
       cheered_by_me: Boolean(row.cheered_by_me),
@@ -823,7 +824,7 @@ function performChoreCompletion(actorUser, choreId, {
     const namesJoined = participants.map(p => p.name).join(' & ');
     const shareSummary = shares.map(s => formatGbp(s.coins)).join(' / ');
 
-    logActivity(
+    const primaryActId = logActivity(
       primaryUser.id,
       'chore',
       `${namesJoined} split "${chore.title}" (${chore.room_name}) ${pctLabel} — ${shareSummary}${health.rescue_bonus ? ' 🛡️ Rescue Bonus!' : ''}${spotlightBonus ? ' 🎯 Spotlight +25p!' : ''}`,
@@ -851,6 +852,7 @@ function performChoreCompletion(actorUser, choreId, {
         `${s.user.name} received ${pctLabel} split with ${namesJoined} for "${chore.title}" (${chore.room_name}) (+${formatGbp(s.coins)})`,
         s.coins,
         {
+          parent_activity_id: primaryActId || undefined,
           chore_id: choreId,
           xp: s.xp,
           split_with_user_id: primaryUser.id,
@@ -1694,7 +1696,7 @@ async function handleApiInTenant(req, res, urlObj, currentSlug) {
         return {
           ...row,
           note: typeof meta.note === 'string' ? meta.note : '',
-          can_undo: ['chore', 'todo'].includes(row.type) && !meta.undone,
+          can_undo: ['chore', 'chore_split', 'todo'].includes(row.type) && !meta.undone,
           is_undone: Boolean(meta.undone),
           cheer_count: Number(row.cheer_count || 0),
           cheered_by_me: Boolean(row.cheered_by_me),

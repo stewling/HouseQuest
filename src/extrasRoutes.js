@@ -765,16 +765,45 @@ async function handleExtrasApi({
   const undoMatch = pathname.match(/^\/api\/admin\/activity\/(\d+)\/undo$/);
   if (undoMatch && method === 'POST') {
     if (!isAdmin) return json(res, 403, { error: 'Admin only' });
-    const actId = Number(undoMatch[1]);
-    const act = db.prepare('SELECT * FROM activity_log WHERE id = ?').get(actId);
+    const reqActId = Number(undoMatch[1]);
+    let act = db.prepare('SELECT * FROM activity_log WHERE id = ?').get(reqActId);
     if (!act) return json(res, 404, { error: 'Log entry not found' });
-    if (!['chore', 'todo'].includes(act.type)) {
+    if (!['chore', 'chore_split', 'todo'].includes(act.type)) {
       return json(res, 400, { error: 'Only chore and quest completions can be undone' });
     }
-    let meta = {};
-    try { meta = JSON.parse(act.meta_json || '{}'); } catch {}
+    const parseMeta = (raw) => {
+      try { return JSON.parse(raw || '{}'); } catch { return {}; }
+    };
+    let meta = parseMeta(act.meta_json);
     if (meta.undone) return json(res, 400, { error: 'This completion was already undone' });
 
+    // If undoing a companion 'chore_split' row, resolve its parent 'chore' row so the whole split reverses atomically
+    if (act.type === 'chore_split') {
+      let parentRow = null;
+      if (meta.parent_activity_id) {
+        parentRow = db.prepare('SELECT * FROM activity_log WHERE id = ?').get(Number(meta.parent_activity_id));
+      }
+      if (!parentRow && meta.chore_id) {
+        // Legacy split entries logged before parent_activity_id existed: find the parent 'chore' right before this row
+        const candidates = db.prepare(`
+          SELECT * FROM activity_log
+          WHERE type = 'chore' AND id < ? AND id >= ?
+          ORDER BY id DESC
+          LIMIT 10
+        `).all(act.id, Math.max(1, act.id - 12));
+        parentRow = candidates.find(c => {
+          const cm = parseMeta(c.meta_json);
+          return Number(cm.chore_id) === Number(meta.chore_id) && Array.isArray(cm.split_shares) && cm.split_shares.length > 0;
+        }) || null;
+      }
+      if (parentRow) {
+        act = parentRow;
+        meta = parseMeta(parentRow.meta_json);
+        if (meta.undone) return json(res, 400, { error: 'This split completion was already undone' });
+      }
+    }
+
+    const actId = act.id;
     const reverseUser = (uid, coins, xp, decChoreCount) => {
       const u = db.prepare('SELECT * FROM users WHERE id = ?').get(uid);
       if (!u) return;
@@ -786,9 +815,20 @@ async function handleExtrasApi({
         .run(nextCoins, nextXp, nextLevel, nextChores, uid);
     };
 
+    const markRowUndone = (row) => {
+      const rm = parseMeta(row.meta_json);
+      if (rm.undone) return;
+      rm.undone = true;
+      rm.undone_by = authUser.name;
+      rm.undone_at = new Date().toISOString();
+      const nextSummary = String(row.summary || '').startsWith('[UNDONE] ') ? row.summary : `[UNDONE] ${row.summary}`;
+      db.prepare('UPDATE activity_log SET meta_json = ?, summary = ? WHERE id = ?')
+        .run(JSON.stringify(rm), nextSummary, row.id);
+    };
+
     db.exec('BEGIN');
     try {
-      if (act.type === 'chore') {
+      if (act.type === 'chore' || act.type === 'chore_split') {
         if (Array.isArray(meta.split_shares) && meta.split_shares.length > 0) {
           for (const sh of meta.split_shares) {
             reverseUser(Number(sh.user_id), sh.coins, sh.xp, true);
@@ -800,6 +840,21 @@ async function handleExtrasApi({
           db.prepare('UPDATE chores SET last_completed_at = ?, last_completed_by = ? WHERE id = ?')
             .run(meta.prev_last_completed_at || null, meta.prev_last_completed_by || null, Number(meta.chore_id));
         }
+
+        // Also mark all companion 'chore_split' entries belonging to this split chore as undone so they cannot be double-undone
+        if (act.type === 'chore' && Array.isArray(meta.split_shares) && meta.split_shares.length > 1) {
+          const siblingCandidates = db.prepare(`
+            SELECT * FROM activity_log
+            WHERE type = 'chore_split' AND id > ? AND id <= ?
+            ORDER BY id ASC
+          `).all(actId, actId + meta.split_shares.length + 5);
+          for (const sib of siblingCandidates) {
+            const sm = parseMeta(sib.meta_json);
+            const matchesParent = Number(sm.parent_activity_id) === actId
+              || (!sm.parent_activity_id && Number(sm.chore_id) === Number(meta.chore_id) && Number(sm.split_with_user_id) === Number(act.user_id));
+            if (matchesParent) markRowUndone(sib);
+          }
+        }
       } else if (act.type === 'todo') {
         reverseUser(act.user_id, act.delta_pence, meta.xp || 0, true);
         if (meta.todo_id) {
@@ -808,11 +863,7 @@ async function handleExtrasApi({
         }
       }
 
-      meta.undone = true;
-      meta.undone_by = authUser.name;
-      meta.undone_at = new Date().toISOString();
-      db.prepare('UPDATE activity_log SET meta_json = ?, summary = ? WHERE id = ?')
-        .run(JSON.stringify(meta), `[UNDONE] ${act.summary}`, actId);
+      markRowUndone(act);
       db.exec('COMMIT');
     } catch (err) {
       db.exec('ROLLBACK');
