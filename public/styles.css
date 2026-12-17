@@ -6196,6 +6196,26 @@ body {
   color: var(--text-gold);
   line-height: 1;
 }
+.trail-records-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.trail-record-chip {
+  font-size: 0.72rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-inset);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+}
+.trail-record-chip strong {
+  color: var(--text);
+}
 
 @media (max-width: 520px) {
   .mascot-card-top {

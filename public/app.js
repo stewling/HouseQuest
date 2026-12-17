@@ -1776,8 +1776,9 @@ function renderQuestsView() {
   const trail = d.quest_trail;
   if (mascot && trail) {
     const rollReady = !sharedMode && trail.can_roll_now;
+    const lapNum = Number(trail.current_lap || 1);
     perkChips.push(
-      `<button class="btn ${rollReady ? 'btn-gold' : ''} btn-xs" onclick="switchTab('rewards')" title="${esc(mascot.name)} (${esc(mascot.stage_name)}) • ${esc(trail.theme_name)} Space ${trail.current_space}/${trail.total_spaces}">${esc(mascot.stage_icon)} ${rollReady ? `🎲 Roll (${trail.rolls_banked})` : `${trail.current_space}/${trail.total_spaces}`}</button>`
+      `<button class="btn ${rollReady ? 'btn-gold' : ''} btn-xs" onclick="switchTab('rewards')" title="${esc(mascot.name)} (${esc(mascot.stage_name)}) • ${esc(trail.theme_name)} • Step ${trail.current_space} (Lap ${lapNum})">${esc(mascot.stage_icon)} ${rollReady ? `🎲 Roll (${trail.rolls_banked})` : `Step ${trail.current_space}`}</button>`
     );
   }
   if (Number(d.pending_approvals_count || 0) > 0) {

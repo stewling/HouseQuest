@@ -258,16 +258,25 @@ function renderMascotAndTrailSection() {
   const habCls = `mascot-hab-${m.species || 'pikachu'}`;
 
   const packsOn = typeof isPackArenaEnabled === 'function' ? isPackArenaEnabled() : true;
+  const currentLap = Number(trail.current_lap || 1);
+  const dieMax = Number(trail.die_max || 3);
+  const starsPerRoll = Number(trail.stars_per_roll || 3);
   const tilesHtml = (trail.tiles || []).map(t => {
     const isHere = t.space === trail.current_space;
     const isPassed = t.space < trail.current_space;
     const cls = `trail-tile ${isHere ? 'is-here is-mascot-tile' : ''} ${isPassed ? 'is-passed' : ''} trail-type-${t.type}`;
     const displayIcon = (!packsOn && t.type === 'pack') ? '🪙' : t.icon;
-    const displayTag = t.type === 'coins' ? gbp(t.amount_pence) : t.type === 'pack' ? (packsOn ? '80p Pack' : '£0.80') : t.type === 'boost' ? '+2' : 'FINISH';
+    const displayTag = t.type === 'coins'
+      ? gbp(t.amount_pence)
+      : t.type === 'pack'
+        ? (packsOn ? '80p Pack' : '£0.80')
+        : t.type === 'boost'
+          ? `+${t.spaces || 1}`
+          : `LAP ${currentLap}`;
     const displayLabel = (!packsOn && t.type === 'pack') ? 'Bonus Coin Chest (+£0.80 each)' : t.label;
     return `
       <div class="${cls}"
-        ${isHere ? `onclick="animateMascotSpot('mascot-sprite-trail','mascot-fx-trail','hop')" title="${esc(m.name)} is on Space ${t.space}: ${esc(displayLabel)} — Click to hop!"` : `title="Space ${t.space}: ${esc(displayLabel)}"`}>
+        ${isHere ? `onclick="animateMascotSpot('mascot-sprite-trail','mascot-fx-trail','hop')" title="${esc(m.name)} is on Step ${t.space}: ${esc(displayLabel)} — Click to hop!"` : `title="Step ${t.space}: ${esc(displayLabel)}"`}>
         <span class="trail-num">${t.space}</span>
         ${isHere ? `
           <div class="trail-mascot-wrap" id="mascot-sprite-trail">${renderMascotSpriteMarkup(m, { size: 'sm' })}</div>
@@ -354,16 +363,21 @@ function renderMascotAndTrailSection() {
       <div class="card">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
           <div>
-            <h2 style="font-size:1.15rem;font-weight:800;margin:0;">${esc(trail.theme_icon)} ${esc(trail.theme_name)}</h2>
-            <div class="muted-xs" style="margin-top:2px;">
-              Monthly Co-Op Board • Space <strong>${trail.current_space}/${trail.total_spaces}</strong> • ⭐ ${trail.stars_total} stars
+            <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+              <h2 style="font-size:1.15rem;font-weight:800;margin:0;">${esc(trail.theme_icon)} ${esc(trail.theme_name)}</h2>
+              <span class="badge-pill" style="background:rgba(56,189,248,0.14);color:var(--accent);border:1px solid rgba(56,189,248,0.35);">Lap ${currentLap}</span>
+              ${trail.is_new_record ? `<span class="badge-pill" style="background:rgba(245,158,11,0.18);color:var(--text-gold);border:1px solid rgba(245,158,11,0.45);">🔥 NEW RECORD!</span>` : ''}
+            </div>
+            <div class="muted-xs" style="margin-top:3px;">
+              Endless Monthly Trail • <strong>${trail.current_space}</strong> step${trail.current_space === 1 ? '' : 's'} this month • ⭐ ${trail.stars_total} stars
+              ${trail.best_record && trail.best_record.steps > 0 ? ` • 🏆 Best: <strong>${trail.best_record.steps}</strong>${trail.best_record.month_key !== trail.month_key ? ` (${esc(trail.best_record.month_key)})` : ' (this month)'}` : ''}
             </div>
           </div>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <span class="q-stat-pill">🎲 <strong>${trail.rolls_banked}</strong> roll${trail.rolls_banked === 1 ? '' : 's'} ready</span>
             ${!isShared ? `
               <button class="btn btn-gold btn-sm" onclick="rollQuestTrailDie()" ${trail.can_roll_now ? '' : 'disabled'}>
-                ${trail.completed_at ? '🏆 Trail Complete!' : '🎲 Roll Die (1–6)'}
+                🎲 Roll (1–${dieMax})
               </button>
             ` : ''}
           </div>
@@ -374,16 +388,27 @@ function renderMascotAndTrailSection() {
         </div>
 
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-top:10px;font-size:0.78rem;" class="muted-xs">
-          <span>Every 2 chores/quests = 1 Dice Roll (${trail.stars_to_next_roll} more star${trail.stars_to_next_roll === 1 ? '' : 's'} for next roll)</span>
+          <span>Every ${starsPerRoll} chores/quests = 1 roll (${trail.stars_to_next_roll} more star${trail.stars_to_next_roll === 1 ? '' : 's'} for next roll) • Endless laps all month!</span>
           <span>Today: ${trail.rolls_today}/${trail.max_rolls_per_day} rolls used</span>
         </div>
+
+        ${(trail.past_months || []).length ? `
+          <div class="trail-records-strip">
+            <span class="muted-xs" style="font-weight:700;">🏆 Past Monthly Scores:</span>
+            ${trail.past_months.slice(0, 4).map(pm => `
+              <span class="trail-record-chip" title="${esc(pm.theme_name)} (${pm.laps} lap${pm.laps === 1 ? '' : 's'})">
+                ${esc(pm.month_key)}: <strong>${pm.steps} steps</strong>
+              </span>
+            `).join('')}
+          </div>
+        ` : ''}
 
         ${(trail.history || []).length ? `
           <div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--border);font-size:0.78rem;">
             <div class="muted-xs" style="font-weight:700;margin-bottom:4px;">Recent Trail Moves</div>
             ${trail.history.slice(0, 3).map(h => `
               <div style="display:flex;justify-content:space-between;gap:8px;padding:2px 0;">
-                <span>${esc(h.avatar || '⚡')} <strong>${esc(h.by)}</strong> rolled 🎲 <strong>${h.die}</strong> → Space ${h.space} ${esc(h.tile_icon || '')}</span>
+                <span>${esc(h.avatar || '⚡')} <strong>${esc(h.by)}</strong> rolled 🎲 <strong>${h.die}</strong> → Step ${h.space} ${esc(h.tile_icon || '')}</span>
                 <span class="muted-xs">${esc(h.reward_summary || '')}</span>
               </div>
             `).join('')}
@@ -408,9 +433,10 @@ async function rollQuestTrailDie() {
   try {
     const res = await api('/api/trail/roll', { method: 'POST', body: '{}' });
     const rewardText = (res.rewards_summary || []).length ? ` — ${res.rewards_summary.join(' ')}` : '';
-    toast(`🎲 Rolled a ${res.die}! Advanced to Space ${res.space}/24${rewardText}`, 'gold');
+    const lapTag = res.lap ? ` (Lap ${res.lap})` : '';
+    toast(`🎲 Rolled +${res.die}! Now at Step ${res.space}${lapTag}${rewardText}`, 'gold');
     await refreshAll();
-    setTimeout(() => animateMascotSpot('mascot-sprite-trail', 'mascot-fx-trail', 'hop', `Space ${res.space}! 🎲`), 120);
+    setTimeout(() => animateMascotSpot('mascot-sprite-trail', 'mascot-fx-trail', 'hop', `Step ${res.space}! 🎲`), 120);
   } catch (err) {
     toast(err.message, 'error');
   }

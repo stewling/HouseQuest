@@ -153,21 +153,69 @@ function getMascotState(db, houseAvgHealth = 80) {
   };
 }
 
-function buildTrailTiles(totalSpaces = 24) {
+const TRAIL_LAP_SPACES = 24;
+const TRAIL_STARS_PER_ROLL = 3;
+const TRAIL_MAX_ROLLS_PER_DAY = 2;
+const TRAIL_DIE_MAX = 3;
+
+function buildTrailTiles(totalSpaces = TRAIL_LAP_SPACES, lapNumber = 1) {
+  const offset = Math.max(0, lapNumber - 1) * totalSpaces;
   const tiles = [];
   for (let i = 1; i <= totalSpaces; i++) {
+    const stepNum = offset + i;
     if (i === totalSpaces) {
-      tiles.push({ space: i, type: 'finish', icon: '🏆', label: 'League Finish! +£1.00 & +1 Starter Pack each' });
-    } else if (i === 6 || i === 14 || i === 20) {
-      tiles.push({ space: i, type: 'pack', icon: '🎴', label: 'Bonus 80p Starter Pack for everyone' });
-    } else if (i === 4 || i === 10 || i === 17 || i === 22) {
-      tiles.push({ space: i, type: 'coins', amount_pence: 25, icon: '🪙', label: 'Treasure Chest (+£0.25 each)' });
+      tiles.push({
+        slot: i,
+        space: stepNum,
+        type: 'finish',
+        icon: '🏆',
+        amount_pence: 100,
+        label: `Lap ${lapNumber} Finish! +£1.00 each & keep rolling into Lap ${lapNumber + 1}!`,
+      });
+    } else if (i === 6 || i === 18) {
+      tiles.push({
+        slot: i,
+        space: stepNum,
+        type: 'pack',
+        icon: '🎴',
+        amount_pence: 80,
+        label: 'Bonus 80p Starter Pack for everyone',
+      });
+    } else if (i === 4 || i === 10 || i === 15 || i === 22) {
+      tiles.push({
+        slot: i,
+        space: stepNum,
+        type: 'coins',
+        amount_pence: 20,
+        icon: '🪙',
+        label: 'Treasure Chest (+£0.20 each)',
+      });
     } else if (i === 8 || i === 16) {
-      tiles.push({ space: i, type: 'boost', spaces: 2, icon: '⚡', label: 'Tailwind! Jump +2 spaces' });
+      tiles.push({
+        slot: i,
+        space: stepNum,
+        type: 'boost',
+        spaces: 1,
+        icon: '⚡',
+        label: 'Tailwind! Bonus +1 step',
+      });
     } else if (i === 12) {
-      tiles.push({ space: i, type: 'coins', amount_pence: 40, icon: '💎', label: 'Gym Badge Cache (+£0.40 each)' });
+      tiles.push({
+        slot: i,
+        space: stepNum,
+        type: 'coins',
+        amount_pence: 35,
+        icon: '💎',
+        label: 'Gym Badge Cache (+£0.35 each)',
+      });
     } else {
-      tiles.push({ space: i, type: 'path', icon: '🐾', label: 'Route Step' });
+      tiles.push({
+        slot: i,
+        space: stepNum,
+        type: 'path',
+        icon: '🐾',
+        label: 'Route Step',
+      });
     }
   }
   return tiles;
@@ -179,26 +227,57 @@ function ensureMonthlyQuestTrail(db) {
   if (!row) {
     const [yr, mo] = monthKey.split('-').map(Number);
     const region = TRAIL_REGIONS[((yr * 12) + mo) % TRAIL_REGIONS.length];
-    const tiles = buildTrailTiles(24);
+    const tiles = buildTrailTiles(TRAIL_LAP_SPACES, 1);
     db.prepare(`
       INSERT INTO quest_trail_months (month_key, theme_id, theme_name, total_spaces, current_space, stars_total, rolls_used, tiles_json, history_json)
-      VALUES (?, ?, ?, 24, 0, 0, 0, ?, '[]')
-    `).run(monthKey, region.id, region.name, JSON.stringify(tiles));
+      VALUES (?, ?, ?, ?, 0, 0, 0, ?, '[]')
+    `).run(monthKey, region.id, region.name, TRAIL_LAP_SPACES, JSON.stringify(tiles));
     row = db.prepare('SELECT * FROM quest_trail_months WHERE month_key = ?').get(monthKey);
+  }
+
+  // Smooth migration for mid-month upgrade from older 2-stars/roll rule so users never incur negative roll debt
+  let starsTotal = Number(row.stars_total || 0);
+  const rollsUsed = Number(row.rolls_used || 0);
+  if (rollsUsed * TRAIL_STARS_PER_ROLL > starsTotal) {
+    starsTotal = rollsUsed * TRAIL_STARS_PER_ROLL;
+    db.prepare('UPDATE quest_trail_months SET stars_total = ? WHERE month_key = ?').run(starsTotal, monthKey);
   }
 
   const today = todayIsoDate();
   const rollsToday = row.rolls_today_date === today ? Number(row.rolls_today_count || 0) : 0;
-  const maxRollsPerDay = 3;
-  const totalEarnedRolls = Math.floor(Number(row.stars_total || 0) / 2);
-  const rollsBanked = Math.max(0, totalEarnedRolls - Number(row.rolls_used || 0));
-  const canRollNow = !row.completed_at && rollsBanked > 0 && rollsToday < maxRollsPerDay;
+  const totalEarnedRolls = Math.floor(starsTotal / TRAIL_STARS_PER_ROLL);
+  const rollsBanked = Math.max(0, totalEarnedRolls - rollsUsed);
+  const canRollNow = rollsBanked > 0 && rollsToday < TRAIL_MAX_ROLLS_PER_DAY;
   const regionMeta = TRAIL_REGIONS.find(r => r.id === row.theme_id) || TRAIL_REGIONS[0];
 
-  let tiles = [];
+  const currentSpace = Math.max(0, Number(row.current_space || 0));
+  const lapSize = TRAIL_LAP_SPACES;
+  const currentLap = currentSpace === 0 ? 1 : Math.floor((currentSpace - 1) / lapSize) + 1;
+  const lapsCompleted = Math.floor(currentSpace / lapSize);
+  const tiles = buildTrailTiles(lapSize, currentLap);
+
   let history = [];
-  try { tiles = JSON.parse(row.tiles_json || '[]'); } catch {}
   try { history = JSON.parse(row.history_json || '[]'); } catch {}
+
+  // Monthly high-score / hall of fame across all recorded months
+  const allMonths = db.prepare(`
+    SELECT month_key, theme_name, current_space
+    FROM quest_trail_months
+    ORDER BY month_key DESC
+  `).all();
+  const pastMonths = allMonths
+    .filter(m => m.month_key !== monthKey && Number(m.current_space || 0) > 0)
+    .map(m => ({
+      month_key: m.month_key,
+      theme_name: m.theme_name,
+      steps: Number(m.current_space || 0),
+      laps: Math.floor(Number(m.current_space || 0) / lapSize),
+    }));
+  const prevBest = pastMonths.reduce((best, m) => (!best || m.steps > best.steps ? m : best), null);
+  const bestRecord = (!prevBest || currentSpace >= prevBest.steps)
+    ? { month_key: monthKey, theme_name: row.theme_name, steps: currentSpace, laps: lapsCompleted }
+    : prevBest;
+  const isNewRecord = currentSpace > 0 && Boolean(prevBest) && currentSpace > prevBest.steps;
 
   return {
     month_key: row.month_key,
@@ -206,16 +285,26 @@ function ensureMonthlyQuestTrail(db) {
     theme_name: row.theme_name,
     theme_icon: regionMeta.icon,
     theme_accent: regionMeta.accent,
-    total_spaces: row.total_spaces,
-    current_space: row.current_space,
-    stars_total: row.stars_total,
-    stars_to_next_roll: 2 - (Number(row.stars_total || 0) % 2),
-    rolls_used: row.rolls_used,
+    endless: true,
+    lap_size: lapSize,
+    current_lap: currentLap,
+    laps_completed: lapsCompleted,
+    total_spaces: currentLap * lapSize,
+    current_space: currentSpace,
+    stars_total: starsTotal,
+    stars_per_roll: TRAIL_STARS_PER_ROLL,
+    stars_to_next_roll: TRAIL_STARS_PER_ROLL - (starsTotal % TRAIL_STARS_PER_ROLL),
+    die_max: TRAIL_DIE_MAX,
+    rolls_used: rollsUsed,
     rolls_banked: rollsBanked,
     rolls_today: rollsToday,
-    max_rolls_per_day: maxRollsPerDay,
+    max_rolls_per_day: TRAIL_MAX_ROLLS_PER_DAY,
     can_roll_now: canRollNow,
-    completed_at: row.completed_at,
+    completed_at: null,
+    best_record: bestRecord,
+    prev_best_steps: prevBest ? prevBest.steps : 0,
+    is_new_record: isNewRecord,
+    past_months: pastMonths.slice(0, 6),
     tiles,
     history: history.slice(0, 12),
   };
@@ -347,27 +436,47 @@ async function handleFeaturesApi(req, res, urlObj, ctx) {
   if (method === 'POST' && pathname === '/api/trail/roll') {
     if (isShared) return json(res, 403, { error: 'Sign in with a personal account to roll the Quest Trail die!' });
     const trail = ensureMonthlyQuestTrail(db);
-    if (trail.completed_at) return json(res, 400, { error: 'This month’s Quest Trail is already complete! A new region opens next month.' });
-    if (trail.rolls_banked <= 0) return json(res, 400, { error: `No dice rolls banked yet! Complete ${trail.stars_to_next_roll} more chore(s)/quest(s) to earn a roll.` });
+    if (trail.rolls_banked <= 0) return json(res, 400, { error: `No step rolls banked yet! Complete ${trail.stars_to_next_roll} more chore(s)/quest(s) to earn a roll.` });
     if (trail.rolls_today >= trail.max_rolls_per_day) return json(res, 400, { error: `Daily trail limit reached (${trail.max_rolls_per_day} rolls/day). Come back tomorrow!` });
 
-    const die = crypto.randomInt(1, 7);
-    let nextSpace = Math.min(trail.total_spaces, trail.current_space + die);
-    let landedTile = trail.tiles.find(t => t.space === nextSpace) || { space: nextSpace, type: 'path', icon: '🐾', label: 'Route Step' };
+    const die = crypto.randomInt(1, TRAIL_DIE_MAX + 1);
+    const prevSpace = trail.current_space;
+    let nextSpace = prevSpace + die;
+    const lapSize = TRAIL_LAP_SPACES;
+
+    const getTileAtStep = (stepNum) => {
+      const lap = Math.floor((stepNum - 1) / lapSize) + 1;
+      const lapTiles = buildTrailTiles(lapSize, lap);
+      return lapTiles.find(t => t.space === stepNum) || { slot: ((stepNum - 1) % lapSize) + 1, space: stepNum, type: 'path', icon: '🐾', label: 'Route Step' };
+    };
+
+    let landedTile = getTileAtStep(nextSpace);
     const rewardsLog = [];
 
     // Apply tailwind boost once
     if (landedTile.type === 'boost') {
-      rewardsLog.push(`⚡ Tailwind Boost +${landedTile.spaces} spaces!`);
-      nextSpace = Math.min(trail.total_spaces, nextSpace + (landedTile.spaces || 2));
-      landedTile = trail.tiles.find(t => t.space === nextSpace) || landedTile;
+      const boostBy = landedTile.spaces || 1;
+      rewardsLog.push(`⚡ Tailwind Boost +${boostBy} step!`);
+      nextSpace += boostBy;
+      landedTile = getTileAtStep(nextSpace);
     }
 
     const members = db.prepare(`SELECT * FROM users WHERE role != 'household'`).all();
-    let completedNow = false;
+    const prevLaps = Math.floor(prevSpace / lapSize);
+    const nextLaps = Math.floor(nextSpace / lapSize);
 
+    // Award Lap Finish bonus whenever crossing or landing on a multiple of 24
+    if (nextLaps > prevLaps) {
+      const lapBonusPence = 100;
+      for (const u of members) {
+        db.prepare('UPDATE users SET coins_pence = coins_pence + ? WHERE id = ?').run(lapBonusPence, u.id);
+      }
+      rewardsLog.push(`🏆 Lap ${nextLaps} Complete! Every member earned +${formatGbp(lapBonusPence)}!`);
+    }
+
+    // Award landed tile bonus (skip 'finish' since the Lap Finish check above already granted it)
     if (landedTile.type === 'coins') {
-      const amt = Number(landedTile.amount_pence) || 25;
+      const amt = Number(landedTile.amount_pence) || 20;
       for (const u of members) {
         db.prepare('UPDATE users SET coins_pence = coins_pence + ? WHERE id = ?').run(amt, u.id);
       }
@@ -382,19 +491,9 @@ async function handleFeaturesApi(req, res, urlObj, ctx) {
           ? `🎴 Every household member earned a £0.80 Starter Pack Voucher!`
           : `🪙 Every household member earned a £0.80 Bonus Coin Chest!`
       );
-    } else if (landedTile.type === 'finish' || nextSpace >= trail.total_spaces) {
-      const packsOn = getSetting(db, 'pack_arena_enabled', '1') !== '0';
-      completedNow = true;
-      for (const u of members) {
-        db.prepare('UPDATE users SET coins_pence = coins_pence + 180 WHERE id = ?').run(u.id);
-      }
-      rewardsLog.push(
-        packsOn
-          ? `🏆 ${trail.theme_name} Complete! Every member earned +£1.00 & a £0.80 Starter Pack Voucher!`
-          : `🏆 ${trail.theme_name} Complete! Every member earned a +£1.80 Bonus Reward!`
-      );
     }
 
+    const newLap = Math.floor((nextSpace - 1) / lapSize) + 1;
     const today = todayIsoDate();
     const nextRollsToday = trail.rolls_today + 1;
     const historyEntry = {
@@ -403,9 +502,10 @@ async function handleFeaturesApi(req, res, urlObj, ctx) {
       avatar: authUser.avatar,
       die,
       space: nextSpace,
+      lap: newLap,
       tile_icon: landedTile.icon,
       tile_label: landedTile.label,
-      reward_summary: rewardsLog.join(' ') || `Advanced to space ${nextSpace}/${trail.total_spaces}`,
+      reward_summary: rewardsLog.join(' ') || `Advanced to Step ${nextSpace} (Lap ${newLap})`,
     };
     const nextHistory = [historyEntry, ...(trail.history || [])].slice(0, 25);
 
@@ -416,22 +516,23 @@ async function handleFeaturesApi(req, res, urlObj, ctx) {
           rolls_today_date = ?,
           rolls_today_count = ?,
           history_json = ?,
-          completed_at = CASE WHEN ? = 1 THEN datetime('now') ELSE completed_at END
+          completed_at = NULL
       WHERE month_key = ?
-    `).run(nextSpace, today, nextRollsToday, JSON.stringify(nextHistory), completedNow ? 1 : 0, trail.month_key);
+    `).run(nextSpace, today, nextRollsToday, JSON.stringify(nextHistory), trail.month_key);
 
     logActivity(
       authUser.id,
       'trail',
-      `${authUser.name} rolled a ${die} on ${trail.theme_name} (Space ${nextSpace}/${trail.total_spaces})${rewardsLog.length ? ` — ${rewardsLog.join(' ')}` : ''}`,
+      `${authUser.name} rolled a ${die} on ${trail.theme_name} (Step ${nextSpace} • Lap ${newLap})${rewardsLog.length ? ` — ${rewardsLog.join(' ')}` : ''}`,
       0,
-      { die, space: nextSpace, theme: trail.theme_name }
+      { die, space: nextSpace, lap: newLap, theme: trail.theme_name }
     );
 
     return json(res, 200, {
       ok: true,
       die,
       space: nextSpace,
+      lap: newLap,
       landed_tile: landedTile,
       rewards_summary: rewardsLog,
       trail: ensureMonthlyQuestTrail(db),

@@ -2,6 +2,12 @@
 
 All notable changes to **HouseQuest** are documented in this file.
 
+## [1.12.1] - 2026-12-17 — Endless Paced Monthly Quest Trail & High-Score Records
+### Changed
+- **🗺️ Endless Monthly Quest Trail with Rolling Laps**: The Quest Trail no longer locks after Space 24 — completing Lap 1 awards the **Lap Finish** bonus (`+£1.00` each) and seamlessly rolls into **Lap 2 (Steps 25–48)**, **Lap 3 (Steps 49–72)**, and beyond all month long!
+- **🎲 Balanced Month-Long Pacing**: Adjusted trail rolls to a **1–3 Step Die** (3 chores/quests per roll, max 2 rolls/day, `+1` Tailwind boosts) so each 24-step lap unfolds steadily across the week instead of finishing in 1–2 days.
+- **🏆 Monthly High-Score Tracking**: Tracks your household's all-time best monthly step score, displays a **`🔥 NEW RECORD!`** badge when you beat prior months, and shows past monthly step scores right on the Quest Trail card.
+
 ## [1.12.0] - 2026-12-17 — Animated Pokémon Household Partner & Quest Trail Companion
 ### Added
 - **🕹️ Animated Retro Pixel Habitat Partner**: Replaced the static emoji icon on the Household Partner card with live animated Gen 5 Pokémon sprites across all 5 evolution lines (Pikachu, Charmander, Bulbasaur, Squirtle & Eevee, plus a custom animated Pokémon Egg for Stage 0) inside a themed elemental pixel habitat.
