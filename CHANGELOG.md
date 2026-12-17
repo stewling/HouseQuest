@@ -2,6 +2,10 @@
 
 All notable changes to **HouseQuest** are documented in this file.
 
+## [1.11.2] - 2026-12-17 — Admin-Only Version Pill & Tighter Desktop Sidebar
+### Changed
+- **Moved Version & What’s New Pill into Admin Studio**: Removed the bottom-left version button from the sidebar (eliminating unnecessary desktop vertical scrolling) and placed an Admin-only version & update status pill right in the **⚙️ Admin Studio** header.
+
 ## [1.11.1] - 2026-12-17 — Cleaner Mobile Topbar
 ### Changed
 - **Removed Redundant Mobile Hamburger Button**: Removed the top-left hamburger menu button on mobile (since **☰ More** in the bottom quick-bar opens the slide-out drawer), giving the mobile header extra breathing room, and moved the gold daily-reward indicator dot onto **☰ More**.

@@ -4758,6 +4758,7 @@ function renderAdminView() {
         <h1 class="section-title">⚙️ Admin Studio</h1>
         <p class="section-sub">${packsOn ? 'Configure pull rates, packs, monthly co-op goal pool, achievements, level milestones, Home Assistant, webhook alerts, backups, TidyQuest imports &amp; accounts.' : 'Configure household mode, goals, badges, level milestones, Home Assistant, alerts, resets, backups, TidyQuest imports &amp; accounts.'}</p>
       </div>
+      ${typeof renderAdminVersionPill === 'function' ? renderAdminVersionPill() : ''}
     </div>
 
     <div class="admin-tabs">

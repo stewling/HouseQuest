@@ -8602,4 +8602,30 @@ body.wall-mode .main-content {
 .wall-postit.note-sky { background: #bae6fd; }
 .wall-postit.note-pink { background: #fbcfe8; }
 .wall-postit.note-peach { background: #fed7aa; }
+.admin-version-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-card);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.82rem;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 0.14s ease, transform 0.12s ease;
+}
+
+.admin-version-pill:hover {
+  border-color: var(--gold);
+  transform: translateY(-1px);
+}
+
+.admin-version-pill.has-update {
+  border-color: rgba(245, 158, 11, 0.7);
+  background: var(--chip-gold-bg);
+}
+
 .wall-postit.note-lavender { background: #e9d5ff; }

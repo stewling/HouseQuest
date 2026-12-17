@@ -1680,35 +1680,47 @@ async function deleteServerHousehold(slug, name) {
 // ============================================================================
 let _versionAutoChecked = false;
 
-function updateNavVersionPill(explicitInfo = null) {
-  const info = explicitInfo || state.data?.app_version;
-  if (!info) return;
-  const lbl = document.getElementById('nav-version-label');
-  const badge = document.getElementById('nav-version-badge');
-  const btn = document.getElementById('nav-version-btn');
-  if (!lbl || !badge || !btn) return;
-
-  lbl.textContent = `⚡ v${info.version}`;
-  const upd = info.update_check;
+function renderAdminVersionPill() {
+  const info = state.data?.app_version;
+  const ver = info?.version || '1.11.2';
+  const upd = info?.update_check;
   const lastSeen = localStorage.getItem('hq_last_seen_version') || '';
   const hasUpdate = upd && upd.status === 'update_available';
-  const isNewLocal = Boolean(lastSeen && lastSeen !== info.version);
+  const isNewLocal = Boolean(lastSeen && info?.version && lastSeen !== info.version);
 
+  let badgeText = 'What’s New';
+  let badgeCls = 'nav-version-badge is-subtle';
   if (hasUpdate) {
-    badge.textContent = '⬆️ Update';
-    badge.className = 'nav-version-badge is-update';
-    btn.classList.add('has-update');
+    badgeText = '⬆️ Update Available';
+    badgeCls = 'nav-version-badge is-update';
   } else if (isNewLocal) {
-    badge.textContent = 'NEW';
-    badge.className = 'nav-version-badge is-new';
-    btn.classList.remove('has-update');
-  } else {
-    badge.textContent = 'What’s New';
-    badge.className = 'nav-version-badge is-subtle';
-    btn.classList.remove('has-update');
+    badgeText = 'NEW';
+    badgeCls = 'nav-version-badge is-new';
+  } else if (upd && upd.status === 'up_to_date') {
+    badgeText = '✓ Latest';
+    badgeCls = 'nav-version-badge is-new';
   }
 
-  // Warm the GitHub update check once per page load if bootstrap didn't have it yet
+  return `
+    <button type="button" id="admin-version-pill" class="admin-version-pill ${hasUpdate ? 'has-update' : ''}"
+            onclick="openVersionChangelogModal()" title="View installed version, update status &amp; full changelog">
+      <span class="mono" style="font-weight:800;">⚡ v${esc(ver)}</span>
+      <span class="${badgeCls}">${badgeText}</span>
+    </button>
+  `;
+}
+
+function updateNavVersionPill(explicitInfo = null) {
+  const info = explicitInfo || state.data?.app_version;
+  if (!info || !isAdmin()) return;
+
+  const existingPill = document.getElementById('admin-version-pill');
+  if (existingPill) {
+    existingPill.outerHTML = renderAdminVersionPill();
+  }
+
+  // Warm the GitHub update check once per page load for Admins
+  const upd = info.update_check;
   if (!upd && !_versionAutoChecked) {
     _versionAutoChecked = true;
     api('/api/version')
