@@ -12,7 +12,7 @@ Complete decaying room chores, recurring quests, and breakable Monthly Co-Op Hou
 
 ### 🔐 TidyQuest-Style Separate Accounts, Profile Popup & Role Permissions
 - Individual household accounts with clickable avatar login picker, `scrypt` password hashing, signed `HttpOnly` session cookies, brute-force rate limiting, **Change Password**, and **Sign Out Other Devices**.
-- **Personal Profile & Defaults Popup**: Click your account pill top-right anytime to change your **Display Name**, pick your **Account Emoji** (categorized emoji picker), choose your **Default App Theme** (8 General & Pokémon themes), and pick your **Default Pack Theme** (saved automatically across devices).
+- **Personal Profile & Defaults Popup**: Click your account pill top-right anytime to change your **Display Name**, pick your **Account Emoji** (categorized emoji picker), choose your **Default App Theme** (8 General & Pokémon themes), layer an optional **❄️ Seasonal Overlay** (*Christmas Snow & fairy lights, Halloween, Spring Blossoms, Summer Breeze, Autumn Leaves, New Year Sparkles, Auto by date, or Off* — also settable household-wide by Admins including the Login Screen!), and pick your **Default Pack Theme** (saved automatically across devices).
 - **Strict Role-Based Permissions (**Admin / Parent**, **Member**, **Child**, **🏠 Shared Household Kiosk**)**: Adding/editing/deleting Rooms, Chores, and To-Dos/Quests is Admin-only, while all household members can complete tasks, split chores, rip packs, trade cards, and redeem rewards.
 - **🏘️ Multi-Household Hosting (1 Server, Unlimited Isolated Families)**: The primary household's **Server Admin** can create, rename, or remove separate households right inside **Admin Studio → 🏘️ Households**. Each household runs on its own isolated SQLite database (`data/households/<slug>.db`) with separate accounts, rooms, chores, card vaults, Mascot, Quest Trail, webhooks, and Home Assistant API keys — automatically pre-loaded with your synced Pokémon card catalog! Family members simply pick their household on the **Login Screen** or bookmark their direct link (`/?h=<slug>`).
 - **🧹 Independent Mode Toggles (Pack Arena, Casino, Both, or Chores-Only)**: Any Household Admin can independently toggle **🎴 Pack Arena & Pokémon Card System** and **🎰 Casino** in **Admin Studio → Accounts & Settings** (or choose them when creating a new household). Run **Both** together, **Pack Arena Only**, **Casino Only**, or **Chores-Only Mode** while keeping chores, streaks, Daily Wheel, Mascot, Quest Trail, Calendar, Shopping, Meal Planner, and the Real-Life Reward Shop!
@@ -30,6 +30,7 @@ Complete decaying room chores, recurring quests, and breakable Monthly Co-Op Hou
 - **Fridge Notes & Today's Meal Plan**: Displays pinned Fridge Post-Its, latest household activity, Today's Lunch & Dinner, and Tomorrow's Dinner preview at the bottom.
 
 ![Overview Dashboard — Kitchen Wall Hub](docs/screenshots/43-overview-dashboard.png)
+![Christmas Snow Seasonal Overlay on Vault Dark](docs/screenshots/44-seasonal-christmas.png)
 
 ---
 

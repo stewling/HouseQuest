@@ -755,6 +755,7 @@ function initSchema() {
   safeAddColumn(`ALTER TABLE reward_redemptions ADD COLUMN protects_streak INTEGER NOT NULL DEFAULT 0`);
   safeAddColumn(`ALTER TABLE users ADD COLUMN kid_mode INTEGER NOT NULL DEFAULT 0`);
   safeAddColumn(`ALTER TABLE users ADD COLUMN push_prefs_json TEXT NOT NULL DEFAULT '{}'`);
+  safeAddColumn(`ALTER TABLE users ADD COLUMN seasonal_effect TEXT NOT NULL DEFAULT 'inherit'`);
   safeAddColumn(`ALTER TABLE rooms ADD COLUMN zone TEXT NOT NULL DEFAULT ''`);
   safeAddColumn(`ALTER TABLE chores ADD COLUMN schedule_type TEXT NOT NULL DEFAULT 'interval'`);
   safeAddColumn(`ALTER TABLE chores ADD COLUMN schedule_days TEXT NOT NULL DEFAULT ''`);
@@ -1194,6 +1195,7 @@ function seedDefaults() {
   db.prepare(`INSERT OR IGNORE INTO settings (key, value) VALUES ('casino_edge_mode', 'casino')`).run();
   db.prepare(`INSERT OR IGNORE INTO settings (key, value) VALUES ('casino_max_bet_pence', '500')`).run();
   db.prepare(`INSERT OR IGNORE INTO settings (key, value) VALUES ('casino_daily_limit_pence', '2500')`).run();
+  db.prepare(`INSERT OR IGNORE INTO settings (key, value) VALUES ('household_seasonal_effect', 'none')`).run();
   db.prepare(`INSERT OR IGNORE INTO settings (key, value) VALUES ('strict_mode_children', '0')`).run();
   db.prepare(`INSERT OR IGNORE INTO settings (key, value) VALUES ('mascot_species', 'pikachu')`).run();
   db.prepare(`INSERT OR IGNORE INTO settings (key, value) VALUES ('mascot_name', 'Sparky')`).run();

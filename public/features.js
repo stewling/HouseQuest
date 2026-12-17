@@ -1848,3 +1848,424 @@ async function openVersionChangelogModal(forceCheck = false) {
     closeModal();
   }
 }
+
+
+// ============================================================================
+// 9. SEASONAL THEME OVERLAYS (LAYERS ON TOP OF ANY LIGHT/DARK OR POKÉMON THEME)
+// ============================================================================
+const SEASONAL_THEMES = [
+  { id: 'none',      icon: '🚫', name: 'Off',               desc: 'No seasonal overlay' },
+  { id: 'auto',      icon: '📅', name: 'Auto (By Season)',  desc: 'Automatically matches the time of year' },
+  { id: 'christmas', icon: '❄️', name: 'Christmas Snow',    desc: 'Falling snowflakes & twinkling fairy lights' },
+  { id: 'halloween', icon: '🎃', name: 'Halloween',         desc: 'Drifting bats, pumpkin embers & eerie glow' },
+  { id: 'spring',    icon: '🌸', name: 'Spring Blossoms',   desc: 'Floating pink sakura petals' },
+  { id: 'summer',    icon: '☀️', name: 'Summer Breeze',     desc: 'Warm golden sun motes & fireflies' },
+  { id: 'autumn',    icon: '🍂', name: 'Autumn Leaves',     desc: 'Fluttering amber & crimson leaves' },
+  { id: 'newyear',   icon: '🎆', name: 'New Year Sparkles', desc: 'Celebratory golden stars & confetti' },
+];
+
+const seasonalRuntime = {
+  activeEffect: 'none',
+  rafId: null,
+  particles: [],
+  resizeBound: false,
+  visBound: false,
+};
+
+function getAutoSeasonalId() {
+  const now = new Date();
+  const m = now.getMonth() + 1; // 1..12
+  const d = now.getDate();
+  if (m === 12) return 'christmas';
+  if (m === 1 && d <= 7) return 'newyear';
+  if (m === 1 || m === 2) return 'christmas';
+  if (m >= 3 && m <= 5) return 'spring';
+  if (m >= 6 && m <= 8) return 'summer';
+  if (m === 10) return 'halloween';
+  return 'autumn';
+}
+
+function getUserSeasonalChoice() {
+  const u = typeof activeUser === 'function' ? activeUser() : null;
+  if (u && typeof u.seasonal_effect === 'string' && u.seasonal_effect) {
+    return u.seasonal_effect;
+  }
+  try {
+    return localStorage.getItem('hq_seasonal') || 'inherit';
+  } catch {
+    return 'inherit';
+  }
+}
+
+function resolveEffectiveSeasonal(overrideChoice = null) {
+  const hhDefault = state.data?.household_seasonal_effect || state.authInfo?.household_seasonal_effect || 'none';
+  const raw = overrideChoice !== null ? overrideChoice : getUserSeasonalChoice();
+  const chosen = raw === 'inherit' ? hhDefault : raw;
+  if (chosen === 'auto') return getAutoSeasonalId();
+  return ['christmas', 'halloween', 'spring', 'summer', 'autumn', 'newyear'].includes(chosen) ? chosen : 'none';
+}
+
+function renderSeasonalGarland(effectId) {
+  const el = document.getElementById('hq-seasonal-garland');
+  if (!el) return;
+  if (effectId === 'christmas') {
+    const bulbCount = window.innerWidth <= 600 ? 14 : 26;
+    const colors = ['#ef4444', '#22c55e', '#facc15', '#38bdf8', '#f472b6'];
+    el.innerHTML = Array.from({ length: bulbCount }, (_, i) => {
+      const c = colors[i % colors.length];
+      return `<span class="xmas-bulb" style="--bc:${c};--bi:${i};"></span>`;
+    }).join('');
+    el.className = 'seasonal-garland is-christmas';
+  } else if (effectId === 'halloween') {
+    el.innerHTML = '';
+    el.className = 'seasonal-garland is-halloween';
+  } else if (effectId === 'newyear') {
+    el.innerHTML = '';
+    el.className = 'seasonal-garland is-newyear';
+  } else {
+    el.innerHTML = '';
+    el.className = 'seasonal-garland hidden';
+  }
+}
+
+function createSeasonalParticle(effectId, w, h, randomY = false) {
+  const y = randomY ? Math.random() * h : (effectId === 'halloween' || effectId === 'summer' ? h + 16 : -16);
+  if (effectId === 'christmas') {
+    return {
+      x: Math.random() * w,
+      y,
+      r: 2 + Math.random() * 4.2,
+      vy: 0.45 + Math.random() * 1.05,
+      vx: (Math.random() - 0.5) * 0.4,
+      wobble: Math.random() * Math.PI * 2,
+      wobbleSpeed: 0.01 + Math.random() * 0.02,
+      crystal: Math.random() < 0.34,
+      rot: Math.random() * Math.PI * 2,
+      vrot: (Math.random() - 0.5) * 0.02,
+      alpha: 0.55 + Math.random() * 0.4,
+    };
+  }
+  if (effectId === 'halloween') {
+    const isBat = Math.random() < 0.25;
+    return {
+      x: Math.random() * w,
+      y,
+      r: isBat ? 11 + Math.random() * 5 : 2 + Math.random() * 3.5,
+      vy: -(0.35 + Math.random() * 0.75),
+      vx: (Math.random() - 0.5) * 0.75,
+      wobble: Math.random() * Math.PI * 2,
+      wobbleSpeed: 0.02 + Math.random() * 0.025,
+      isBat,
+      color: Math.random() < 0.65 ? '#f97316' : '#a855f7',
+      alpha: 0.45 + Math.random() * 0.45,
+    };
+  }
+  if (effectId === 'spring') {
+    return {
+      x: Math.random() * w,
+      y,
+      r: 4 + Math.random() * 4.5,
+      vy: 0.55 + Math.random() * 0.85,
+      vx: 0.25 + Math.random() * 0.55,
+      wobble: Math.random() * Math.PI * 2,
+      wobbleSpeed: 0.018 + Math.random() * 0.02,
+      rot: Math.random() * Math.PI * 2,
+      vrot: (Math.random() - 0.5) * 0.04,
+      color: Math.random() < 0.65 ? '#fbcfe8' : '#f9a8d4',
+      alpha: 0.65 + Math.random() * 0.3,
+    };
+  }
+  if (effectId === 'autumn') {
+    const cols = ['#ea580c', '#dc2626', '#d97706', '#f59e0b', '#b45309'];
+    return {
+      x: Math.random() * w,
+      y,
+      r: 5 + Math.random() * 5.5,
+      vy: 0.65 + Math.random() * 0.95,
+      vx: (Math.random() - 0.3) * 0.7,
+      wobble: Math.random() * Math.PI * 2,
+      wobbleSpeed: 0.02 + Math.random() * 0.02,
+      rot: Math.random() * Math.PI * 2,
+      vrot: (Math.random() - 0.5) * 0.05,
+      color: cols[Math.floor(Math.random() * cols.length)],
+      alpha: 0.7 + Math.random() * 0.25,
+    };
+  }
+  if (effectId === 'summer') {
+    return {
+      x: Math.random() * w,
+      y: Math.random() * h,
+      r: 2.2 + Math.random() * 3.2,
+      vy: -(0.18 + Math.random() * 0.35),
+      vx: (Math.random() - 0.5) * 0.45,
+      wobble: Math.random() * Math.PI * 2,
+      wobbleSpeed: 0.03 + Math.random() * 0.03,
+      alpha: 0.3 + Math.random() * 0.55,
+    };
+  }
+  // newyear
+  const nyCols = ['#facc15', '#38bdf8', '#f472b6', '#a855f7', '#4ade80'];
+  return {
+    x: Math.random() * w,
+    y,
+    r: 3 + Math.random() * 4,
+    vy: 0.6 + Math.random() * 1.1,
+    vx: (Math.random() - 0.5) * 0.6,
+    wobble: Math.random() * Math.PI * 2,
+    wobbleSpeed: 0.025 + Math.random() * 0.03,
+    rot: Math.random() * Math.PI * 2,
+    vrot: (Math.random() - 0.5) * 0.08,
+    star: Math.random() < 0.45,
+    color: nyCols[Math.floor(Math.random() * nyCols.length)],
+    alpha: 0.65 + Math.random() * 0.35,
+  };
+}
+
+function drawSixPointSnowflake(ctx, r) {
+  ctx.beginPath();
+  for (let i = 0; i < 6; i++) {
+    const a = (i * Math.PI) / 3;
+    ctx.moveTo(0, 0);
+    ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+  }
+  ctx.stroke();
+}
+
+function startSeasonalCanvasLoop(effectId) {
+  const canvas = document.getElementById('hq-seasonal-canvas');
+  if (!canvas) return;
+
+  if (seasonalRuntime.rafId) {
+    cancelAnimationFrame(seasonalRuntime.rafId);
+    seasonalRuntime.rafId = null;
+  }
+
+  const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (effectId === 'none' || reduced) {
+    canvas.classList.add('hidden');
+    return;
+  }
+
+  canvas.classList.remove('hidden');
+  const ctx = canvas.getContext('2d');
+  const resize = () => {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+  };
+  resize();
+
+  if (!seasonalRuntime.resizeBound) {
+    seasonalRuntime.resizeBound = true;
+    window.addEventListener('resize', () => {
+      if (seasonalRuntime.activeEffect !== 'none') {
+        resize();
+        renderSeasonalGarland(seasonalRuntime.activeEffect);
+      }
+    });
+  }
+
+  const isMobile = window.innerWidth <= 640;
+  const count = effectId === 'christmas' ? (isMobile ? 34 : 58) : (isMobile ? 22 : 38);
+  seasonalRuntime.particles = Array.from({ length: count }, () =>
+    createSeasonalParticle(effectId, canvas.width, canvas.height, true)
+  );
+
+  const isLightTheme = () => {
+    const t = document.documentElement.getAttribute('data-theme') || '';
+    return t === 'daylight' || t === 'nordic-mint';
+  };
+
+  const tick = () => {
+    if (seasonalRuntime.activeEffect !== effectId) return;
+    if (document.hidden) {
+      seasonalRuntime.rafId = requestAnimationFrame(tick);
+      return;
+    }
+
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+    const light = isLightTheme();
+
+    for (let i = 0; i < seasonalRuntime.particles.length; i++) {
+      const p = seasonalRuntime.particles[i];
+      p.wobble += p.wobbleSpeed;
+      p.x += p.vx + Math.sin(p.wobble) * 0.45;
+      p.y += p.vy;
+      if (p.rot !== undefined) p.rot += p.vrot || 0;
+
+      // Wrap smoothly
+      if (p.vy > 0 && p.y > h + 20) {
+        seasonalRuntime.particles[i] = createSeasonalParticle(effectId, w, h, false);
+        continue;
+      }
+      if (p.vy < 0 && p.y < -20) {
+        seasonalRuntime.particles[i] = createSeasonalParticle(effectId, w, h, false);
+        continue;
+      }
+      if (p.x > w + 24) p.x = -20;
+      if (p.x < -24) p.x = w + 20;
+
+      ctx.save();
+      ctx.globalAlpha = p.alpha;
+      ctx.translate(p.x, p.y);
+      if (p.rot) ctx.rotate(p.rot);
+
+      if (effectId === 'christmas') {
+        if (p.crystal) {
+          ctx.strokeStyle = light ? '#38bdf8' : '#ffffff';
+          ctx.lineWidth = 1.25;
+          drawSixPointSnowflake(ctx, p.r * 1.45);
+        } else {
+          ctx.fillStyle = light ? '#60a5fa' : '#ffffff';
+          ctx.shadowColor = light ? 'rgba(59,130,246,0.35)' : 'rgba(186,230,253,0.75)';
+          ctx.shadowBlur = 5;
+          ctx.beginPath();
+          ctx.arc(0, 0, p.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (effectId === 'halloween') {
+        if (p.isBat) {
+          ctx.font = `${Math.round(p.r)}px sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('🦇', 0, 0);
+        } else {
+          ctx.fillStyle = p.color;
+          ctx.shadowColor = p.color;
+          ctx.shadowBlur = 7;
+          ctx.beginPath();
+          ctx.arc(0, 0, p.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (effectId === 'spring' || effectId === 'autumn') {
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, p.r * 1.35, p.r * 0.65, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (effectId === 'summer') {
+        const pulse = 0.4 + 0.6 * (0.5 + 0.5 * Math.sin(p.wobble * 2));
+        ctx.globalAlpha = p.alpha * pulse;
+        ctx.fillStyle = '#fde047';
+        ctx.shadowColor = '#facc15';
+        ctx.shadowBlur = 10;
+        ctx.beginPath();
+        ctx.arc(0, 0, p.r, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (effectId === 'newyear') {
+        ctx.fillStyle = p.color;
+        if (p.star) {
+          ctx.strokeStyle = p.color;
+          ctx.lineWidth = 1.5;
+          drawSixPointSnowflake(ctx, p.r * 1.3);
+        } else {
+          ctx.fillRect(-p.r, -p.r * 0.45, p.r * 2, p.r * 0.9);
+        }
+      }
+      ctx.restore();
+    }
+
+    seasonalRuntime.rafId = requestAnimationFrame(tick);
+  };
+
+  seasonalRuntime.rafId = requestAnimationFrame(tick);
+}
+
+function applySeasonalEffect(overrideChoice = null) {
+  const effective = resolveEffectiveSeasonal(overrideChoice);
+  seasonalRuntime.activeEffect = effective;
+  document.documentElement.setAttribute('data-seasonal', effective);
+  renderSeasonalGarland(effective);
+  startSeasonalCanvasLoop(effective);
+}
+
+async function selectSeasonalEffect(effectId) {
+  try { localStorage.setItem('hq_seasonal', effectId); } catch {}
+  if (typeof activeUser === 'function' && activeUser()) {
+    activeUser().seasonal_effect = effectId;
+    try {
+      await api('/api/users/seasonal', {
+        method: 'POST',
+        body: JSON.stringify({ seasonal_effect: effectId }),
+      });
+    } catch {}
+  }
+  applySeasonalEffect(effectId);
+  if (typeof openThemeModal === 'function') openThemeModal();
+  const meta = SEASONAL_THEMES.find(s => s.id === effectId);
+  const label = effectId === 'inherit' ? '🏠 Household Default' : (meta ? `${meta.icon} ${meta.name}` : effectId);
+  toast(`Seasonal overlay set to ${label}!`, 'gold');
+}
+
+async function setHouseholdSeasonalEffect(effectId) {
+  try {
+    const res = await api('/api/settings', {
+      method: 'PATCH',
+      body: JSON.stringify({ household_seasonal_effect: effectId }),
+    });
+    if (state.data) state.data.household_seasonal_effect = res.household_seasonal_effect;
+    applySeasonalEffect();
+    const meta = SEASONAL_THEMES.find(s => s.id === effectId);
+    toast(`Household seasonal overlay set to ${meta ? `${meta.icon} ${meta.name}` : effectId}!`, 'gold');
+    renderCurrentTab();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+function renderSeasonalPickerSection() {
+  const curChoice = getUserSeasonalChoice();
+  const hhDefault = state.data?.household_seasonal_effect || 'none';
+  const hhMeta = SEASONAL_THEMES.find(s => s.id === hhDefault) || SEASONAL_THEMES[0];
+  const opts = [
+    { id: 'inherit', icon: '🏠', name: `House (${hhMeta.name})` },
+    ...SEASONAL_THEMES,
+  ];
+  return `
+    <div class="theme-section-label">✨ Seasonal Overlays (Layers on Top of Any Theme)</div>
+    <div class="seasonal-chip-grid">
+      ${opts.map(s => `
+        <button type="button" class="seasonal-chip ${curChoice === s.id ? 'active' : ''}"
+                onclick="selectSeasonalEffect('${s.id}')" title="${esc(s.desc || '')}">
+          <span>${s.icon}</span>
+          <span>${esc(s.name)}</span>
+          ${curChoice === s.id ? '<span style="margin-left:auto;">✓</span>' : ''}
+        </button>
+      `).join('')}
+    </div>
+  `;
+}
+
+function renderProfileSeasonalSelectHtml(u) {
+  const cur = u?.seasonal_effect || 'inherit';
+  const hhDefault = state.data?.household_seasonal_effect || 'none';
+  const hhMeta = SEASONAL_THEMES.find(s => s.id === hhDefault) || SEASONAL_THEMES[0];
+  return `
+    <div class="form-group">
+      <label>✨ Seasonal Overlay (On Top of Your Theme)</label>
+      <select name="seasonal_effect" onchange="applySeasonalEffect(this.value)">
+        <option value="inherit" ${cur === 'inherit' ? 'selected' : ''}>🏠 Follow Household Default (${esc(hhMeta.icon)} ${esc(hhMeta.name)})</option>
+        ${SEASONAL_THEMES.map(s => `<option value="${s.id}" ${cur === s.id ? 'selected' : ''}>${s.icon} ${esc(s.name)} — ${esc(s.desc)}</option>`).join('')}
+      </select>
+    </div>
+  `;
+}
+
+function renderAdminHouseholdSeasonalCard(d) {
+  const cur = d.household_seasonal_effect || 'none';
+  return `
+    <div style="padding:12px 14px;border-radius:12px;background:var(--surface-inset);border:1px solid var(--border-strong);margin-top:12px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+        <div style="flex:1;min-width:200px;">
+          <div style="font-weight:800;font-size:0.92rem;">❄️ Household Seasonal Overlay</div>
+          <div class="muted-xs" style="margin-top:2px;line-height:1.45;">
+            Layer festive effects (like Christmas Snow &amp; fairy lights) on top of everyone's theme &amp; the Login Screen. Members can also override or disable it in their Theme picker!
+          </div>
+        </div>
+        <select onchange="setHouseholdSeasonalEffect(this.value)" style="max-width:210px;">
+          ${SEASONAL_THEMES.map(s => `<option value="${s.id}" ${cur === s.id ? 'selected' : ''}>${s.icon} ${esc(s.name)}</option>`).join('')}
+        </select>
+      </div>
+    </div>
+  `;
+}

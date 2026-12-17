@@ -200,6 +200,7 @@ function openThemeModal() {
 
   const generalThemes = THEMES.filter(t => t.group === 'general');
   const pkmThemes = THEMES.filter(t => t.group === 'pokemon');
+  const seasonalHtml = typeof renderSeasonalPickerSection === 'function' ? renderSeasonalPickerSection() : '';
 
   openModal(`
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:4px;">
@@ -207,6 +208,8 @@ function openThemeModal() {
       <button class="btn btn-xs" onclick="closeModal()">✕ Close</button>
     </div>
     <p class="muted-xs">Saved automatically to your account profile across devices.</p>
+
+    ${seasonalHtml}
 
     <div class="theme-section-label">General Themes (Light &amp; Dark)</div>
     <div class="theme-grid">${generalThemes.map(renderCard).join('')}</div>
@@ -589,6 +592,7 @@ async function showAuthScreen() {
 
   try {
     state.authInfo = await api('/api/auth/avatars');
+    if (typeof applySeasonalEffect === 'function') applySeasonalEffect(state.authInfo.household_seasonal_effect || 'none');
     if (!state.authInfo.has_users) {
       state.authMode = 'register';
     } else if (!state.selectedLoginUsername && state.authInfo.users.length) {
@@ -813,6 +817,7 @@ async function refreshAll(preserveScroll = true) {
       applyPackStyle(getCurrentPackStyleId());
     }
     if (typeof applyKidModeClass === 'function') applyKidModeClass();
+    if (typeof applySeasonalEffect === 'function') applySeasonalEffect();
     document.getElementById('auth-screen').classList.add('hidden');
     document.getElementById('app').classList.remove('hidden');
   } catch (err) {
@@ -5406,6 +5411,8 @@ function renderAdminAccountsTab() {
             ` : ''}
           </div>`;
           })()}
+
+          ${typeof renderAdminHouseholdSeasonalCard === 'function' ? renderAdminHouseholdSeasonalCard(d) : ''}
         </div>
       </div>
 
@@ -7764,6 +7771,8 @@ function openAccountModal() {
         ` : ''}
       </div>
 
+      ${typeof renderProfileSeasonalSelectHtml === 'function' ? renderProfileSeasonalSelectHtml(u) : ''}
+
       <label style="display:flex;align-items:center;gap:8px;font-size:0.86rem;font-weight:700;margin-bottom:12px;cursor:pointer;">
         <input type="checkbox" name="kid_mode" value="1" ${u.kid_mode ? 'checked' : ''} style="width:auto;" />
         👶 Simplified Kid Mode (larger buttons &amp; bigger text)
@@ -7828,6 +7837,7 @@ async function submitMyProfile(e) {
         avatar,
         theme,
         pack_style: packStyle,
+        seasonal_effect: fd.get('seasonal_effect') || undefined,
         kid_mode: fd.get('kid_mode') === '1',
       }),
     });

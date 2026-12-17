@@ -2,8 +2,9 @@
 
 All notable changes to **HouseQuest** are documented in this file.
 
-## [1.9.0] - 2026-12-17 — Overview Dashboard (Kitchen Wall Hub)
+## [1.9.0] - 2026-12-17 — Overview Dashboard & Seasonal Theme Overlays
 ### Added
+- **❄️ Toggleable Seasonal Theme Overlays (Layer on Top of Any Theme)**: Enable **Christmas Snow** (falling snowflakes + twinkling fairy-light garland), **Halloween** (drifting bats & embers), **Spring Blossoms**, **Summer Breeze**, **Autumn Leaves**, **New Year Sparkles**, **Auto (By Season)**, or **Off** on top of any Light, Dark, or Pokémon theme! Configurable per user in **🎨 Theme Picker** / **Account Profile** and household-wide (including the Login Screen!) in **Admin Studio → Accounts & Settings**.
 - **🏠 Overview Dashboard (Default Landing Page)**: Calm 2×2 Kitchen Wall Hub giving an instant at-a-glance snapshot of the household:
   - **Top Status Banner**: Overall House Cleanliness HP ring, date, Mascot mood, Monthly Co-Op progress, Holiday Mode indicator, quick **⏱️ 15m Blitz** & **🎡 Daily Spin** buttons, and a **🍽️ Tonight's Dinner** spotlight.
   - **🧹 Rooms & Urgent Tasks**: Color-coded Room HP mini-bars (click any room to jump straight into it) + top urgent chores & due-today quests with 1-tap **✓ Done**.

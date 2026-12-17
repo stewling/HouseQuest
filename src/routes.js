@@ -551,6 +551,7 @@ function getBootstrapData(authUser) {
     household_slug: curSlug,
     household_icon: curHhMeta.icon || '⚡',
     household_name: getSetting('household_name', curHhMeta.name || 'HouseQuest HQ'),
+    household_seasonal_effect: getSetting('household_seasonal_effect', 'none'),
     pack_arena_enabled: getSetting('pack_arena_enabled', '1') !== '0',
     casino_enabled: getSetting('casino_enabled', '1') !== '0',
     casino_config: getCasinoConfig(db),
@@ -1302,6 +1303,7 @@ async function handleApiInTenant(req, res, urlObj, currentSlug) {
         household_slug: currentSlug,
         household_icon: curMeta.icon || '⚡',
         household_name: getSetting('household_name', curMeta.name || 'HouseQuest HQ'),
+        household_seasonal_effect: getSetting('household_seasonal_effect', 'none'),
         pack_arena_enabled: getSetting('pack_arena_enabled', '1') !== '0',
         casino_enabled: getSetting('casino_enabled', '1') !== '0',
         households: listHouseholds(),
@@ -2302,6 +2304,15 @@ async function handleApiInTenant(req, res, urlObj, currentSlug) {
       return json(res, 200, { ok: true, theme });
     }
 
+    // === SAVE USER SEASONAL OVERLAY PREFERENCE ===
+    if (method === 'POST' && pathname === '/api/users/seasonal') {
+      const body = await readJsonBody(req);
+      const allowed = ['inherit', 'none', 'auto', 'christmas', 'halloween', 'spring', 'summer', 'autumn', 'newyear'];
+      const seasonal = allowed.includes(body.seasonal_effect) ? body.seasonal_effect : 'inherit';
+      db.prepare('UPDATE users SET seasonal_effect = ? WHERE id = ?').run(seasonal, authUser.id);
+      return json(res, 200, { ok: true, seasonal_effect: seasonal });
+    }
+
     // === SAVE USER BOOSTER PACK STYLE PREFERENCE ===
     if (method === 'POST' && pathname === '/api/users/pack-style') {
       const body = await readJsonBody(req);
@@ -2353,10 +2364,16 @@ async function handleApiInTenant(req, res, urlObj, currentSlug) {
         db.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('casino_enabled', ?)`)
           .run(body.casino_enabled ? '1' : '0');
       }
+      if (typeof body.household_seasonal_effect === 'string') {
+        const allowed = ['none', 'auto', 'christmas', 'halloween', 'spring', 'summer', 'autumn', 'newyear'];
+        const val = allowed.includes(body.household_seasonal_effect) ? body.household_seasonal_effect : 'none';
+        db.prepare(`INSERT OR REPLACE INTO settings (key, value) VALUES ('household_seasonal_effect', ?)`).run(val);
+      }
       return json(res, 200, {
         ok: true,
         pack_arena_enabled: getSetting('pack_arena_enabled', '1') !== '0',
         casino_enabled: getSetting('casino_enabled', '1') !== '0',
+        household_seasonal_effect: getSetting('household_seasonal_effect', 'none'),
       });
     }
 
@@ -2424,8 +2441,10 @@ async function handleApiInTenant(req, res, urlObj, currentSlug) {
         'classic', 'holo-prism', 'vintage-wotc', 'crown-luxury',
         'cyber-pokeball', 'jp-highclass', 'pop-arcade', 'tribal-flame',
       ];
+      const allowedSeasonals = ['inherit', 'none', 'auto', 'christmas', 'halloween', 'spring', 'summer', 'autumn', 'newyear'];
       const theme = body.theme !== undefined && allowedThemes.includes(body.theme) ? body.theme : (existing.theme || 'vault-dark');
       const packStyle = body.pack_style !== undefined && allowedPackStyles.includes(body.pack_style) ? body.pack_style : (existing.pack_style || 'classic');
+      const seasonalEffect = body.seasonal_effect !== undefined && allowedSeasonals.includes(body.seasonal_effect) ? body.seasonal_effect : (existing.seasonal_effect || 'inherit');
       let role = existing.role;
       let coinsPence = existing.coins_pence;
       let canLogin = existing.can_login;
@@ -2448,8 +2467,8 @@ async function handleApiInTenant(req, res, urlObj, currentSlug) {
         }
       }
 
-      db.prepare('UPDATE users SET name = ?, avatar = ?, color = ?, theme = ?, pack_style = ?, role = ?, coins_pence = ?, can_login = ?, kid_mode = ? WHERE id = ?')
-        .run(name, avatar, color, theme, packStyle, role, coinsPence, canLogin, kidMode, id);
+      db.prepare('UPDATE users SET name = ?, avatar = ?, color = ?, theme = ?, pack_style = ?, seasonal_effect = ?, role = ?, coins_pence = ?, can_login = ?, kid_mode = ? WHERE id = ?')
+        .run(name, avatar, color, theme, packStyle, seasonalEffect, role, coinsPence, canLogin, kidMode, id);
 
       if (isAdmin && body.new_password && String(body.new_password).length >= 4) {
         db.prepare('UPDATE users SET password_hash = ?, must_change_password = 0, token_version = token_version + 1 WHERE id = ?')

@@ -7621,3 +7621,113 @@ body.kid-mode .q-task-desc {
     grid-template-columns: 1fr;
   }
 }
+
+
+/* ============================================================================
+   SEASONAL OVERLAYS (SNOW, FAIRY LIGHTS, HALLOWEEN, BLOSSOMS, AUTUMN, NEW YEAR)
+   ============================================================================ */
+.seasonal-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+  z-index: 900;
+}
+
+.seasonal-garland {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 18px;
+  pointer-events: none;
+  z-index: 905;
+  display: flex;
+  justify-content: space-around;
+  align-items: flex-start;
+  padding: 0 8px;
+}
+
+.seasonal-garland.is-christmas {
+  border-top: 2px solid rgba(34, 197, 94, 0.65);
+}
+
+.seasonal-garland.is-halloween {
+  height: 4px;
+  background: linear-gradient(90deg, #9333ea, #f97316, #9333ea, #f97316);
+  box-shadow: 0 0 14px rgba(249, 115, 22, 0.55);
+}
+
+.seasonal-garland.is-newyear {
+  height: 4px;
+  background: linear-gradient(90deg, #facc15, #38bdf8, #f472b6, #a855f7, #facc15);
+  box-shadow: 0 0 14px rgba(250, 204, 21, 0.55);
+}
+
+.xmas-bulb {
+  width: 9px;
+  height: 13px;
+  border-radius: 40% 40% 50% 50%;
+  background: var(--bc, #facc15);
+  box-shadow: 0 2px 10px var(--bc, #facc15), 0 0 4px rgba(255, 255, 255, 0.65);
+  margin-top: 1px;
+  position: relative;
+  animation: xmasTwinkle 2.2s ease-in-out infinite;
+  animation-delay: calc(var(--bi, 0) * 0.22s);
+}
+
+.xmas-bulb::before {
+  content: '';
+  position: absolute;
+  top: -3px;
+  left: 2px;
+  width: 5px;
+  height: 4px;
+  border-radius: 2px;
+  background: #14532d;
+}
+
+@keyframes xmasTwinkle {
+  0%, 100% { opacity: 0.95; transform: scale(1); }
+  50% { opacity: 0.35; transform: scale(0.86); }
+}
+
+.seasonal-chip-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 7px;
+  margin-bottom: 12px;
+}
+
+.seasonal-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-inset);
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.14s ease, transform 0.12s ease;
+}
+
+.seasonal-chip:hover {
+  border-color: var(--accent);
+}
+
+.seasonal-chip.active {
+  border-color: var(--accent);
+  background: rgba(168, 85, 247, 0.18);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .xmas-bulb {
+    animation: none;
+  }
+}
