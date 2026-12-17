@@ -236,17 +236,22 @@ function renderHubBinsSection() {
 function openBinModal(binId) {
   const ex = binId ? hubState.bins.find(b => b.id === binId) : null;
   const presets = [
-    { name: 'Black Waste Bin', icon: '⬛', color: '#334155', freq: 'fortnightly' },
-    { name: 'Blue Recycling Bin', icon: '♻️', color: '#0284c7', freq: 'fortnightly' },
-    { name: 'Green Garden Bin', icon: '🌿', color: '#16a34a', freq: 'fortnightly' },
-    { name: 'Food Waste Caddy', icon: '🍎', color: '#ea580c', freq: 'weekly' },
+    { name: 'Black Waste Bin', icon: '⬛', color: '#334155', freq: 'fortnightly', notes: 'General household waste' },
+    { name: 'Blue Recycling Bin', icon: '♻️', color: '#0284c7', freq: 'fortnightly', notes: 'Tins, cans, glass & mixed recycling' },
+    { name: 'Cardboard', icon: '📦', color: '#b45309', freq: 'fortnightly', notes: 'Flattened cardboard boxes & sleeves' },
+    { name: 'Paper', icon: '📰', color: '#6366f1', freq: 'fortnightly', notes: 'Newspapers, magazines, letters & junk mail' },
+    { name: 'Plastic Bags', icon: '🛍️', color: '#ec4899', freq: 'fortnightly', notes: 'Plastic bags, bottles, tubs & film' },
+    { name: 'Green Garden Bin', icon: '🌿', color: '#16a34a', freq: 'fortnightly', notes: 'Grass cuttings, leaves & garden waste' },
+    { name: 'Food Waste Caddy', icon: '🍎', color: '#ea580c', freq: 'weekly', notes: 'Kitchen food scraps' },
   ];
   openModal(`
     <h2 style="font-family:'Space Grotesk',sans-serif;margin-bottom:10px;">${ex ? '✏️ Edit Bin Schedule' : '🗑️ Add Bin Collection'}</h2>
     ${!ex ? `
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;">
         ${presets.map(p => `
-          <button type="button" class="btn btn-xs" onclick="fillBinPreset('${esc(p.name)}','${esc(p.icon)}','${esc(p.color)}','${esc(p.freq)}')">
+          <button type="button" class="btn btn-xs"
+                  data-name="${esc(p.name)}" data-icon="${esc(p.icon)}" data-color="${esc(p.color)}" data-freq="${esc(p.freq)}" data-notes="${esc(p.notes || '')}"
+                  onclick="fillBinPreset(this.dataset.name, this.dataset.icon, this.dataset.color, this.dataset.freq, this.dataset.notes)">
             ${p.icon} ${esc(p.name)}
           </button>
         `).join('')}
@@ -255,8 +260,8 @@ function openBinModal(binId) {
     <form onsubmit="submitBinModal(event, ${ex ? ex.id : 'null'})">
       <div class="form-row">
         <div class="form-group">
-          <label>Bin Name *</label>
-          <input id="bin-name-in" name="name" value="${esc(ex?.name || '')}" placeholder="e.g. Blue Recycling Bin" required maxlength="60" />
+          <label>Bin / Bag Name *</label>
+          <input id="bin-name-in" name="name" value="${esc(ex?.name || '')}" placeholder="e.g. Cardboard, Paper, Plastic Bags..." required maxlength="60" />
         </div>
         <div class="form-group">
           <label>Icon &amp; Colour</label>
@@ -283,7 +288,7 @@ function openBinModal(binId) {
       </div>
       <div class="form-group">
         <label>Notes (optional)</label>
-        <input name="notes" value="${esc(ex?.notes || '')}" placeholder="e.g. Cardboard, tins &amp; plastic bottles" maxlength="200" />
+        <input id="bin-notes-in" name="notes" value="${esc(ex?.notes || '')}" placeholder="e.g. Cardboard, paper, plastic bags, tins..." maxlength="200" />
       </div>
       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
         <button type="button" class="btn" onclick="closeModal()">Cancel</button>
@@ -293,15 +298,17 @@ function openBinModal(binId) {
   `);
 }
 
-function fillBinPreset(name, icon, color, freq) {
+function fillBinPreset(name, icon, color, freq, notes = '') {
   const n = document.getElementById('bin-name-in');
   const i = document.getElementById('bin-icon-in');
   const c = document.getElementById('bin-color-in');
   const f = document.getElementById('bin-freq-in');
+  const nt = document.getElementById('bin-notes-in');
   if (n) n.value = name;
   if (i) i.value = icon;
   if (c) c.value = color;
   if (f) f.value = freq;
+  if (nt) nt.value = notes;
 }
 
 async function submitBinModal(e, id) {

@@ -2,6 +2,10 @@
 
 All notable changes to **HouseQuest** are documented in this file.
 
+## [1.10.1] - 2026-12-17 — Extra Bin Collection Presets
+### Added
+- **📦 Cardboard, 📰 Paper & 🛍️ Plastic Bags Bin Presets**: Added quick 1-tap presets (with icons, colours & notes) for **Cardboard**, **Paper**, and **Plastic Bags** in **🏡 Home Hub → 🗑️ Bin Days**.
+
 ## [1.10.0] - 2026-12-17 — Everyday Home Hub (9 New Household Features)
 ### Added
 - **🏡 Home Hub** (single tidy sidebar section with 6 everyday tools, all backed by SQLite & full JSON Backup/Restore):
