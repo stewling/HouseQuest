@@ -2,6 +2,10 @@
 
 All notable changes to **HouseQuest** are documented in this file.
 
+## [1.13.2] - 2026-12-18 — Cleaner Login Screen
+### Changed
+- **🔐 Streamlined Login Form**: Removed the default starter password banner and the redundant Username text field from the Sign In screen — simply pick your account avatar and enter your password.
+
 ## [1.13.1] - 2026-12-17 — Split Chore Admin Undo Fix
 ### Fixed
 - **↩️ Split Chore Undo (`chore_split`)**: Enabled Admin **Undo** on both the primary and companion `chore_split` Household Log entries, reversing every participant's coins/XP/chore count, restoring the chore's previous HP, and atomically marking all linked split entries as `[UNDONE]` so they can never be double-undone.

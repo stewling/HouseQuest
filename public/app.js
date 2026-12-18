@@ -610,6 +610,10 @@ function renderAuthScreen() {
   const authEl = document.getElementById('auth-screen');
   if (!info) return;
 
+  if (info.users.length && !info.users.some(u => u.username === state.selectedLoginUsername)) {
+    state.selectedLoginUsername = info.users[0].username;
+  }
+
   const avatarGrid = info.users.length
     ? `<div class="auth-avatar-grid">
          ${info.users
@@ -629,28 +633,25 @@ function renderAuthScreen() {
        </div>`
     : '';
 
-  const starterHint = info.has_default_passwords
-    ? `<div style="margin-bottom:14px;padding:10px 12px;border-radius:10px;background:var(--chip-gold-bg);border:1px solid rgba(245,158,11,0.35);font-size:0.8rem;color:var(--text-gold);">
-         Starter password for default accounts: <strong class="mono">housequest</strong> — you can change it right after signing in!
-       </div>`
-    : '';
+  const usernameFieldHtml = info.users.length
+    ? `<input id="login-username" name="username" type="hidden" value="${esc(state.selectedLoginUsername)}" />`
+    : `<div class="form-group">
+         <label for="login-username">Username</label>
+         <input id="login-username" name="username" type="text"
+                value="${esc(state.selectedLoginUsername)}"
+                placeholder="e.g. admin" required
+                autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"
+                enterkeyhint="next"
+                oninput="clearAuthError()"
+                onkeydown="onLoginUsernameKeydown(event)" />
+       </div>`;
 
   const formHtml =
     state.authMode === 'login'
       ? `
         ${avatarGrid}
-        ${starterHint}
         <form id="login-form" method="post" action="/api/auth/login" onsubmit="submitLogin(event)">
-          <div class="form-group">
-            <label for="login-username">Username</label>
-            <input id="login-username" name="username" type="text"
-                   value="${esc(state.selectedLoginUsername)}"
-                   placeholder="e.g. admin" required
-                   autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"
-                   enterkeyhint="next"
-                   oninput="clearAuthError()"
-                   onkeydown="onLoginUsernameKeydown(event)" />
-          </div>
+          ${usernameFieldHtml}
           <div class="form-group">
             <label for="login-password">Password</label>
             <div class="password-input-wrap">
@@ -833,10 +834,14 @@ async function submitLogin(e) {
   e.preventDefault();
   clearAuthError();
   const fd = new FormData(e.target);
-  const username = String(fd.get('username') || '').trim();
+  const username = String(fd.get('username') || state.selectedLoginUsername || '').trim();
   const password = String(fd.get('password') || '');
-  if (!username || !password) {
-    showAuthError('Please enter both your username and password.');
+  if (!username) {
+    showAuthError('Please select an account above.');
+    return;
+  }
+  if (!password) {
+    showAuthError('Please enter your password.');
     return;
   }
   const btn = document.getElementById('auth-submit-btn');
